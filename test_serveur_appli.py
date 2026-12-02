@@ -35,7 +35,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(code("/app"), 301)
 
     def test_pas_de_sortie_du_dossier(self):
-        for chemin in ("/app/../serveur_appli.py", "/app/..%2fserveur_appli.py", "/files/../../../Windows/win.ini", "/files/C:/Windows/win.ini"):
+        for chemin in ("/app/../serveur_appli.py", "/app/files/../../serveur_appli.py", "/app/..%2fserveur_appli.py", "/files/../../../Windows/win.ini", "/files/C:/Windows/win.ini"):
             self.assertEqual(code(chemin), 404, chemin)
 
     def test_autres_sites_refuses(self):

@@ -59,10 +59,10 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         envoyer(h, 403, b"interdit")
     elif chemin == "/app":
         envoyer(h, 301, b"", entetes={"Location": "/app/"})
+    elif chemin.startswith(("/files/", "/app/files/")):  # l'interface cite les PDF en « files/… » (comme le site public)
+        fichier(h, CACHE / "files", unquote(chemin.split("/files/", 1)[1]))
     elif chemin.startswith("/app/"):
         fichier(h, APP, unquote(chemin[len("/app/"):]))
-    elif chemin.startswith("/files/"):
-        fichier(h, CACHE / "files", unquote(chemin[len("/files/"):]))
     elif chemin == "/api/donnees":
         try:
             with _verrou:

@@ -1,0 +1,1269 @@
+/* Révision Efrei : appli mono-page. Données : data.js (site public) ou /api/donnees (appli PC, lu en direct). */
+(function () {
+  'use strict';
+  var D = window.DONNEES || { matieres: [], maj: '' };
+  var APPLI_PC = !window.DONNEES; // servie par le pont : tout est lu en direct dans Claude_Modes
+  var vue = document.getElementById('vue');
+  var titre = document.getElementById('titre');
+  var retour = document.getElementById('retour');
+  var NOM = 'Révision Efrei';
+  var JOURS = [0, 1, 3, 7, 14, 30, 60]; // boîtes de répétition espacée
+  var MAITRISE = 3; // une carte revue après 7 jours ou plus est « maîtrisée »
+  var CLE = 'revisions-suivi-v1', CLE_QCM = 'revisions-qcm-v1', CLE_REG = 'revisions-reglages-v1', CLE_PLIS = 'revisions-plis-v1';
+
+  // ---------- outils ----------
+  function esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function matiere(id) { return D.matieres.filter(function (m) { return m.id === id; })[0]; }
+  function aller(h) { location.hash = h; }
+  function lire(cle, def) { try { return JSON.parse(localStorage.getItem(cle) || 'null') || def; } catch (e) { return def; } }
+  function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
+  function lireSuivi() { return lire(CLE, {}); }
+  function aujourdhui() { var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function isoJour() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function joursAvant(iso) { var p = iso.split('-'); return Math.round((new Date(+p[0], p[1] - 1, +p[2]).getTime() - aujourdhui()) / 86400000); }
+  function dateCourte(iso) { var p = iso.split('-'); return p[2] + '/' + p[1]; }
+  function dans(n) { return n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : 'dans ' + n + ' jours'; }
+  function estDue(id, s) { var c = s[id]; return !c || c.due <= aujourdhui(); }
+  function pluriel(n, mot) { return n + ' ' + mot + (n > 1 ? 's' : ''); }
+  function sansAccent(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+
+  function prochain(m) {
+    var l = (m.echeances || []).filter(function (e) { return joursAvant(e.date) >= 0; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    return l[0];
+  }
+  function maitrise(cartes, s) {
+    if (!cartes.length) return 0;
+    var n = cartes.filter(function (c) { return s[c.id] && s[c.id].b >= MAITRISE; }).length;
+    return Math.round(100 * n / cartes.length);
+  }
+
+  // ---------- lecteur PDF (PDF.js : marche aussi sur téléphone) ----------
+  var PDFJS = 'vendor/';
+  function racineDefilement(el) {
+    for (var x = el.parentElement; x; x = x.parentElement) if (x.classList && x.classList.contains('volet')) return x;
+    return null;
+  }
+  function afficherPdf(boite, source, lien, page) {
+    boite.innerHTML = '<p class="info centre">Chargement du PDF…</p>';
+    if (!window.pdfjsLib) { boite.innerHTML = '<p class="vide">Le lecteur PDF n\'est pas encore chargé (connexion nécessaire la première fois).' + (lien ? ' <a href="' + esc(lien) + '" target="_blank" rel="noopener">Ouvrir le PDF</a>' : '') + '</p>'; return; }
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+    pdfjsLib.getDocument(typeof source === 'string' ? { url: source, disableRange: true, disableStream: true } : { data: source }).promise.then(function (pdf) {
+      return pdf.getPage(1).then(function (p1) {
+        var v1 = p1.getViewport({ scale: 1 }), ratio = Math.min(window.devicePixelRatio || 1, 2), cases = [];
+        boite.innerHTML = '';
+        for (var n = 1; n <= pdf.numPages; n++) {
+          var c = document.createElement('div');
+          c.className = 'pagepdf'; c.dataset.n = n; c.style.aspectRatio = v1.width + ' / ' + v1.height;
+          boite.appendChild(c); cases.push(c);
+        }
+        function dessiner(c) {
+          if (c.dataset.fait) return;
+          c.dataset.fait = '1';
+          pdf.getPage(+c.dataset.n).then(function (pg) {
+            var base = pg.getViewport({ scale: 1 });
+            c.style.aspectRatio = base.width + ' / ' + base.height;
+            var vp = pg.getViewport({ scale: (Math.max(280, c.clientWidth) / base.width) * ratio });
+            var cv = document.createElement('canvas');
+            cv.width = vp.width; cv.height = vp.height;
+            c.appendChild(cv);
+            return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+          });
+        }
+        var obs = new IntersectionObserver(function (es) {
+          es.forEach(function (e) { if (e.isIntersecting) dessiner(e.target); });
+        }, { root: racineDefilement(boite), rootMargin: '900px 0px' });
+        cases.forEach(function (c) { obs.observe(c); });
+        boite.allerPage = function (n) {
+          var cible = cases[Math.min(Math.max(n, 1), cases.length) - 1];
+          dessiner(cible);
+          var r = racineDefilement(boite);
+          if (r) {
+            var barre = r.querySelector('.barre-volet');
+            r.scrollTop += cible.getBoundingClientRect().top - r.getBoundingClientRect().top - (barre ? barre.offsetHeight : 0) - 4;
+          } else cible.scrollIntoView({ block: 'start' });
+        };
+        if (page) requestAnimationFrame(function () { boite.allerPage(page); });
+      });
+    }).catch(function () {
+      boite.innerHTML = '<p class="vide">Impossible d\'afficher ce PDF ici.' + (lien ? ' <a href="' + esc(lien) + '" target="_blank" rel="noopener">L\'ouvrir</a>' : '') + '</p>';
+    });
+  }
+
+  // ---------- références « [cours.pdf, p. 12] » : cliquables, ouvrent le cours à la page ----------
+  var RE_REF = /\[([^\[\]<>]{2,160}?),\s*(?:p\.|pp\.|pages?|diapos?|slides?)\s*(\d+)(?:\s*[-–]\s*\d+)?\]/gi;
+  function cleNom(t) { return sansAccent(String(t).replace(/&amp;/g, '&')).replace(/\.(pdf|pptx?|docx?)$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function trouverCours(m, nom) {
+    var n = cleNom(nom), l = m.cours || [];
+    for (var i = 0; i < l.length; i++) if (cleNom(l[i].nom) === n || cleNom(l[i].titre) === n) return i;
+    for (var j = 0; j < l.length; j++) { var t = cleNom(l[j].titre); if (n.length > 4 && (t.indexOf(n) === 0 || n.indexOf(t) === 0)) return j; }
+    return -1;
+  }
+  function trouverDoc(m, nom) {
+    var k = trouverCours(m, nom);
+    if (k >= 0) return { g: 'cours', k: k };
+    var n = cleNom(nom);
+    var ex = (m.exercices || []), mc = (m.mesCours || []);
+    for (var i = 0; i < ex.length; i++) if (ex[i].chemin && (cleNom(ex[i].chemin.split('/').pop()) === n || cleNom(ex[i].titre) === n)) return { g: 'exercices', k: i };
+    for (var j = 0; j < mc.length; j++) if (mc[j].original && (cleNom(mc[j].chemin.split('/').pop()) === n || cleNom(mc[j].titre) === n)) return { g: 'mesCours', k: j };
+    return null;
+  }
+  function lierRefs(html, m) {
+    return html.replace(RE_REF, function (tout, nom, page) {
+      var d = trouverDoc(m, nom);
+      return !d ? tout : '<a class="ref" href="#" data-g="' + d.g + '" data-c="' + d.k + '" data-p="' + page + '" title="Ouvrir à cette page, à côté">' + tout + '</a>';
+    });
+  }
+  function pagesCitees(m, md, cours) {
+    var l = [], r;
+    RE_REF.lastIndex = 0;
+    while ((r = RE_REF.exec(md || ''))) {
+      var k = trouverCours(m, r[1]);
+      if (k >= 0 && m.cours[k] === cours && l.indexOf(+r[2]) < 0) l.push(+r[2]);
+    }
+    return l.sort(function (a, b) { return a - b; });
+  }
+  function premierCoursCite(m, md) {
+    RE_REF.lastIndex = 0;
+    var r, k;
+    while ((r = RE_REF.exec(md || ''))) { k = trouverCours(m, r[1]); if (k >= 0) return m.cours[k]; }
+    return null;
+  }
+  // Écran partagé : la fiche d'un côté, le cours de l'autre (côte à côte sur ordinateur, l'un sous l'autre sur téléphone).
+  function hauteurScinde() {
+    var sc = vue.querySelector('.scinde');
+    if (sc) sc.style.height = (window.innerHeight - document.getElementById('haut').offsetHeight) + 'px';
+  }
+  window.addEventListener('resize', hauteurScinde);
+  function zone() { return vue.querySelector('.volet.fiche') || vue; }
+  function scinder(m, k, page, g) {
+    g = g || 'cours';
+    var c = (m[g] || [])[k];
+    if (!c || !(c.fichier || c.original)) return;
+    var fichierDoc = c.fichier || c.original, cleDoc = g + ':' + k;
+    var droite = vue.querySelector('.volet.cours');
+    if (!droite) {
+      var y = window.scrollY; // lu avant de déplacer la fiche (sinon la page raccourcit et revient en haut)
+      var gauche = document.createElement('div');
+      gauche.className = 'volet fiche';
+      while (vue.firstChild) gauche.appendChild(vue.firstChild);
+      droite = document.createElement('div');
+      droite.className = 'volet cours';
+      var cadre = document.createElement('div');
+      cadre.className = 'scinde';
+      cadre.appendChild(gauche); cadre.appendChild(droite);
+      vue.appendChild(cadre);
+      document.body.classList.add('en-scinde');
+      window.scrollTo(0, 0);
+      hauteurScinde();
+      requestAnimationFrame(function () { gauche.scrollTop = y; }); // la fiche reste là où on lisait
+    }
+    if (droite.dataset.k === cleDoc && droite.querySelector('.pdf') && droite.querySelector('.pdf').allerPage) {
+      droite.querySelector('.barre-volet span').textContent = 'p. ' + page;
+      droite.querySelector('.pdf').allerPage(+page);
+      return;
+    }
+    droite.dataset.k = cleDoc;
+    var fixe = vue.querySelector('.scinde.fixe');
+    droite.innerHTML = '<div class="barre-volet"><strong>' + esc(c.titre) + '</strong> · <span>p. ' + page + '</span><button class="icone" id="fermer-scinde" aria-label="Fermer" title="' + (fixe ? 'Revenir à mon manuscrit' : 'Fermer') + '">' + (fixe ? '↩' : '✕') + '</button></div><div class="pdf"></div>';
+    afficherPdf(droite.querySelector('.pdf'), fichierDoc, fichierDoc, +page);
+    document.getElementById('fermer-scinde').onclick = function () {
+      if (vue.querySelector('.scinde.fixe')) return route();
+      var g = vue.querySelector('.volet.fiche'), y = g.scrollTop;
+      vue.innerHTML = '';
+      while (g.firstChild) vue.appendChild(g.firstChild);
+      document.body.classList.remove('en-scinde');
+      window.scrollTo(0, y);
+    };
+  }
+  vue.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a.ref');
+    if (!a) return;
+    e.preventDefault();
+    var p = morceaux(), m = matiere(p[1]);
+    if (m) scinder(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
+  });
+
+  // ---------- bouton « Demander à Claude » (ordinateur) ----------
+  var bClaude = document.getElementById('claude');
+  var surPC = window.matchMedia && window.matchMedia('(pointer: fine)').matches && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  function copier(texte) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(texte).catch(function () { copierVieux(texte); });
+    copierVieux(texte);
+    return Promise.resolve();
+  }
+  function copierVieux(texte) {
+    var t = document.createElement('textarea');
+    t.value = texte; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select();
+    try { document.execCommand('copy'); } catch (e) { /* rien */ }
+    t.remove();
+  }
+  function bandeauClaude(html, duree) {
+    var b = document.getElementById('bandeau-claude');
+    if (!b) { b = document.createElement('div'); b.id = 'bandeau-claude'; b.className = 'bandeau flottant'; document.body.appendChild(b); }
+    b.innerHTML = html;
+    clearTimeout(b.minuterie);
+    b.minuterie = setTimeout(function () { b.remove(); }, duree);
+  }
+  // Le bouton appelle le « pont » installé sur ce PC (127.0.0.1) ; s'il ne répond pas, on copie la commande à coller dans Claude.
+  if (bClaude) bClaude.addEventListener('click', function (e) {
+    e.preventDefault();
+    var cmd = bClaude.dataset.cmd || '';
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var minuterie = setTimeout(function () { if (ctrl) ctrl.abort(); }, 30000); // laisse le temps de répondre à la demande d’accès de Chrome
+    bandeauClaude('<strong>Ouverture de Claude…</strong>', 4000);
+    fetch('http://127.0.0.1:47321/ouvrir' + bClaude.dataset.q, { signal: ctrl ? ctrl.signal : undefined, targetAddressSpace: 'loopback' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        clearTimeout(minuterie);
+        if (!j.ok) throw new Error('refus');
+        bandeauClaude('<strong>Claude s’ouvre sur ce cours</strong><br>Mode Cours, matière et chapitres réglés. Claude écrit « Prêt sur … » dans ta session : pose ta question.', 9000);
+      })
+      .catch(function () {
+        clearTimeout(minuterie);
+        copier(cmd);
+        bandeauClaude('<strong>Commande copiée</strong><br><code>' + esc(cmd) + '</code><br>Colle-la dans Claude (Ctrl+V) puis Entrée.' +
+          '<br><span class="info">Pour que le bouton ouvre Claude tout seul : ouvre Claude dans Claude_Modes (le mod lance le « pont »), ou Menu Cours → Site → « Lancer le pont au démarrage de Windows ». Si Chrome demande l’accès aux appareils du réseau local, clique « Autoriser ».</span>', 20000);
+      });
+  });
+  function boutonClaude(m, cours, quoi, pages) {
+    if (!surPC || !m || !m.chemin) return;
+    bClaude.href = '#';
+    var p = (pages || []).join(',');
+    bClaude.dataset.q = '?m=' + encodeURIComponent(m.chemin) + (cours ? '&f=' + encodeURIComponent(cours.nom) : '') + (quoi ? '&d=' + encodeURIComponent(quoi) : '') + (p ? '&p=' + p : '');
+    bClaude.dataset.cmd = '/reviser ' + m.chemin + (cours ? ' | ' + cours.nom + (p ? ' | ' + p : '') : '');
+    bClaude.hidden = false;
+  }
+
+  function charger(url) {
+    return new Promise(function (ok, ko) {
+      var sc = document.createElement('script'); sc.src = url; sc.onload = ok; sc.onerror = ko; document.head.appendChild(sc);
+    });
+  }
+
+  // ---------- mes fiches déposées (PDF ou Word), gardées sur cet appareil ----------
+  function bd() {
+    return new Promise(function (ok, ko) {
+      var r = indexedDB.open('revision-efrei', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('fiches', { keyPath: 'id' }); };
+      r.onsuccess = function () { ok(r.result); };
+      r.onerror = function () { ko(r.error); };
+    });
+  }
+  function bdFaire(mode, fn) {
+    return bd().then(function (db) {
+      return new Promise(function (ok, ko) {
+        var t = db.transaction('fiches', mode), st = t.objectStore('fiches'), r = fn(st);
+        t.oncomplete = function () { ok(r && r.result); };
+        t.onerror = function () { ko(t.error); };
+      });
+    });
+  }
+  var mesTitres = []; // pour la recherche
+  function mesFiches(mid) {
+    return bdFaire('readonly', function (st) { return st.getAll(); }).then(function (l) {
+      mesTitres = (l || []).map(function (f) { return { mid: f.mid, id: f.id, titre: f.titre }; });
+      return (l || []).filter(function (f) { return f.mid === mid; }).sort(function (a, b) { return a.titre.localeCompare(b.titre, 'fr'); });
+    }).catch(function () { return []; });
+  }
+  function ajouterFichiers(m, fichiers, fin) {
+    var ok = Array.prototype.filter.call(fichiers, function (f) { return /\.(pdf|docx)$/i.test(f.name); });
+    if (!ok.length) { alert('Dépose un fichier PDF ou Word (.docx).'); return; }
+    // Sur ton PC : la fiche va dans le dossier Fiches de la matière, puis le site se met à jour (visible partout).
+    if (surPC) {
+      Promise.all(ok.map(function (f) {
+        return f.arrayBuffer().then(function (buf) {
+          return fetch('http://127.0.0.1:47321/deposer?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(f.name) + '&type=fiche',
+            { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' }, targetAddressSpace: 'loopback' }).then(function (r) { return r.json(); });
+        });
+      })).then(function (rs) {
+        if (rs.some(function (j) { return !j.ok; })) throw new Error('refus');
+        bandeauClaude('<strong>Fiche envoyée sur ton PC</strong><br>Rangée dans Fiches. Le site se met à jour tout seul (environ une minute) : elle sera visible partout, téléphone compris.', 9000);
+      }).catch(function () { ajouterLocal(m, ok, fin); });
+      return;
+    }
+    ajouterLocal(m, ok, fin);
+  }
+  function ajouterLocal(m, ok, fin) {
+    Promise.all(ok.map(function (f) {
+      return f.arrayBuffer().then(function (buf) {
+        return bdFaire('readwrite', function (st) {
+          return st.put({ id: 'f' + Date.now() + Math.random().toString(36).slice(2, 6), mid: m.id, titre: f.name.replace(/\.[^.]+$/, ''),
+            nom: f.name, type: /\.pdf$/i.test(f.name) ? 'pdf' : 'docx', donnees: buf, ajout: Date.now() });
+        });
+      });
+    })).then(function () { index = null; fin(); }).catch(function () { alert('Impossible d\'enregistrer ce fichier sur cet appareil.'); });
+  }
+  function zoneDepot(m, fin) {
+    var z = document.createElement('label');
+    z.className = 'depot';
+    z.innerHTML = '<strong>Ajouter une fiche</strong><br>Dépose ici un PDF ou un Word, ou touche pour choisir<input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>';
+    var inp = z.querySelector('input');
+    inp.onchange = function () { ajouterFichiers(m, inp.files, fin); };
+    z.addEventListener('dragover', function (e) { e.preventDefault(); z.classList.add('survol'); });
+    z.addEventListener('dragleave', function () { z.classList.remove('survol'); });
+    z.addEventListener('drop', function (e) { e.preventDefault(); z.classList.remove('survol'); ajouterFichiers(m, e.dataTransfer.files, fin); });
+    return z;
+  }
+  function voirMaFiche(m, id) {
+    entete('Ma fiche', true);
+    vue.innerHTML = '<p class="info centre">Chargement…</p>';
+    bdFaire('readonly', function (st) { return st.get(id); }).then(function (f) {
+      if (!f) return aller('#/m/' + m.id + '/fiches');
+      entete(f.titre, true);
+      vue.innerHTML = '<div class="colonne"><p class="info">Ma fiche (' + (f.type === 'pdf' ? 'PDF' : 'Word') + '), gardée sur cet appareil</p>' +
+        '<div class="boutons"><button class="bouton second" id="dl">Télécharger</button><button class="bouton danger" id="sup">Supprimer</button></div>' +
+        '<div id="doc" class="' + (f.type === 'pdf' ? 'pdf' : 'contenu') + '"></div></div>';
+      var boite = document.getElementById('doc');
+      if (f.type === 'pdf') afficherPdf(boite, new Uint8Array(f.donnees));
+      else {
+        boite.innerHTML = '<p class="info">Conversion du Word…</p>';
+        (window.mammoth ? Promise.resolve() : charger('vendor/mammoth.browser.min.js'))
+          .then(function () { return mammoth.convertToHtml({ arrayBuffer: f.donnees }); })
+          .then(function (r) { boite.innerHTML = r.value || '<p class="vide">Document vide.</p>'; })
+          .catch(function () { boite.innerHTML = '<p class="vide">Impossible d\'afficher ce Word (connexion nécessaire la première fois).</p>'; });
+      }
+      document.getElementById('dl').onclick = function () {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([f.donnees]));
+        a.download = f.nom; document.body.appendChild(a); a.click(); a.remove();
+      };
+      document.getElementById('sup').onclick = function () {
+        if (!confirm('Supprimer « ' + f.titre + ' » de cet appareil ?')) return;
+        bdFaire('readwrite', function (st) { return st.delete(f.id); }).then(function () { index = null; aller('#/m/' + m.id + '/fiches'); });
+      };
+    });
+  }
+
+  // ---------- réglages : taille du texte, clair / sombre ----------
+  function reglages() { return lire(CLE_REG, { taille: 1, theme: 'auto', mode: 'retourner' }); }
+  function appliquerReglages() {
+    var r = reglages();
+    if (r.theme === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', r.theme);
+    document.documentElement.style.setProperty('--echelle', r.taille || 1);
+  }
+  function changerReglage(cle, v) { var r = reglages(); r[cle] = v; ecrire(CLE_REG, r); appliquerReglages(); }
+  appliquerReglages();
+
+  // Formules : mises de côté avant Markdown (sinon les _ et * deviennent de l'italique), puis rendues par KaTeX.
+  function formules(md) {
+    var morceaux = [];
+    function garder(tex, bloc) {
+      var html;
+      try { html = window.katex ? katex.renderToString(tex, { displayMode: bloc, throwOnError: false }) : esc(tex); }
+      catch (e) { html = esc(tex); }
+      morceaux.push(html);
+      return '\u0000' + (morceaux.length - 1) + '\u0000';
+    }
+    md = md.replace(/\$\$([\s\S]+?)\$\$/g, function (_, t) { return garder(t, true); });
+    md = md.replace(/\\\[([\s\S]+?)\\\]/g, function (_, t) { return garder(t, true); });
+    md = md.replace(/\\\(([\s\S]+?)\\\)/g, function (_, t) { return garder(t, false); });
+    md = md.replace(/(^|[^\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$/g, function (_, a, t) { return a + garder(t, false); });
+    return { md: md, remettre: function (html) { return html.replace(/\u0000(\d+)\u0000/g, function (_, i) { return morceaux[+i]; }); } };
+  }
+  function rendre(md, enLigne) {
+    var f = formules(md || '');
+    var html = window.marked ? (enLigne ? marked.parseInline(f.md) : marked.parse(f.md)) : '<pre>' + esc(f.md) + '</pre>';
+    return f.remettre(html);
+  }
+  function diagrammes(racine) {
+    var blocs = racine.querySelectorAll('code.language-mermaid');
+    if (!blocs.length || !window.mermaid) return;
+    blocs.forEach(function (c) {
+      var div = document.createElement('div');
+      div.className = 'mermaid';
+      div.textContent = c.textContent;
+      c.parentNode.replaceWith(div);
+    });
+    try {
+      mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
+      mermaid.run({ nodes: racine.querySelectorAll('.mermaid') });
+    } catch (e) { /* diagramme illisible : on laisse le texte */ }
+  }
+
+  function entete(t, peutRevenir) {
+    if (vue.querySelector('.scinde')) vue.innerHTML = ''; // nouvelle page : l'écran partagé se referme
+    document.body.classList.remove('en-scinde');
+    if (bClaude) bClaude.hidden = true;
+    if (bAjout) bAjout.hidden = true;
+    titre.textContent = t;
+    document.title = t === NOM ? t : t + ', ' + NOM;
+    retour.hidden = !peutRevenir;
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- accueil : contrôles, planning du jour, matières ----------
+  function blocControles(liste) {
+    if (!liste.length) return '';
+    return '<h2 class="rubrique">Prochains contrôles</h2><div class="grille">' + liste.map(function (x) {
+      var n = joursAvant(x.e.date);
+      return '<a class="tuile alerte' + (n <= 7 ? ' urgent' : '') + '" href="#/m/' + x.m.id + '"><div class="etiquette">' + esc(x.e.type || 'Contrôle') + ', ' + esc(x.m.nom) + '</div>' +
+        '<h2>' + esc(x.e.titre) + '</h2><div class="meta"><strong>' + dans(n) + '</strong> (' + dateCourte(x.e.date) + ')</div></a>';
+    }).join('') + '</div>';
+  }
+  function blocPlanning(lignes) {
+    if (!lignes.length) return '';
+    return '<h2 class="rubrique">Aujourd\'hui d\'après ton planning</h2><div class="contenu planning">' + lignes.map(function (x) {
+      return '<p><span class="etiquette">' + esc(x.m.nom) + ', ' + esc(x.p.planning) + '</span><br>' + rendre(x.p.quoi.join(', '), true) + '</p>';
+    }).join('') + '</div>';
+  }
+  function accueil() {
+    entete(NOM, false);
+    if (!D.matieres.length) {
+      vue.innerHTML = '<p class="vide">Rien pour l\'instant. Crée des fiches ou des flashcards dans le mode Cours, puis clique « Mettre à jour le site ».</p>';
+      return;
+    }
+    var s = lireSuivi(), jour = isoJour(), controles = [], lignes = [];
+    D.matieres.forEach(function (m) {
+      (m.echeances || []).forEach(function (e) { if (joursAvant(e.date) >= 0 && joursAvant(e.date) <= 60) controles.push({ m: m, e: e }); });
+      (m.planning || []).forEach(function (p) { if (p.date === jour) lignes.push({ m: m, p: p }); });
+    });
+    controles.sort(function (a, b) { return a.e.date < b.e.date ? -1 : 1; });
+    // Les matières qui ont un contrôle proche passent en premier.
+    var ordre = D.matieres.slice().sort(function (a, b) {
+      var pa = prochain(a), pb = prochain(b);
+      return (pa ? joursAvant(pa.date) : 999) - (pb ? joursAvant(pb.date) : 999);
+    });
+    var html = blocControles(controles) + blocPlanning(lignes);
+    var ORDRE_DOM = ['Maths', 'Physique', 'Informatique', 'Autre'], plis = lire(CLE_PLIS, {}), annees = {};
+    ordre.forEach(function (m) {
+      var a = m.annee || 'Mes cours', d = m.domaine || 'Autre';
+      annees[a] = annees[a] || {};
+      (annees[a][d] = annees[a][d] || []).push(m);
+    });
+    var listeAnnees = Object.keys(annees).sort(function (a, b) { return b.localeCompare(a, 'fr', { numeric: true }); });
+    function tuile(m) {
+      var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
+      var bouts = [];
+      if (m.cours.length) bouts.push(pluriel(m.cours.length, 'cours').replace('courss', 'cours'));
+      if (m.fiches.length) bouts.push(pluriel(m.fiches.length, 'fiche'));
+      if (m.cartes.length) bouts.push(pluriel(m.cartes.length, 'carte') + ' (' + maitrise(m.cartes, s) + ' % maîtrisé)');
+      if (m.qcm.length) bouts.push(pluriel(m.qcm.length, 'QCM').replace('QCMs', 'QCM'));
+      if (m.resumes.length) bouts.push(pluriel(m.resumes.length, 'résumé'));
+      var nbEx = m.exercices.length + m.copies.length;
+      if (nbEx) bouts.push(pluriel(nbEx, 'exercice'));
+      return '<a class="tuile matiere" style="--m:' + couleur(m) + '" href="#/m/' + m.id + '"><h2>' + esc(m.nom) +
+        (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
+        '</h2><div class="meta">' + esc(bouts.join(', ')) + '</div></a>';
+    }
+    listeAnnees.forEach(function (a, ia) {
+      var cleA = 'a:' + a, ouverteA = plis[cleA] === undefined ? ia === 0 : plis[cleA];
+      var doms = Object.keys(annees[a]).sort(function (x, y) {
+        var ix = ORDRE_DOM.indexOf(x), iy = ORDRE_DOM.indexOf(y);
+        return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || x.localeCompare(y, 'fr');
+      });
+      html += '<details class="pli annee" data-cle="' + esc(cleA) + '"' + (ouverteA ? ' open' : '') + '><summary>' + esc(a) + '</summary>';
+      doms.forEach(function (d) {
+        var cleD = 'd:' + a + '/' + d, l = annees[a][d];
+        var dues = l.reduce(function (n, m) { return n + m.cartes.filter(function (c) { return estDue(c.id, s); }).length; }, 0);
+        html += '<details class="pli domaine" data-cle="' + esc(cleD) + '"' + (plis[cleD] !== false ? ' open' : '') + '><summary>' + esc(d) +
+          ' <span class="meta">' + pluriel(l.length, 'matière') + '</span>' + (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
+          '</summary><div class="grille">' + l.map(tuile).join('') + '</div></details>';
+      });
+      html += '</details>';
+    });
+    vue.innerHTML = html + '<p class="info centre">Mis à jour le ' + esc(D.maj) + '</p>';
+    mesFiches(''); // prépare les titres de mes fiches pour la recherche
+    vue.querySelectorAll('details.pli').forEach(function (d) {
+      d.addEventListener('toggle', function () { var pl = lire(CLE_PLIS, {}); pl[d.dataset.cle] = d.open; ecrire(CLE_PLIS, pl); });
+    });
+  }
+
+  // ---------- le classeur : matières à gauche (PC), chacune avec la couleur de son intercalaire ----------
+  var COULEURS = ['#56a3e8', '#f2c94c', '#6fcf97', '#f28cb1', '#f2994a', '#a98be0', '#4fc1c9', '#e86f6f'];
+  function rangees() { return D.matieres.slice().sort(function (a, b) { return a.chemin.localeCompare(b.chemin, 'fr', { numeric: true }); }); }
+  function couleur(m) { return COULEURS[rangees().indexOf(m) % COULEURS.length]; }
+  function classeur(actif) {
+    var nav = document.getElementById('classeur');
+    if (!nav) return;
+    var s = lireSuivi(), html = '<a class="marque" href="#/">Révision Efrei</a>', annee = '', domaine = '', ctrl = [];
+    rangees().forEach(function (m) {
+      if (m.annee !== annee) { annee = m.annee; domaine = ''; html += '<h2>' + esc(annee || 'Mes cours') + '</h2>'; }
+      if (m.domaine !== domaine) { domaine = m.domaine; html += '<h3>' + esc(domaine) + '</h3>'; }
+      var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
+      html += '<a class="intercalaire' + (m === actif ? ' actif" aria-current="page' : '') + '" style="--m:' + couleur(m) + '" href="#/m/' + m.id + '">' + esc(m.nom) +
+        (dues ? '<span class="nb" title="Cartes à revoir">' + dues + '</span>' : '') + '</a>';
+      (m.echeances || []).forEach(function (e) { if (joursAvant(e.date) >= 0 && joursAvant(e.date) <= 60) ctrl.push({ m: m, e: e }); });
+    });
+    ctrl.sort(function (a, b) { return a.e.date < b.e.date ? -1 : 1; });
+    if (ctrl.length) html += '<h2>Prochains contrôles</h2>' + ctrl.slice(0, 5).map(function (x) {
+      return '<a class="echeance" href="#/m/' + x.m.id + '"><strong>' + esc(x.e.titre) + '</strong>, ' + esc(x.m.nom) + ', ' + dans(joursAvant(x.e.date)) + '</a>';
+    }).join('');
+    nav.innerHTML = html;
+  }
+
+  // ---------- page d'une matière : Tout | Cours magistraux | Mes cours | Exercices | Révisions | Entraînements ----------
+  var ONGLETS = [['tout', 'Tout'], ['cm', 'Cours magistraux'], ['mes', 'Mes cours'], ['exos', 'Exercices'], ['revisions', 'Révisions'], ['entrainements', 'Entraînements']];
+  var ANCIENS = { chapitres: 'tout', cours: 'cm', fiches: 'revisions', cartes: 'revisions', resumes: 'revisions', qcm: 'entrainements', exercices: 'exos' }; // liens d'avant
+
+  function liste(l, vide) { return l.length ? '<div class="grille">' + l.join('') + '</div>' : '<p class="info">' + vide + '</p>'; }
+  function sujetsProf(m) { return m.exercices.map(function (e, k) { return { g: 'exercices', k: k, blanc: e.blanc }; }).filter(function (x) { return !x.blanc; }); }
+  function blancs(m) { return m.exercices.map(function (e, k) { return { g: 'exercices', k: k, blanc: e.blanc }; }).filter(function (x) { return x.blanc; }); }
+
+  function pageMatiere(m, onglet) {
+    entete(m.nom, true);
+    onglet = ANCIENS[onglet] || onglet;
+    if (!ONGLETS.some(function (o) { return o[0] === onglet; })) onglet = 'tout';
+    var nb = { cm: m.cours.length, mes: m.mesCours.length, exos: sujetsProf(m).length + m.copies.length,
+      revisions: m.fiches.length + m.resumes.length + (m.cartes.length ? 1 : 0), entrainements: m.qcm.length + blancs(m).length };
+    var html = '<nav class="onglets" aria-label="Rubriques de la matière">' + ONGLETS.map(function (o) {
+      return '<button data-o="' + o[0] + '"' + (o[0] === onglet ? ' class="actif" aria-current="page"' : '') + '>' + o[1] +
+        (nb[o[0]] ? '<span class="nb">' + nb[o[0]] + '</span>' : '') + '</button>';
+    }).join('') + '</nav>';
+    var e = prochain(m);
+    if (e && joursAvant(e.date) <= 21) {
+      var s = lireSuivi(), dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
+      html += '<div class="bandeau' + (joursAvant(e.date) <= 7 ? ' urgent' : '') + '"><strong>' + esc(e.titre) + ' ' + dans(joursAvant(e.date)) + '</strong>' +
+        (m.cartes.length ? '<br>' + (dues ? dues + ' cartes à revoir en priorité.' : 'Toutes tes cartes sont à jour.') : '') +
+        (dues ? ' <a href="#/m/' + m.id + '/revoir/*">Réviser maintenant</a>' : '') + '</div>';
+    }
+    var jour = isoJour();
+    var auj = (m.planning || []).filter(function (p) { return p.date === jour; });
+    if (auj.length) html += '<div class="bandeau">' + auj.map(function (p) { return '<strong>Aujourd\'hui :</strong> ' + rendre(p.quoi.join(', '), true); }).join('<br>') + '</div>';
+    vue.innerHTML = html + '<div id="corps"></div>';
+    vue.querySelectorAll('.onglets button').forEach(function (b) {
+      b.onclick = function () { location.replace('#/m/' + m.id + '/' + b.dataset.o); };
+    });
+    var corps = document.getElementById('corps');
+    boutonClaude(m, null, '');
+    boutonAjouter(m);
+    if (onglet === 'tout') return ongletTout(m, corps);
+    if (onglet === 'mes') return listeMesCours(m, corps);
+    if (onglet === 'revisions') return ongletRevisions(m, corps);
+    if (onglet === 'entrainements') return ongletEntrainements(m, corps);
+    if (onglet === 'cm') {
+      corps.innerHTML = liste(m.cours.map(function (c, k) { return tuileDoc(m, { g: 'cours', k: k }); }), 'Pas encore de support du prof dans cette matière.');
+      return;
+    }
+    corps.innerHTML = liste(sujetsProf(m).map(function (it) { return tuileDoc(m, it); })
+      .concat(m.copies.map(function (c, k) { return tuileDoc(m, { g: 'copies', k: k }); })), 'Pas encore de sujet d’exercices, de TP ou de DE dans cette matière.');
+  }
+
+  // Tout : un chapitre replié par ligne ; dedans, cours du prof, mes cours et exercices séparés par des traits.
+  function ongletTout(m, corps) {
+    var chaps = chapitresDe(m), plis = lire(CLE_PLIS, {});
+    var html = chaps.map(function (c, i) {
+      if (!c.cm.length && !c.mes.length && !c.exos.length) return '';
+      var cle = 'c:' + m.id + ':' + c.id, ouvert = plis[cle] === undefined ? chaps.length === 1 : plis[cle];
+      function sous(titreS, items, extra) {
+        return '<details class="sous"' + (items.length ? ' open' : '') + '><summary>' + titreS + (items.length ? ' <span class="nb">' + items.length + '</span>' : '') + '</summary>' +
+          (items.length ? '<div class="grille">' + items.map(function (it) { return tuileDoc(m, it, extra); }).join('') + '</div>' : '<p class="info">Rien pour ce chapitre.</p>') + '</details>';
+      }
+      return '<details class="chap" data-cle="' + esc(cle) + '"' + (ouvert ? ' open' : '') + '><summary><strong>' + esc(c.titre) + '</strong><span class="meta">' + esc(compteChap(c)) + '</span></summary>' +
+        sous('Cours magistraux', c.cm, c) + sous('Mes cours', c.mes) + sous('Exercices', c.exos) + '</details>';
+    }).join('');
+    corps.innerHTML = html || '<p class="vide">Pas encore de cours dans cette matière.' + (APPLI_PC ? ' Ajoute le premier avec le bouton +, en haut.' : '') + '</p>';
+    corps.querySelectorAll('details.chap').forEach(function (d) {
+      d.addEventListener('toggle', function () { var pl = lire(CLE_PLIS, {}); pl[d.dataset.cle] = d.open; ecrire(CLE_PLIS, pl); });
+    });
+  }
+
+  // Révisions : fiches, cartes, résumés.
+  function ongletRevisions(m, corps) {
+    corps.innerHTML = '<h2 class="rubrique">Fiches</h2><div id="r-fiches"></div>' +
+      (m.cartes.length ? '<h2 class="rubrique">Cartes</h2><div id="r-cartes"></div>' : '') +
+      (m.resumes.length ? '<h2 class="rubrique">Résumés</h2>' + liste(m.resumes.map(function (r, k) { return tuileDoc(m, { g: 'resumes', k: k }); }), '') : '');
+    var zf = document.getElementById('r-fiches');
+    zf.innerHTML = liste(m.fiches.map(function (f, k) { return tuileDoc(m, { g: 'fiches', k: k }); }), 'Pas encore de fiche dans cette matière.');
+    zf.appendChild(zoneDepot(m, function () { pageMatiere(m, 'revisions'); }));
+    mesFiches(m.id).then(function (l) {
+      if (!l.length) return;
+      zf.insertAdjacentHTML('afterbegin', liste(l.map(function (f) {
+        return '<a class="tuile" href="#/m/' + m.id + '/mafiche/' + f.id + '"><div class="etiquette">Ma fiche ' + (f.type === 'pdf' ? 'PDF' : 'Word') + ' <span class="pastille mienne">sur cet appareil</span></div><h2>' + esc(f.titre) + '</h2></a>';
+      }), ''));
+    });
+    if (m.cartes.length) listeCartes(m, document.getElementById('r-cartes'));
+  }
+
+  // Entraînements : QCM et DE blancs.
+  function ongletEntrainements(m, corps) {
+    var b = blancs(m);
+    if (!m.qcm.length && !b.length) { corps.innerHTML = '<p class="vide">Pas encore de QCM ni de DE blanc. Demande-les à Claude dans le mode Cours.</p>'; return; }
+    corps.innerHTML = (m.qcm.length ? '<h2 class="rubrique">QCM</h2><div id="e-qcm"></div>' : '') +
+      (b.length ? '<h2 class="rubrique">DE blancs</h2>' + liste(b.map(function (it) { return tuileDoc(m, it); }), '') : '');
+    if (m.qcm.length) listeQcm(m, document.getElementById('e-qcm'));
+  }
+
+  // Bouton + : ajouter un cours à moi ou une fiche (appli PC seulement, passe par le pont).
+  var bAjout = document.getElementById('ajouter'), fenetreAjout = document.getElementById('fenetre-ajout');
+  document.getElementById('ajout-fermer').onclick = function () { fenetreAjout.close(); };
+  function boutonAjouter(m) {
+    if (!APPLI_PC) return;
+    bAjout.hidden = false;
+    bAjout.onclick = function () {
+      var c = document.getElementById('ajout-corps');
+      c.innerHTML = '';
+      c.appendChild(zoneMesCours(m, ''));
+      c.appendChild(zoneDepot(m, function () { fenetreAjout.close(); }));
+      fenetreAjout.showModal();
+    };
+  }
+
+  function pageDoc(m, genre, i) {
+    var d = (m[genre] || [])[i];
+    if (!d) return aller('#/m/' + m.id);
+    entete(d.titre, true);
+    var citeC = premierCoursCite(m, d.md);
+    boutonClaude(m, citeC, d.titre, citeC ? pagesCitees(m, d.md, citeC) : []);
+    var aTexte = d.md && d.md.trim() && (genre !== 'exercices' || d.blanc);
+    var aRefs = aTexte && (m.cours || []).length && premierCoursCite(m, d.md);
+    if (!d.fichier || aRefs || d.blanc) {
+      // Une fiche qui cite le cours s'ouvre en texte : ses références « [cours, p. N] » ouvrent le cours à côté.
+      vue.innerHTML = aTexte ? (aRefs ? '<p class="info">Touche une référence [cours, p. N] pour ouvrir le cours à la page, à côté de la fiche.</p>' : '') +
+        '<article class="contenu">' + lierRefs(rendre(d.md), m) + '</article>' +
+        (d.corrige ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
+        (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
+        : '<p class="vide">Document vide.</p>';
+      diagrammes(vue);
+      var bc = document.getElementById('voir-corrige');
+      if (bc) bc.onclick = function () {
+        var art = document.getElementById('corrige');
+        if (art.hidden) { art.innerHTML = lierRefs(rendre(d.corrige), m); diagrammes(art); }
+        art.hidden = !art.hidden;
+        bc.textContent = art.hidden ? 'Voir le corrigé' : 'Cacher le corrigé';
+      };
+      return;
+    }
+    vue.innerHTML = '<div class="colonne">' +
+      (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
+      '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger le PDF</a></div></div>';
+    var boite = document.getElementById('doc');
+    afficherPdf(boite, d.fichier, d.fichier);
+    vue.querySelectorAll('.segment button').forEach(function (b) {
+      b.onclick = function () {
+        vue.querySelectorAll('.segment button').forEach(function (x) { x.classList.toggle('actif', x === b); });
+        if (b.dataset.v === 'pdf') { boite.className = 'pdf'; afficherPdf(boite, d.fichier, d.fichier); }
+        else { boite.className = 'contenu'; boite.innerHTML = lierRefs(rendre(d.md), m); diagrammes(boite); }
+      };
+    });
+  }
+
+  function pageCours(m, k, page) {
+    var c = (m.cours || [])[k];
+    if (!c) return aller('#/m/' + m.id + '/cours');
+    entete(c.titre, true);
+    boutonClaude(m, c, c.titre);
+    vue.innerHTML = '<div class="colonne"><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger le PDF</a></div></div>';
+    afficherPdf(document.getElementById('doc'), c.fichier, c.fichier, page || 0);
+  }
+
+  // ---------- chapitres : tout ce qui concerne un chapitre, rangé au même endroit ----------
+  var cacheChap = {};
+  function prefixeCommun(l) {
+    if (l.length < 2) return '';
+    var p = l[0];
+    l.forEach(function (t) { while (p && t.indexOf(p) !== 0) p = p.slice(0, -1); });
+    return p.replace(/[^\s\-–:]*$/, ''); // on coupe à la fin d'un mot
+  }
+  function titreChapitre(m, c) {
+    if (c.perso) return c.titre;
+    if (!c.seul) return /^(default|untitled) section$|^document entier$/i.test(c.titre) ? m.cours[c.cours].titre + ' (partie ' + c.id.split('|').pop() + ')' : c.titre;
+    var pre = prefixeCommun(m.cours.map(function (x) { return x.titre; }));
+    var t = m.cours[c.cours].titre.slice(pre.length).trim();
+    var r = /^(\d+(?:\.\d+)?)\s*[-–:.]\s*(.+)$/.exec(t);
+    return r ? 'Chapitre ' + r[1] + ' : ' + r[2] : (t || m.cours[c.cours].titre);
+  }
+  function chapitreParTitre(chaps, texte) {
+    var t = cleNom(texte), meilleur = -1, long = 0;
+    chaps.forEach(function (c, i) {
+      var n = cleNom(c.nomCourt);
+      if (n.length > 4 && t.indexOf(n) >= 0 && n.length > long) { meilleur = i; long = n.length; }
+    });
+    return meilleur;
+  }
+  function chapitreParPages(chaps, k, pages) {
+    var compte = {};
+    pages.forEach(function (p) {
+      chaps.forEach(function (c, i) { if (c.cours === k && p >= c.debut && p <= c.fin) compte[i] = (compte[i] || 0) + 1; });
+    });
+    var best = -1, n = 0;
+    Object.keys(compte).forEach(function (i) { if (compte[i] > n) { n = compte[i]; best = +i; } });
+    return best;
+  }
+  function chapitreDuTexte(m, chaps, md) {
+    var parCours = {}, r;
+    RE_REF.lastIndex = 0;
+    while ((r = RE_REF.exec(md || ''))) {
+      var k = trouverCours(m, r[1]);
+      if (k >= 0) (parCours[k] = parCours[k] || []).push(+r[2]);
+    }
+    var best = -1, n = 0;
+    Object.keys(parCours).forEach(function (k) {
+      var i = chapitreParPages(chaps, +k, parCours[k]);
+      if (i >= 0 && parCours[k].length > n) { n = parCours[k].length; best = i; }
+    });
+    return best;
+  }
+  function chapitresDe(m) {
+    if (cacheChap[m.id]) return cacheChap[m.id];
+    var chaps = (m.chapitres || []).map(function (c) {
+      var t = titreChapitre(m, c);
+      return { id: c.id, titre: t, nomCourt: t.replace(/^Chapitre [\d.]+ : /, ''), cours: c.cours, debut: c.debut, fin: c.fin, perso: !!c.perso, seul: c.seul,
+        cm: [], mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
+    });
+    var autres = { id: 'autres', titre: 'Sans chapitre', nomCourt: '', cours: -1, cm: [], mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
+    function idx(id) { for (var i = 0; i < chaps.length; i++) if (chaps[i].id === id) return i; return -1; }
+    function mettre(i, cle, item) { (i >= 0 ? chaps[i] : autres)[cle].push(item); }
+    var liens = m.liens || {};
+    m.cours.forEach(function (c, k) {
+      chaps.forEach(function (ch) { if (ch.cours === k) ch.cm.push({ g: 'cours', k: k }); });
+    });
+    m.mesCours.forEach(function (d, k) {
+      var i = idx(d.chapitre);
+      mettre(i, 'mes', { g: 'mesCours', k: k });
+      (d.exercices || []).forEach(function (chemin) {
+        m.exercices.forEach(function (e, j) { if (e.chemin === chemin && i >= 0 && chaps[i].exos.every(function (x) { return x.k !== j; })) chaps[i].exos.push({ g: 'exercices', k: j }); });
+      });
+    });
+    m.exercices.forEach(function (e, k) {
+      if (chaps.some(function (c) { return c.exos.some(function (x) { return x.k === k; }); })) return;
+      var l = e.chemin && liens[e.chemin];
+      var i = l && l.chapitre ? idx(l.chapitre) : (e.blanc ? -1 : chapitreParTitre(chaps, e.titre));
+      mettre(i, 'exos', { g: 'exercices', k: k });
+    });
+    [['fiches', 'fiches'], ['resumes', 'fiches'], ['copies', 'fiches']].forEach(function (gc) {
+      (m[gc[0]] || []).forEach(function (d, k) {
+        var l = d.chemin && liens[d.chemin];
+        var i = l && l.chapitre ? idx(l.chapitre) : chapitreDuTexte(m, chaps, d.md);
+        if (i < 0) i = chapitreParTitre(chaps, d.titre);
+        mettre(i, gc[1], { g: gc[0], k: k });
+      });
+    });
+    var paquets = {};
+    m.cartes.forEach(function (c) { (paquets[c.paquet] = paquets[c.paquet] || []).push(c); });
+    Object.keys(paquets).forEach(function (nom) {
+      var i = chapitreParTitre(chaps, nom);
+      if (i < 0) i = chapitreDuTexte(m, chaps, paquets[nom].map(function (c) { return c.source || ''; }).join(' '));
+      mettre(i, 'cartes', nom);
+    });
+    m.qcm.forEach(function (q, k) {
+      var i = chapitreParTitre(chaps, (q.chapitres || []).join(' '));
+      mettre(i, 'qcm', k);
+    });
+    var tout = chaps.slice();
+    if (['cm', 'mes', 'exos', 'fiches', 'cartes', 'qcm'].some(function (c) { return autres[c].length; })) tout.push(autres);
+    cacheChap[m.id] = tout;
+    return tout;
+  }
+  function compteChap(c) {
+    var b = [];
+    if (c.cm.length) b.push(pluriel(c.cm.length, 'support') + ' du prof');
+    if (c.mes.length) b.push(pluriel(c.mes.length, 'note') + ' à moi');
+    if (c.exos.length) b.push(pluriel(c.exos.length, 'exercice'));
+    return b.join(', ');
+  }
+  function listeChapitres(m, corps) {
+    var chaps = chapitresDe(m);
+    corps.innerHTML = (pontPossible() ? '' : '') + '<div class="grille">' + chaps.map(function (c, i) {
+      var prof = c.cours >= 0 ? m.cours[c.cours] : null;
+      return '<a class="tuile chapitre" href="#/m/' + m.id + '/chap/' + i + '"><div class="etiquette">' +
+        (c.perso ? 'Chapitre à moi' : c.id === 'autres' ? 'Divers' : prof && !c.seul ? esc(prof.titre) + ', p. ' + c.debut + '–' + c.fin : 'Chapitre') +
+        '</div><h2>' + esc(c.titre) + '</h2><div class="meta">' + esc(compteChap(c) || (c.id === 'autres' ? '' : 'Cours du prof')) + '</div></a>';
+    }).join('') + '</div>';
+  }
+
+  var SECTIONS_CHAP = [['tout', 'Tout'], ['cm', 'Cours magistral'], ['mes', 'Mes cours'], ['exos', 'Exercices'], ['reviser', 'Réviser']];
+  function tuileDoc(m, it, extra) {
+    var d = m[it.g][it.k], h, et;
+    if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
+    else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
+    else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof'; }
+    else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
+    return '<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + '</div><h2>' + esc(d.titre) + '</h2></a>';
+  }
+  function pageChapitre(m, i, section) {
+    var chaps = chapitresDe(m), c = chaps[i];
+    if (!c) return aller('#/m/' + m.id);
+    entete(c.titre, true);
+    var prof = c.cours >= 0 ? m.cours[c.cours] : null;
+    if (prof) boutonClaude(m, prof, c.titre, c.seul ? [] : [c.debut, c.fin]);
+    else boutonClaude(m, null, c.titre);
+    section = SECTIONS_CHAP.some(function (s) { return s[0] === section; }) ? section : 'tout';
+    var html = '<nav class="onglets">' + SECTIONS_CHAP.map(function (s) {
+      return '<button data-s="' + s[0] + '"' + (s[0] === section ? ' class="actif"' : '') + '>' + s[1] + '</button>';
+    }).join('') + '</nav>';
+    function bloc(cle, titreBloc, contenu, vide) {
+      if (section !== 'tout' && section !== cle) return '';
+      return '<section class="bloc-chap"><h2 class="rubrique">' + titreBloc + '</h2>' + (contenu || '<p class="info">' + vide + '</p>') + '</section>';
+    }
+    var grille = function (l) { return l.length ? '<div class="grille">' + l.join('') + '</div>' : ''; };
+    var cm = grille(c.cm.map(function (it) { return tuileDoc(m, it, c); }));
+    var mes = grille(c.mes.map(function (it) { return tuileDoc(m, it); }));
+    var exos = grille(c.exos.map(function (it) { return tuileDoc(m, it); }));
+    var rev = grille(c.fiches.map(function (it) { return tuileDoc(m, it); })
+      .concat(c.cartes.length ? ['<a class="tuile" href="#/m/' + m.id + '/revoir/' + encodeURIComponent('@' + i) + '"><div class="etiquette">Flashcards</div><h2>Réviser les cartes du chapitre</h2><div class="meta">' + esc(c.cartes.join(', ')) + '</div></a>'] : [])
+      .concat(c.qcm.map(function (k) { return '<a class="tuile" href="#/m/' + m.id + '/qcm/' + k + '"><div class="etiquette">QCM</div><h2>' + esc(m.qcm[k].titre) + '</h2></a>'; })));
+    var blocs = [
+      bloc('cm', 'Cours magistral', cm, 'Pas de support du prof pour ce chapitre.'),
+      bloc('mes', 'Mes cours', mes, 'Pas encore de note à toi pour ce chapitre.'),
+      bloc('exos', 'Exercices, TP et DE', exos, 'Pas encore d’exercice lié à ce chapitre.'),
+      bloc('reviser', 'Réviser', rev, 'Pas encore de fiche, de cartes ou de QCM pour ce chapitre.'),
+    ].filter(Boolean);
+    vue.innerHTML = html + blocs.join('<hr class="trait">');
+    if ((section === 'tout' || section === 'mes') && pontPossible()) {
+      var sec = vue.querySelectorAll('.bloc-chap')[section === 'tout' ? 1 : 0];
+      if (sec) sec.appendChild(zoneMesCours(m, c.id === 'autres' ? '' : c.id));
+    }
+    vue.querySelectorAll('.onglets button').forEach(function (b) {
+      b.onclick = function () { location.replace('#/m/' + m.id + '/chap/' + i + '/' + b.dataset.s); };
+    });
+  }
+  function listeMesCours(m, corps) {
+    var chaps = chapitresDe(m);
+    var html = m.mesCours.length ? '<div class="grille">' + m.mesCours.map(function (d, k) {
+      var c = chaps.filter(function (x) { return x.id === d.chapitre; })[0];
+      return tuileDoc(m, { g: 'mesCours', k: k }).replace('</h2>', '</h2><div class="meta">' + esc(c ? c.titre : 'Sans chapitre') + '</div>');
+    }).join('') + '</div>' : '<p class="info">Pas encore de note à toi dans cette matière.</p>';
+    corps.innerHTML = html;
+    if (pontPossible()) corps.insertBefore(zoneMesCours(m, ''), corps.firstChild);
+    else corps.insertAdjacentHTML('afterbegin', '<p class="info">Tes notes s’ajoutent depuis ton PC (site ouvert dans Chrome, ou Menu du mod).</p>');
+  }
+
+  // ---------- déposer un cours à moi (PC, via le pont) : on demande à quel chapitre et à quel TP il correspond ----------
+  var pontOk = null;
+  function testerPont() {
+    if (!surPC) { pontOk = false; return Promise.resolve(false); }
+    return fetch('http://127.0.0.1:47321/ping', { targetAddressSpace: 'loopback' }).then(function (r) { pontOk = r.ok; return r.ok; }).catch(function () { pontOk = false; return false; });
+  }
+  function pontPossible() { return surPC; }
+  function suggestion(m, nom) {
+    var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; }), n = cleNom(nom), chap = '', exo = '';
+    var r = /(?:chap(?:itre)?s?|ch|cours|lecture)\s*(\d+)/i.exec(nom) || /^(\d+)(?:[.\s_-]|$)/.exec(nom);
+    if (r) {
+      chaps.forEach(function (c) { if (!chap && (new RegExp('Chapitre ' + r[1] + '( |\\.|$)').test(c.titre) || new RegExp('(^|\\D)' + r[1] + '\\s*[-–:]').test(c.titre))) chap = c.id; });
+      if (!chap && chaps[+r[1] - 1]) chap = chaps[+r[1] - 1].id;
+    }
+    var t = /\b(TP|TD|DE|DS|CE)\s*[-_ ]?(\d+)/i.exec(nom);
+    if (t) m.exercices.forEach(function (e) { if (!exo && e.chemin && new RegExp('\\b' + t[1] + '\\s*[-_ ]?0*' + t[2] + '(\\D|$)', 'i').test(e.titre)) exo = e.chemin; });
+    if (!chap) { var i = chapitreParTitre(chaps, nom); if (i >= 0) chap = chaps[i].id; }
+    if (!chap && exo) {
+      var lie = (m.liens || {})[exo];
+      if (lie && lie.chapitre) chap = lie.chapitre;
+    }
+    return { chap: chap, exo: exo, manuscrit: /onenote|manuscrit|notes?|correction|corrig/i.test(nom) || /\.pdf$/i.test(nom) };
+  }
+  function zoneMesCours(m, chapDefaut) {
+    var z = document.createElement('div');
+    z.className = 'depot-zone';
+    z.innerHTML = '<label class="depot"><strong>Ajouter un cours à moi</strong><br>Dépose ici ton export OneNote (PDF) ou un document à toi (PDF, Word), ou clique pour choisir' +
+      '<input type="file" accept=".pdf,.docx" hidden></label><div class="formulaire" hidden></div>';
+    var lab = z.querySelector('.depot'), inp = z.querySelector('input'), form = z.querySelector('.formulaire');
+    function choisi(f) {
+      if (!f || !/\.(pdf|docx)$/i.test(f.name)) { alert('Dépose un PDF ou un Word (.docx).'); return; }
+      var sug = suggestion(m, f.name), chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
+      var chap = chapDefaut || sug.chap;
+      form.hidden = false;
+      lab.hidden = true;
+      form.innerHTML = '<h3>' + esc(f.name) + '</h3>' +
+        '<label class="champ">C’est…<select id="mc-type"><option value="onenote"' + (sug.manuscrit ? ' selected' : '') + '>un cours manuscrit (OneNote) : Claude le transcrit</option>' +
+        '<option value="perso"' + (sug.manuscrit ? '' : ' selected') + '>un document à moi déjà tapé : on le met tel quel</option></select></label>' +
+        '<label class="champ">Il correspond au chapitre<select id="mc-chap"><option value="">Aucun pour l’instant</option>' +
+        chaps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === chap ? ' selected' : '') + '>' + esc(c.titre) + '</option>'; }).join('') +
+        '<option value="__nouveau__">+ Nouveau chapitre…</option></select></label>' +
+        '<label class="champ" id="mc-nouveau-l" hidden>Nom du nouveau chapitre<input id="mc-nouveau" class="chercher" placeholder="ex. Chapitre 2.1 : Régression linéaire"></label>' +
+        '<label class="champ">Feuille d’exercices, TP ou DE corrigé dedans<select id="mc-exo"><option value="">Aucune</option>' +
+        m.exercices.filter(function (e) { return e.chemin; }).map(function (e) { return '<option value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' selected' : '') + '>' + esc(e.titre) + '</option>'; }).join('') +
+        '</select></label>' +
+        '<p class="info">' + (sug.chap || sug.exo ? 'J’ai présélectionné d’après le nom du fichier : vérifie. ' : '') + 'Il sera rangé dans « Mes cours » de la matière, à côté du cours du prof et des exercices choisis.</p>' +
+        '<div class="boutons"><button class="bouton" id="mc-ok">Ajouter</button><button class="bouton second" id="mc-non">Annuler</button></div>';
+      var selChap = form.querySelector('#mc-chap');
+      selChap.onchange = function () { form.querySelector('#mc-nouveau-l').hidden = selChap.value !== '__nouveau__'; };
+      form.querySelector('#mc-non').onclick = function () { form.hidden = true; lab.hidden = false; inp.value = ''; };
+      form.querySelector('#mc-ok').onclick = function () {
+        var type = form.querySelector('#mc-type').value, nouveau = selChap.value === '__nouveau__' ? form.querySelector('#mc-nouveau').value.trim() : '';
+        if (selChap.value === '__nouveau__' && !nouveau) { form.querySelector('#mc-nouveau').focus(); return; }
+        var q = '?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(f.name) + '&type=' + type +
+          '&chap=' + encodeURIComponent(nouveau ? '' : selChap.value) + '&chapNouveau=' + encodeURIComponent(nouveau) +
+          (form.querySelector('#mc-exo').value ? '&x=' + encodeURIComponent(form.querySelector('#mc-exo').value) : '');
+        form.innerHTML = '<p class="info">Envoi vers ton PC…</p>';
+        f.arrayBuffer().then(function (buf) {
+          return fetch('http://127.0.0.1:47321/deposer' + q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' }, targetAddressSpace: 'loopback' });
+        }).then(function (r) { return r.json(); }).then(function (j) {
+          if (!j.ok) throw new Error(j.message || 'refus');
+          form.innerHTML = '<div class="bandeau ok"><strong>Reçu sur ton PC !</strong><br>' + (type === 'onenote'
+            ? 'Claude s’ouvre et transcrit ton cours. Le site se mettra à jour tout seul quand ce sera fini (quelques minutes) : la note apparaîtra ici, à côté de sa transcription.'
+            : 'Le site se met à jour tout seul (environ une minute) : ton document apparaîtra ici.') + '</div>';
+        }).catch(function () {
+          form.innerHTML = '<div class="bandeau urgent"><strong>Ton PC n’a pas répondu.</strong><br>Ouvre Claude dans Claude_Modes (le mod lance le « pont »), autorise Chrome à accéder aux applications de cet appareil, puis réessaie.</div>';
+        });
+      };
+    }
+    inp.onchange = function () { choisi(inp.files[0]); };
+    lab.addEventListener('dragover', function (e) { e.preventDefault(); lab.classList.add('survol'); });
+    lab.addEventListener('dragleave', function () { lab.classList.remove('survol'); });
+    lab.addEventListener('drop', function (e) { e.preventDefault(); lab.classList.remove('survol'); choisi(e.dataTransfer.files[0]); });
+    return z;
+  }
+
+  // ---------- un cours à moi : manuscrit et transcription côte à côte, défilement synchronisé ----------
+  function reperes(md) {
+    return (md || '').replace(/^\s*\[\[\s*page\s+(\d+)\s*\]\]\s*$/gim, function (_, n) { return '\n<div class="repere" data-page="' + n + '">Page ' + n + '</div>\n'; });
+  }
+  function pageMoi(m, k) {
+    var d = m.mesCours[k];
+    if (!d) return aller('#/m/' + m.id + '/mes');
+    entete(d.titre, true);
+    boutonClaude(m, null, d.titre);
+    var chaps = chapitresDe(m), c = chaps.filter(function (x) { return x.id === d.chapitre; })[0];
+    var liensHaut = [];
+    if (c && c.cours >= 0) liensHaut.push('<a href="#" class="ref bouton-lien" data-g="cours" data-c="' + c.cours + '" data-p="' + (c.seul ? 1 : c.debut) + '">Cours du prof</a>');
+    (d.exercices || []).forEach(function (chemin) {
+      m.exercices.forEach(function (e, j) { if (e.chemin === chemin) liensHaut.push('<a href="#" class="ref bouton-lien" data-g="exercices" data-c="' + j + '" data-p="1">' + esc(e.titre) + '</a>'); });
+    });
+    if (c) liensHaut.push('<a class="bouton-lien" href="#/m/' + m.id + '/chap/' + chaps.indexOf(c) + '">Tout le chapitre</a>');
+    var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + liensHaut.join('') + '</div>';
+    if (!d.manuscrit || !d.md) {
+      vue.innerHTML = '<div class="colonne">' + barre + (d.manuscrit ? '<div class="bandeau">Transcription pas encore faite : elle apparaîtra ici, à côté du manuscrit.</div>' : '') +
+        '<div id="doc" class="pdf"></div></div>';
+      if (d.original) afficherPdf(document.getElementById('doc'), d.original, d.original);
+      return;
+    }
+    vue.innerHTML = '<div class="scinde fixe"><div class="volet fiche">' + barre + '<article class="contenu">' + lierRefs(rendre(reperes(d.md)), m) + '</article></div>' +
+      '<div class="volet cours" data-k="mesCours:' + k + '"><div class="barre-volet"><strong>Mon manuscrit</strong> · <span>p. 1</span></div><div class="pdf"></div></div></div>';
+    document.body.classList.add('en-scinde');
+    window.scrollTo(0, 0);
+    hauteurScinde();
+    diagrammes(vue);
+    var gauche = vue.querySelector('.volet.fiche'), droite = vue.querySelector('.volet.cours'), boite = droite.querySelector('.pdf');
+    afficherPdf(boite, d.original, d.original);
+    synchroniser(gauche, droite);
+  }
+  function synchroniser(gauche, droite) {
+    var calme = 0;
+    function haut(el, conteneur) { return el.getBoundingClientRect().top - conteneur.getBoundingClientRect().top; }
+    gauche.addEventListener('scroll', function () {
+      if (Date.now() < calme || !droite.dataset.k || droite.dataset.k.indexOf('mesCours:') !== 0) return;
+      var n = 0;
+      gauche.querySelectorAll('.repere').forEach(function (r) { if (haut(r, gauche) <= 60) n = +r.dataset.page; });
+      var boite = droite.querySelector('.pdf');
+      if (n && boite.allerPage && droite.dataset.page !== String(n)) {
+        calme = Date.now() + 300;
+        droite.dataset.page = n;
+        droite.querySelector('.barre-volet span').textContent = 'p. ' + n;
+        boite.allerPage(n);
+      }
+    }, { passive: true });
+    droite.addEventListener('scroll', function () {
+      if (Date.now() < calme || !droite.dataset.k || droite.dataset.k.indexOf('mesCours:') !== 0) return;
+      var n = 0;
+      droite.querySelectorAll('.pagepdf').forEach(function (p) { if (haut(p, droite) <= droite.clientHeight / 3) n = +p.dataset.n; });
+      if (!n || droite.dataset.page === String(n)) return;
+      droite.dataset.page = n;
+      droite.querySelector('.barre-volet span').textContent = 'p. ' + n;
+      var r = gauche.querySelector('.repere[data-page="' + n + '"]');
+      if (r) { calme = Date.now() + 300; gauche.scrollTop += haut(r, gauche) - 8; }
+    }, { passive: true });
+  }
+
+  // ---------- QCM ----------
+  function listeQcm(m, corps) {
+    var sc = lire(CLE_QCM, {});
+    corps.innerHTML = '<div class="grille">' + m.qcm.map(function (q, i) {
+      var r = sc[q.id];
+      return '<a class="tuile" href="#/m/' + m.id + '/qcm/' + i + '"><h2>' + esc(q.titre) + '</h2><div class="meta">' +
+        esc(q.chapitres.join(', ') || '') + (r ? '<br>Meilleur score : <strong>' + r.meilleur + ' / ' + r.total + '</strong>' : '<br>Pas encore fait') + '</div></a>';
+    }).join('') + '</div>';
+  }
+
+  function jouerQcm(m, i) {
+    var q = m.qcm[i];
+    if (!q) return aller('#/m/' + m.id + '/qcm');
+    entete(q.titre, true);
+    var ordre = q.questions.map(function (_, k) { return k; });
+    var rang = 0, bons = 0, ratees = [];
+
+    function question() {
+      if (rang >= ordre.length) return bilan();
+      var x = q.questions[ordre[rang]];
+      zone().innerHTML = '<div class="colonne">' +
+        '<div class="progres"><div style="width:' + Math.round(100 * rang / ordre.length) + '%"></div></div>' +
+        '<p class="info">Question ' + (rang + 1) + ' / ' + ordre.length + '</p>' +
+        '<div class="contenu question">' + rendre(x.question) + '</div>' +
+        '<div class="choix">' + x.choix.map(function (c, k) {
+          return '<button class="choix-qcm" data-k="' + k + '"><span class="lettre">' + 'ABCDE'[k] + '</span><span>' + rendre(c, true) + '</span></button>';
+        }).join('') + '</div><div id="expl"></div></div>';
+      zone().querySelectorAll('.choix-qcm').forEach(function (b) {
+        b.onclick = function () { repondre(x, +b.dataset.k); };
+      });
+    }
+    function repondre(x, k) {
+      var ok = k === x.bonne;
+      if (ok) bons++; else ratees.push(ordre[rang]);
+      zone().querySelectorAll('.choix-qcm').forEach(function (b) {
+        var j = +b.dataset.k;
+        b.disabled = true;
+        if (j === x.bonne) b.classList.add('bon');
+        else if (j === k) b.classList.add('mauvais');
+      });
+      var ex = '';
+      if (!ok && x.explications[k]) ex += '<p><strong>Ta réponse :</strong> ' + rendre(x.explications[k], true) + '</p>';
+      if (x.explications[x.bonne]) ex += '<p><strong>Bonne réponse :</strong> ' + rendre(x.explications[x.bonne], true) + '</p>';
+      if (x.source) ex += '<p class="info">' + lierRefs(esc(x.source), m) + '</p>';
+      document.getElementById('expl').innerHTML =
+        '<div class="bandeau ' + (ok ? 'ok' : 'urgent') + '">' + (ok ? 'Bonne réponse !' : 'Raté.') + '</div>' +
+        (ex ? '<div class="contenu">' + ex + '</div>' : '') +
+        '<div class="boutons"><button class="bouton" id="suite">' + (rang + 1 < ordre.length ? 'Question suivante' : 'Voir mon score') + '</button></div>';
+      document.getElementById('suite').onclick = function () { rang++; question(); };
+    }
+    function bilan() {
+      var complet = ordre.length === q.questions.length;
+      if (complet) {
+        var sc = lire(CLE_QCM, {}), r = sc[q.id] || { meilleur: 0, total: ordre.length };
+        sc[q.id] = { meilleur: Math.max(r.meilleur, bons), total: ordre.length, dernier: bons };
+        ecrire(CLE_QCM, sc);
+      }
+      zone().innerHTML = '<p class="vide"><span class="score">' + bons + ' / ' + ordre.length + '</span><br>' +
+        (bons === ordre.length ? 'Parfait !' : complet ? 'Revois les questions ratées.' : 'Erreurs revues.') + '</p>' +
+        '<div class="boutons">' + (ratees.length ? '<button class="bouton" id="erreurs">Refaire mes ' + pluriel(ratees.length, 'erreur') + '</button>' : '') +
+        '<button class="bouton second" id="encore">Recommencer tout</button></div>';
+      var be = document.getElementById('erreurs');
+      if (be) be.onclick = function () { ordre = ratees; ratees = []; rang = 0; bons = 0; question(); };
+      document.getElementById('encore').onclick = function () { ordre = q.questions.map(function (_, k) { return k; }); ratees = []; rang = 0; bons = 0; question(); };
+    }
+    question();
+  }
+
+  // ---------- flashcards ----------
+  function paquets(m) {
+    var p = {};
+    m.cartes.forEach(function (c) { (p[c.paquet] = p[c.paquet] || []).push(c); });
+    return p;
+  }
+  function listeCartes(m, corps) {
+    var s = lireSuivi(), p = paquets(m), mode = reglages().mode;
+    var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
+    var pct = maitrise(m.cartes, s);
+    var html = '<div class="contenu bilan"><div class="ligne-bilan"><span>Maîtrisé</span><strong>' + pct + ' %</strong></div>' +
+      '<div class="progres"><div style="width:' + pct + '%"></div></div><div class="info">Une carte est maîtrisée quand tu la sais encore une semaine après.</div></div>' +
+      '<div class="segment"><button data-mode="retourner"' + (mode !== 'ecrire' ? ' class="actif"' : '') + '>Retourner la carte</button>' +
+      '<button data-mode="ecrire"' + (mode === 'ecrire' ? ' class="actif"' : '') + '>Écrire ma réponse</button></div>' +
+      '<div class="boutons"><a class="bouton" href="#/m/' + m.id + '/revoir/*">' +
+      (dues ? 'Réviser les ' + dues + ' cartes du jour' : 'Tout est à jour : revoir quand même') + '</a></div><div class="grille">';
+    Object.keys(p).forEach(function (nom) {
+      var n = p[nom].filter(function (c) { return estDue(c.id, s); }).length, pc = maitrise(p[nom], s);
+      html += '<a class="tuile" href="#/m/' + m.id + '/revoir/' + encodeURIComponent(nom) + '"><h2>' + esc(nom) +
+        (n ? '<span class="pastille">' + n + '</span>' : '') + '</h2><div class="meta">' + p[nom].length + ' cartes, ' + pc + ' % maîtrisé</div>' +
+        '<div class="progres fin"><div style="width:' + pc + '%"></div></div></a>';
+    });
+    corps.innerHTML = html + '</div>';
+    corps.querySelectorAll('.segment button').forEach(function (b) {
+      b.onclick = function () { changerReglage('mode', b.dataset.mode); listeCartes(m, corps); };
+    });
+  }
+
+  function melanger(t) {
+    for (var i = t.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var x = t[i]; t[i] = t[j]; t[j] = x; }
+    return t;
+  }
+
+  function revoir(m, paquet) {
+    var s = lireSuivi(), ecrireMode = reglages().mode === 'ecrire';
+    var chapC = paquet.charAt(0) === '@' ? chapitresDe(m)[+paquet.slice(1)] : null;
+    var toutes = paquet === '*' ? m.cartes : chapC ? m.cartes.filter(function (c) { return chapC.cartes.indexOf(c.paquet) >= 0; }) : m.cartes.filter(function (c) { return c.paquet === paquet; });
+    var file = toutes.filter(function (c) { return estDue(c.id, s); });
+    if (!file.length) file = toutes.slice(); // tout est à jour : on revoit quand même
+    file = melanger(file);
+    var total = file.length, sues = 0;
+    entete(paquet === '*' ? 'Cartes de ' + m.nom : chapC ? 'Cartes : ' + chapC.titre : paquet, true);
+
+    function suivante() {
+      if (!file.length) {
+        zone().innerHTML = '<p class="vide"><span class="score">' + sues + ' / ' + total + '</span><br>du premier coup. Maîtrisé : ' + maitrise(toutes, lireSuivi()) + ' %</p>' +
+          '<div class="boutons"><a class="bouton" href="#/m/' + m.id + '/cartes">Retour aux cartes</a></div>';
+        return;
+      }
+      var c = file[0];
+      var fait = total - file.length;
+      zone().innerHTML = '<div class="colonne">' +
+        '<div class="progres"><div style="width:' + Math.round(100 * fait / total) + '%"></div></div>' +
+        '<p class="info">' + (fait + 1) + ' / ' + total + (ecrireMode ? ', écris ta réponse puis vérifie' : ', touche la carte pour la retourner') + '</p>' +
+        '<div class="scene"><div class="flash" id="carte">' +
+        '<div class="face"><div class="etiquette">' + esc(c.genre || 'Question') + '</div><div class="texte">' + rendre(c.recto, true) + '</div></div>' +
+        '<div class="face dos"><div class="etiquette">Réponse</div><div class="texte">' + rendre(c.verso, true) + '</div>' +
+        (c.source ? '<div class="source">' + lierRefs(esc(c.source), m) + '</div>' : '') + '</div>' +
+        '</div></div>' +
+        (ecrireMode ? '<textarea id="reponse" class="chercher" rows="3" placeholder="Ta réponse…"></textarea><div class="boutons" id="verif"><button class="bouton" id="verifier">Vérifier</button></div><div id="tienne"></div>' : '') +
+        '<div class="boutons" id="choix" hidden><button class="bouton second" id="non">À revoir</button><button class="bouton" id="oui">Je savais</button></div></div>';
+      var carte = document.getElementById('carte');
+      var choix = document.getElementById('choix');
+      ajusterHauteur(carte);
+      function montrer() { carte.classList.add('retournee'); choix.hidden = false; }
+      if (ecrireMode) {
+        document.getElementById('verifier').onclick = function () {
+          var t = document.getElementById('reponse').value.trim();
+          document.getElementById('verif').hidden = true;
+          document.getElementById('reponse').hidden = true;
+          document.getElementById('tienne').innerHTML = '<div class="contenu"><p><strong>Ta réponse :</strong> ' + (t ? esc(t) : '<em>rien écrit</em>') + '</p></div>';
+          montrer();
+        };
+        carte.onclick = function (e) { if (e.target.closest('a.ref')) return; if (carte.classList.contains('retournee')) carte.classList.toggle('retournee'); };
+      } else {
+        carte.onclick = function (e) { if (e.target.closest('a.ref')) return; carte.classList.toggle('retournee'); choix.hidden = false; };
+      }
+      document.getElementById('oui').onclick = function () { noter(c, true); file.shift(); sues++; suivante(); };
+      document.getElementById('non').onclick = function () { noter(c, false); file.push(file.shift()); suivante(); };
+    }
+    function noter(c, ok) {
+      var st = lireSuivi(), e = st[c.id] || { b: 0, due: 0 };
+      if (e.vu !== aujourdhui() || !ok) { // la première réponse du jour fixe la boîte
+        e.b = ok ? Math.min(e.b + 1, JOURS.length - 1) : 0;
+        e.due = aujourdhui() + JOURS[e.b] * 86400000;
+        e.vu = aujourdhui();
+      }
+      st[c.id] = e;
+      ecrire(CLE, st);
+    }
+    suivante();
+  }
+  // Les faces sont en position absolue : la carte prend la hauteur de la plus longue.
+  function ajusterHauteur(carte) {
+    var h = 260;
+    carte.querySelectorAll('.face').forEach(function (f) {
+      f.style.position = 'relative'; h = Math.max(h, f.offsetHeight + 10); f.style.position = '';
+    });
+    carte.style.minHeight = h + 'px';
+  }
+
+  // ---------- recherche dans tout le site ----------
+  var index = null;
+  function texteBrut(md) { return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#*_>`|$\\[\]{}()-]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function construireIndex() {
+    index = [];
+    D.matieres.forEach(function (m) {
+      function doc(genre, et) {
+        (m[genre] || []).forEach(function (d, i) {
+          index.push({ m: m, et: et || d.type || genre, titre: d.titre, texte: texteBrut(d.md), lien: '#/m/' + m.id + '/doc/' + genre + '/' + i });
+        });
+      }
+      mesTitres.filter(function (f) { return f.mid === m.id; }).forEach(function (f) { index.push({ m: m, et: 'Ma fiche', titre: f.titre, texte: '', lien: '#/m/' + m.id + '/mafiche/' + f.id }); });
+      (m.cours || []).forEach(function (c, i) { index.push({ m: m, et: 'Cours', titre: c.titre, texte: c.nom, lien: '#/m/' + m.id + '/lire/' + i }); });
+      doc('fiches'); doc('resumes', 'Résumé'); doc('exercices', 'Sujet'); doc('copies', 'Copie modèle');
+      m.cartes.forEach(function (c) { index.push({ m: m, et: 'Carte', titre: c.recto, texte: c.verso, carte: c }); });
+      m.qcm.forEach(function (q, i) {
+        q.questions.forEach(function (x) { index.push({ m: m, et: 'QCM', titre: x.question, texte: x.choix[x.bonne] + ' ' + (x.explications[x.bonne] || ''), lien: '#/m/' + m.id + '/qcm/' + i }); });
+      });
+    });
+    index.forEach(function (x) { x.cle = sansAccent(x.titre + ' ' + x.texte); });
+  }
+  function extrait(texte, mot) {
+    var i = sansAccent(texte).indexOf(mot);
+    if (i < 0) return texte.slice(0, 140);
+    var debut = Math.max(0, i - 60);
+    return (debut ? '…' : '') + texte.slice(debut, i + 100) + '…';
+  }
+  function pageRecherche() {
+    entete('Chercher', true);
+    vue.innerHTML = '<input class="chercher" id="q" type="search" placeholder="ex. k-means, RSA, overfitting…" autocomplete="off"><div id="res"></div>';
+    var champ = document.getElementById('q'), res = document.getElementById('res');
+    champ.value = sessionStorage.getItem('revisions-q') || '';
+    function chercher() {
+      try { sessionStorage.setItem('revisions-q', champ.value); } catch (e) { /* rien */ }
+      var mots = sansAccent(champ.value).split(/\s+/).filter(function (x) { return x.length > 1; });
+      if (!mots.length) { res.innerHTML = '<p class="info">Cherche dans les fiches, résumés, cartes, QCM et sujets de toutes tes matières.</p>'; return; }
+      if (!index) construireIndex();
+      var trouves = index.filter(function (x) { return mots.every(function (w) { return x.cle.indexOf(w) >= 0; }); });
+      res.innerHTML = '<p class="info">' + pluriel(trouves.length, 'résultat') + '</p><div class="grille">' + trouves.slice(0, 60).map(function (x) {
+        var tete = '<div class="etiquette">' + esc(x.et) + ', ' + esc(x.m.nom) + '</div>';
+        if (x.carte) {
+          return '<details class="tuile">' + '<summary>' + tete + '<h2>' + rendre(x.carte.recto, true) + '</h2></summary><div class="meta">' + rendre(x.carte.verso, true) + '</div></details>';
+        }
+        return '<a class="tuile" href="' + x.lien + '">' + tete + '<h2>' + esc(x.titre).slice(0, 160) + '</h2><div class="meta">' + esc(extrait(x.texte, mots[0])) + '</div></a>';
+      }).join('') + '</div>';
+    }
+    champ.oninput = chercher;
+    chercher();
+    setTimeout(function () { champ.focus(); }, 50);
+  }
+
+  // ---------- réglages ----------
+  function pageReglages() {
+    entete('Réglages', true);
+    var r = reglages();
+    function choix(cle, options) {
+      return '<div class="segment">' + options.map(function (o) {
+        return '<button data-cle="' + cle + '" data-v="' + o[0] + '"' + (String(r[cle]) === String(o[0]) ? ' class="actif"' : '') + '>' + o[1] + '</button>';
+      }).join('') + '</div>';
+    }
+    vue.innerHTML =
+      '<h2 class="rubrique">Taille du texte</h2>' + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
+      '<h2 class="rubrique">Couleurs</h2>' + choix('theme', [['auto', 'Comme le téléphone'], ['light', 'Clair'], ['dark', 'Sombre']]) +
+      '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
+      '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
+      '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p>' +
+      '<p><strong>Ordinateur :</strong> dans Chrome ou Edge, bouton « Installer » en haut à droite du site (ou l\'icône d\'installation dans la barre d\'adresse). Le site s\'ouvre alors dans sa propre fenêtre, comme un logiciel.</p></div>' +
+      '<p class="info centre">Ta progression (cartes, scores des QCM) reste sur ce téléphone.</p>';
+    vue.querySelectorAll('.segment button').forEach(function (b) {
+      b.onclick = function () {
+        var v = b.dataset.v;
+        changerReglage(b.dataset.cle, b.dataset.cle === 'taille' ? +v : v);
+        pageReglages();
+      };
+    });
+  }
+
+  // ---------- navigation ----------
+  function morceaux() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
+  function route() {
+    var p = morceaux(), mc = p[0] === 'm' ? matiere(p[1]) : null;
+    classeur(mc);
+    document.body.classList.toggle('dans-matiere', !!mc);
+    if (mc) document.documentElement.style.setProperty('--m', couleur(mc));
+    if (p[0] === 'chercher') return pageRecherche();
+    if (p[0] === 'reglages') return pageReglages();
+    if (p[0] !== 'm') return accueil();
+    var m = matiere(p[1]);
+    if (!m) return accueil();
+    if (p[2] === 'doc') return pageDoc(m, p[3], +p[4]);
+    if (p[2] === 'lire') return pageCours(m, +p[3], +p[4] || 0);
+    if (p[2] === 'chap') return pageChapitre(m, +p[3], p[4] || 'tout');
+    if (p[2] === 'moi') return pageMoi(m, +p[3]);
+    if (p[2] === 'revoir') return revoir(m, p[3] || '*');
+    if (p[2] === 'mafiche') return voirMaFiche(m, p[3]);
+    if (p[2] === 'qcm' && p[3] !== undefined && p[3] !== '') return jouerQcm(m, +p[3]);
+    return pageMatiere(m, p[2] || 'tout');
+  }
+  retour.onclick = function () {
+    var p = location.hash.replace(/^#\/?/, '').split('/');
+    if (p[0] !== 'm') return history.length > 1 ? history.back() : aller('#/');
+    if (p[2] === 'doc') { if (history.length > 1) history.back(); else aller('#/m/' + p[1] + '/' + (p[3] === 'copies' ? 'exercices' : p[3])); }
+    else if (p[2] === 'revoir') aller('#/m/' + p[1] + '/cartes');
+    else if (p[2] === 'mafiche') aller('#/m/' + p[1] + '/fiches');
+    else if (p[2] === 'lire' || p[2] === 'doc' || p[2] === 'moi') history.back();
+    else if (p[2] === 'chap') aller('#/m/' + p[1] + '/chapitres');
+    else if (p[2] === 'qcm' && p[3]) aller('#/m/' + p[1] + '/qcm');
+    else aller('#/');
+  };
+  window.addEventListener('hashchange', route);
+  if (APPLI_PC) {
+    vue.innerHTML = '<p class="info centre">Lecture de tes dossiers de cours…</p>';
+    fetch('/api/donnees').then(function (r) { return r.json(); }).then(function (j) {
+      if (j.ok === false) throw new Error(j.erreur);
+      D = j;
+      route();
+    }).catch(function (e) {
+      vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
+        '<br>Vérifie que Claude_Modes est bien dans OneDrive\\Documents, puis recharge la page (F5).</div>';
+    });
+  } else route();
+
+  // ---------- installer l'appli (ordinateur : Chrome / Edge ; Android : Chrome) ----------
+  var invite = null, bInstaller = document.getElementById('installer');
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); invite = e; bInstaller.hidden = false; });
+  window.addEventListener('appinstalled', function () { bInstaller.hidden = true; invite = null; });
+  bInstaller.onclick = function () {
+    if (!invite) return;
+    invite.prompt();
+    invite.userChoice.then(function () { invite = null; bInstaller.hidden = true; });
+  };
+
+  // ---------- hors connexion ----------
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* pas grave : le site marche en ligne */ });
+  }
+})();
