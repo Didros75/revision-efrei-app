@@ -1,5 +1,15 @@
 <!doctype html>
 <html lang="fr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Révision Efrei</title></head>
-<body><h1>Révision Efrei</h1><p>L'interface arrive à l'étape 3.</p></body>
+<body>
+<h1>Révision Efrei</h1>
+<p>L'interface arrive à l'étape 3. Matières lues en direct dans Claude_Modes :</p>
+<ul id="liste"><li>Chargement…</li></ul>
+<script>
+fetch('/api/donnees').then(r => r.json()).then(d => {
+  document.getElementById('liste').innerHTML = d.matieres.map(m =>
+    `<li>${m.chemin} — ${m.cours.length} cours, ${m.mesCours.length} mes cours, ${m.exercices.length} exercices, ${m.fiches.length} fiches, ${m.cartes.length} cartes, ${m.qcm.length} QCM</li>`).join('');
+}).catch(e => { document.getElementById('liste').innerHTML = '<li>Erreur : ' + e + '</li>'; });
+</script>
+</body>
 </html>
