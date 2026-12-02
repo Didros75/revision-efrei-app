@@ -64,9 +64,13 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin.startswith("/files/"):
         fichier(h, CACHE / "files", unquote(chemin[len("/files/"):]))
     elif chemin == "/api/donnees":
-        with _verrou:
-            d = site_revision.construire(racine, CACHE)
-        envoyer(h, 200, json.dumps(d, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        try:
+            with _verrou:
+                d = site_revision.construire(racine, CACHE)
+            envoyer(h, 200, json.dumps(d, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        except Exception as e:
+            envoyer(h, 500, json.dumps({"ok": False, "erreur": f"{type(e).__name__}: {e}"}, ensure_ascii=False).encode("utf-8"),
+                    "application/json; charset=utf-8")
     else:
         envoyer(h, 404, b"introuvable")
     return True

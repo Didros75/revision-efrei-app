@@ -32,4 +32,9 @@ foreach ($dossier in [Environment]::GetFolderPath('Desktop'), [Environment]::Get
 $demarrage = "$env:USERPROFILE\.claude\mods\modes-cours-projet\scripts\pont_demarrage.ps1"
 if (Test-Path $demarrage) { & $demarrage | Out-Null } else { Write-Warning "Mod modes-cours-projet introuvable : pont non ajoute au demarrage." }
 
+# Le pont garde l'ancien serveur_appli.py en memoire : on le redemarre, puis on ouvre l'appli.
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object CommandLine -like '*pont_claude*' |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+& "$dest\lancer.ps1"
+
 Write-Host "Appli installee dans $dest. Icone '$nom' sur le Bureau et dans le menu Demarrer."
