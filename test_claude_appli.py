@@ -77,5 +77,30 @@ class Couts(unittest.TestCase):
         self.assertEqual(len(d["couts"]["chat"]), 2)
 
 
+class Generer(unittest.TestCase):
+    """Les fichiers demandés à Claude ont les noms que site_revision lit (sinon rien ne s'affiche)."""
+    D = R / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+    CH = [{"cle": "|Lectures2627_S5|3", "titre": "RSA", "texte": "C:/x/ch03.md"}]
+    Q = __import__("time").strptime("2026-12-03 14:05:09", "%Y-%m-%d %H:%M:%S")
+
+    def test_noms_de_fichiers(self):
+        g = lambda t, **kw: c.consigne_generer(t, self.D, "Ingé 1/Maths/Crypto", self.CH, [], quand=self.Q, **kw)  # noqa: E731
+        self.assertIn(str(self.D / "Fiches" / "Fiche - RSA.md"), g("fiche"))
+        self.assertIn(str(self.D / "Flashcards" / "RSA.json"), g("cartes"))
+        self.assertIn('"chapitre": "|Lectures2627_S5|3"', g("cartes"))
+        self.assertIn(str(self.D / "Résumés"), g("resume"))
+        self.assertIn(str(self.D / "QCM" / "qcm-20261203-140509.json"), g("qcm", n=5, niveau="Difficile"))
+        de = g("de", minutes=45)
+        self.assertIn(str(self.D / "DE entraînement" / "DE entraînement - 2026-12-03 14h05.md"), de)
+        self.assertIn(str(self.D / "DE entraînement" / "DE entraînement - 2026-12-03 14h05 - corrigé.md"), de)
+        self.assertIn("45 minutes", de)
+
+    def test_titres_en_double_ne_s_ecrasent_pas(self):
+        ch = [{"cle": "|Cours A|1", "titre": "Document entier", "texte": "a"}, {"cle": "|Cours B|1", "titre": "Document entier", "texte": "b"}]
+        t = c.consigne_generer("cartes", self.D, "m", ch, [])
+        self.assertIn("Cours A - Document entier.json", t)
+        self.assertIn("Cours B - Document entier.json", t)
+
+
 if __name__ == "__main__":
     unittest.main()

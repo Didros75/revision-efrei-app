@@ -21,7 +21,17 @@
   function aller(h) { location.hash = h; }
   function lire(cle, def) { try { return JSON.parse(localStorage.getItem(cle) || 'null') || def; } catch (e) { return def; } }
   function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
-  function lireSuivi() { return lire(CLE, {}); }
+  function jourMs(iso) { var p = String(iso).split('-'); return new Date(+p[0], p[1] - 1, +p[2]).getTime(); }
+  // Progression des cartes : _flashcards.json (comme le mod). Sur le téléphone (site public), ce qu'on y a révisé passe devant.
+  function lireSuivi() {
+    var s = {}, local = APPLI_PC ? {} : lire(CLE, {});
+    (D.matieres || []).forEach(function (m) {
+      var e = m.etatsCartes || {};
+      (m.cartes || []).forEach(function (c) { var x = e[c.idMod]; if (x) s[c.id] = { b: x.boite, due: jourMs(x.prochaine) }; });
+    });
+    Object.keys(local).forEach(function (k) { s[k] = local[k]; });
+    return s;
+  }
   function aujourdhui() { var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function isoJour() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function joursAvant(iso) { var p = iso.split('-'); return Math.round((new Date(+p[0], p[1] - 1, +p[2]).getTime() - aujourdhui()) / 86400000); }
@@ -599,7 +609,8 @@
   // Pages de listes : remises à jour sur place. Lecture, cartes, QCM : rien ne bouge, un bandeau propose d'actualiser.
   function pageCalme() {
     var p = morceaux();
-    if (document.querySelector('dialog[open]') || document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return false;
+    var actif = document.activeElement;  // le panneau Claude ne bouge pas quand la page se redessine : on peut y écrire
+    if (document.querySelector('dialog[open]') || actif && /INPUT|TEXTAREA|SELECT/.test(actif.tagName) && !actif.closest('#panneau-claude')) return false;
     if (p[0] !== 'm') return p[0] !== 'reglages';
     var m = matiere(p[1]);
     return !p[2] || (ONGLETS.some(function (o) { return o[0] === p[2]; }) && !(m && enOrganisation[m.id]));
@@ -720,8 +731,17 @@
   }
 
   // Révisions : fiches, cartes, résumés.
+  function barreCreer(actions) {
+    return APPLI_PC ? '<div class="outils-chap barre-creer">' + actions.map(function (a) {
+      return '<button class="bouton second" data-creer="' + a[0] + '">' + a[1] + '</button>';
+    }).join('') + '</div>' : '';
+  }
+  function brancherCreer(corps) {
+    corps.querySelectorAll('[data-creer]').forEach(function (b) { b.onclick = function () { preparerAction(b.dataset.creer); }; });
+  }
   function ongletRevisions(m, corps) {
-    corps.innerHTML = '<h2 class="rubrique">Fiches</h2><div id="r-fiches"></div>' +
+    corps.innerHTML = barreCreer([['fiche', 'Créer une fiche'], ['cartes', 'Créer des cartes'], ['resume', 'Créer un résumé']]) +
+      '<h2 class="rubrique">Fiches</h2><div id="r-fiches"></div>' +
       (m.cartes.length ? '<h2 class="rubrique">Cartes</h2><div id="r-cartes"></div>' : '') +
       (m.resumes.length ? '<h2 class="rubrique">Résumés</h2>' + liste(m.resumes.map(function (r, k) { return tuileDoc(m, { g: 'resumes', k: k }); }), '') : '');
     var zf = document.getElementById('r-fiches');
@@ -734,15 +754,18 @@
       }), ''));
     });
     if (m.cartes.length) listeCartes(m, document.getElementById('r-cartes'));
+    brancherCreer(corps);
   }
 
   // Entraînements : QCM et DE blancs.
   function ongletEntrainements(m, corps) {
     var b = blancs(m);
-    if (!m.qcm.length && !b.length) { corps.innerHTML = '<p class="vide">Pas encore de QCM ni de DE blanc. Demande-les à Claude dans le mode Cours.</p>'; return; }
-    corps.innerHTML = (m.qcm.length ? '<h2 class="rubrique">QCM</h2><div id="e-qcm"></div>' : '') +
+    corps.innerHTML = barreCreer([['qcm', 'Créer un QCM'], ['de', 'Créer un DE blanc'], ['question', 'Question ouverte']]) +
+      (!m.qcm.length && !b.length ? '<p class="vide">Pas encore de QCM ni de DE blanc.' + (APPLI_PC ? ' Crée le premier avec les boutons ci-dessus.' : '') + '</p>' : '') +
+      (m.qcm.length ? '<h2 class="rubrique">QCM</h2><div id="e-qcm"></div>' : '') +
       (b.length ? '<h2 class="rubrique">DE blancs</h2>' + liste(b.map(function (it) { return tuileDoc(m, it); }), '') : '');
     if (m.qcm.length) listeQcm(m, document.getElementById('e-qcm'));
+    brancherCreer(corps);
   }
 
   // Bouton + (appli PC) : un document va dans le bon dossier de la matière, rattaché à un chapitre et à un TP.
@@ -1234,9 +1257,14 @@
   }
 
   function jouerQcm(m, i) {
-    var q = m.qcm[i];
-    if (!q) return aller('#/m/' + m.id + '/qcm');
-    entete(q.titre, true);
+    var q0 = m.qcm[i];
+    if (!q0) return aller('#/m/' + m.id + '/entrainements');
+    entete(q0.titre, true);
+    var q = { id: q0.id, chapitres: q0.chapitres, questions: q0.questions.map(function (x) {
+      var p = melanger(x.choix.map(function (_, k) { return k; }));
+      return { question: x.question, source: x.source, bonne: p.indexOf(x.bonne),
+        choix: p.map(function (k) { return x.choix[k]; }), explications: p.map(function (k) { return (x.explications || [])[k] || ''; }) };
+    }) };
     var ordre = q.questions.map(function (_, k) { return k; });
     var rang = 0, bons = 0, ratees = [];
 
@@ -1279,6 +1307,8 @@
         var sc = lire(CLE_QCM, {}), r = sc[q.id] || { meilleur: 0, total: ordre.length };
         sc[q.id] = { meilleur: Math.max(r.meilleur, bons), total: ordre.length, dernier: bons };
         ecrire(CLE_QCM, sc);
+        if (APPLI_PC) fetch('/api/score?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chapitres: q.chapitres || [], difficulte: 'QCM', score: bons, total: ordre.length }) }).catch(function () {});
       }
       zone().innerHTML = '<p class="vide"><span class="score">' + bons + ' / ' + ordre.length + '</span><br>' +
         (bons === ordre.length ? 'Parfait !' : complet ? 'Revois les questions ratées.' : 'Erreurs revues.') + '</p>' +
@@ -1372,6 +1402,15 @@
       document.getElementById('non').onclick = function () { noter(c, false); file.push(file.shift()); suivante(); };
     }
     function noter(c, ok) {
+      if (APPLI_PC) {  // même règle que le mod (boîtes 0 à 5), écrite dans _flashcards.json
+        var et = (m.etatsCartes = m.etatsCartes || {}), b = ok ? Math.min(((et[c.idMod] || {}).boite || 0) + 1, 5) : 1;
+        var j = new Date(aujourdhui() + [0, 1, 3, 7, 14, 30][b] * 86400000);
+        et[c.idMod] = { boite: b, prochaine: j.getFullYear() + '-' + ('0' + (j.getMonth() + 1)).slice(-2) + '-' + ('0' + j.getDate()).slice(-2) };
+        fetch('/api/carte?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.idMod, savait: ok }) })
+          .then(function (r) { return r.json(); }).then(function (rep) { if (rep.ok) et[c.idMod] = rep.etat; })
+          .catch(function () { bandeauClaude('<strong>Progression pas enregistrée</strong><br>Le pont ne répond pas.', 6000); });
+        return;
+      }
       var st = lireSuivi(), e = st[c.id] || { b: 0, due: 0 };
       if (e.vu !== aujourdhui() || !ok) { // la première réponse du jour fixe la boîte
         e.b = ok ? Math.min(e.b + 1, JOURS.length - 1) : 0;
@@ -1502,16 +1541,16 @@
     document.body.classList.add('avec-claude');
     var m = contexteClaude.m || pc.m || rangees()[0];
     pcMatiere.innerHTML = rangees().map(function (x) { return '<option value="' + x.id + '"' + (x === m ? ' selected' : '') + '>' + esc(x.nom) + '</option>'; }).join('');
-    if (m) choisirMatiereClaude(m, contexteClaude);
     verifierConnexion();
     setTimeout(function () { pcTexte.focus(); }, 50);
+    return m ? choisirMatiereClaude(m, contexteClaude) : Promise.resolve();
   }
   function rangees() { return D.matieres.slice().sort(function (a, b) { return a.chemin.localeCompare(b.chemin, 'fr', { numeric: true }); }); }
   document.getElementById('pc-fermer').onclick = function () { panneau.hidden = true; document.body.classList.remove('avec-claude'); };
   pcMatiere.onchange = function () { choisirMatiereClaude(matiere(pcMatiere.value), null); };
   function choisirMatiereClaude(m, ctx) {
     pc.m = m; pc.conv = '';
-    fetch('/api/claude/conversations?m=' + encodeURIComponent(m.chemin)).then(function (r) { return r.json(); }).then(function (j) {
+    return fetch('/api/claude/conversations?m=' + encodeURIComponent(m.chemin)).then(function (r) { return r.json(); }).then(function (j) {
       pcConv.innerHTML = '<option value="">Nouvelle conversation</option>' + (j.conversations || []).map(function (c) {
         return '<option value="' + esc(c.id) + '">' + esc(c.titre || c.id) + '</option>';
       }).join('');
@@ -1633,6 +1672,58 @@
         majInfo();
       });
   };
+  // Révisions et Entraînements : Claude crée une fiche, des cartes, un résumé, un QCM ou un DE blanc sur les chapitres cochés.
+  var ACTIONS = { fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
+  var pcAction = document.getElementById('pc-action');
+  function selectOptions(id, valeurs, choisie) {
+    return '<select id="' + id + '">' + valeurs.map(function (v) { return '<option' + (String(v[0]) === String(choisie) ? ' selected' : '') + ' value="' + v[0] + '">' + v[1] + '</option>'; }).join('') + '</select>';
+  }
+  function preparerAction(type) {
+    ouvrirClaude().then(function () {
+      if (type === 'question') {
+        pcTexte.value = 'Pose-moi UNE question ouverte sur les chapitres cochés, comme dans un vrai DE, sans la réponse. Attends ma réponse. ' +
+          'Ensuite corrige-la : note sur 20, ce qui est juste, ce qui manque, ce qui est faux, la réponse attendue avec les sources [fichier, p. N]. Puis propose une autre question.';
+        return document.getElementById('pc-form').requestSubmit();
+      }
+      var opts = type === 'qcm' ? selectOptions('pa-n', [[5, '5 questions'], [10, '10 questions'], [20, '20 questions']], 10) + selectOptions('pa-niveau', [['Facile', 'Facile'], ['Moyen', 'Moyen'], ['Difficile', 'Difficile']], 'Moyen')
+        : type === 'cartes' ? selectOptions('pa-n', [[10, '≈ 10 cartes par chapitre'], [20, '≈ 20 cartes par chapitre'], [30, '≈ 30 cartes par chapitre']], 20)
+        : type === 'de' ? selectOptions('pa-minutes', [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']], 60) : '';
+      var e = pc.estimations[type];
+      pcAction.hidden = false;
+      pcAction.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong> sur les chapitres cochés ci-dessus.</p>' + (opts ? '<div class="pa-options">' + opts + '</div>' : '') +
+        '<div class="pc-envoi"><span class="meta">' + (e ? texteCout(e) : 'Coût mesuré la première fois') + '</span>' +
+        '<span><button class="bouton second" id="pa-annuler">Annuler</button> <button class="bouton" id="pa-lancer">Lancer</button></span></div><p class="erreur" id="pa-erreur"></p>';
+      document.querySelector('.pc-perimetre').open = true;
+      document.getElementById('pa-annuler').onclick = function () { pcAction.hidden = true; };
+      document.getElementById('pa-lancer').onclick = function () { lancerAction(type); };
+    });
+  }
+  function lancerAction(type) {
+    if (!pc.cles.length) { document.getElementById('pa-erreur').textContent = 'Coche au moins un chapitre.'; return; }
+    var val = function (id) { var x = document.getElementById(id); return x ? x.value : undefined; };
+    var corps = { type: type, chapitres: pc.cles, n: +val('pa-n') || 0, niveau: val('pa-niveau'), minutes: +val('pa-minutes') || 0 };
+    pcAction.hidden = true;
+    if (!pc.messages) pcMessages.innerHTML = '';
+    var rep = bulle('claude', '');
+    rep.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong></p><ul class="pc-outils"></ul><div class="contenu-claude"><p class="info">Claude lit le cours…</p></div>';
+    var outils = rep.querySelector('.pc-outils'), zoneTexte = rep.querySelector('.contenu-claude'), texte = '';
+    fetch('/api/claude/generer?m=' + encodeURIComponent(pc.m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) throw new Error(j.erreur);
+        return suivreTache(j.tache, function (ev) {
+          if (ev.type === 'texte') { texte += (texte ? '\n\n' : '') + ev.texte; zoneTexte.innerHTML = lierRefs(rendre(texte), pc.m); }
+          else if (ev.type === 'outil' || ev.type === 'refus') outils.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(ev.texte) + '</li>');
+          else if (ev.type === 'erreur') zoneTexte.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
+          else if (ev.type === 'fin') {
+            rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + (ev.etat === 'fini' ? 'Prêt : il apparaît dans ' + (type === 'qcm' || type === 'de' ? 'Entraînements' : 'Révisions') + '. ' : '') + texteCout(ev.cout || 0) + '</p>');
+            if (ev.etat === 'fini') bandeauClaude('<strong>' + ACTIONS[type].replace('Créer', 'Prêt :') + '</strong>', 8000);
+          }
+          pcMessages.scrollTop = pcMessages.scrollHeight;
+        });
+      })
+      .catch(function (err) { zoneTexte.innerHTML = '<div class="bandeau urgent">Pas lancé : ' + esc(err.message) + '</div>'; });
+  }
   pcTexte.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('pc-form').requestSubmit(); } });
   // Une référence « [cours, p. N] » dans une réponse ouvre le cours à côté, comme dans les fiches.
   panneau.addEventListener('click', function (e) {

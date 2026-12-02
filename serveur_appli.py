@@ -72,7 +72,7 @@ def empreinte(racine: Path) -> str:
                 if e.is_dir(follow_symlinks=False):
                     if e.name != "_conversations":  # chat et périmètre : pas des cours, l'appli n'a pas à se relire
                         pile.append(e.path)
-                elif not e.name.endswith(".tmp") and e.name != "_selection.json":
+                elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_flashcards.json", "_scores.json"):  # progression : l'appli la tient à jour elle-même
                     st = e.stat(follow_symlinks=False)
                     n += 1
                     somme = (somme + zlib.crc32(f"{e.path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", "replace"))) % 2**64
@@ -243,7 +243,7 @@ def titres_chapitres(m: str) -> dict:
     for g in mat.get("groupes", []):
         t[g["id"]] = g["titre"]
         for p in g["parties"]:
-            t[p] = g["titre"] + ("" if t.get(p) in (None, "Document entier") else f" — {t[p]}")
+            t[p] = g["titre"] + ("" if t.get(p) in (None, "Document entier", g["titre"]) else f" — {t[p]}")
     return t
 
 
@@ -271,7 +271,7 @@ def route_claude(h, chemin: str, racine: Path):
     m = (q.get("m") or [""])[0]
     if chemin == "/api/claude/etat":
         return 200, {"connecte": (Path.home() / ".claude" / ".credentials.json").exists(),
-                     "estimations": {a: claude_appli.estimation(a) for a in ("transcrire", "chat", "chat-long")}}
+                     "estimations": {a: claude_appli.estimation(a) for a in ("transcrire", "chat", "chat-long", *claude_appli.TYPES_GENERES)}}
     if chemin == "/api/claude/connexion" and h.command == "POST":
         import claude_agent_sdk
         cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude.exe"
@@ -292,6 +292,26 @@ def route_claude(h, chemin: str, racine: Path):
     if chemin == "/api/claude/conversation":
         c = claude_appli.lire_conversation(d, (q.get("id") or [""])[0])
         return (200, c) if c else (404, {"ok": False})
+    if chemin == "/api/claude/generer" and h.command == "POST":
+        try:
+            corps = lire_json(h)
+            typ = str(corps["type"])
+            cles = [str(c)[:400] for c in corps.get("chapitres") or []][:30]
+            n = max(1, min(int(corps.get("n") or 0) or (20 if typ == "cartes" else 10), 60))
+            minutes = max(10, min(int(corps.get("minutes") or 60), 240))
+            niveau = corps.get("niveau") if corps.get("niveau") in claude_appli.NIVEAUX else "Moyen"
+            assert typ in claude_appli.TYPES_GENERES and cles
+        except (ValueError, KeyError, TypeError, AssertionError):
+            return 400, {"ok": False, "erreur": "coche au moins un chapitre"}
+        titres = titres_chapitres(m)
+        chaps = [{"cle": c, "titre": titres.get(c, c.split("|")[-1]), "texte": claude_appli.texte_du_chapitre(d, c)} for c in cles]
+        chaps = [c for c in chaps if c["texte"]]
+        if not chaps:
+            return 400, {"ok": False, "erreur": "ces chapitres n'ont pas de texte extrait (« Préparer pour le mode »)"}
+        mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
+        exos = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc")][:8]
+        consigne = claude_appli.consigne_generer(typ, d, m, chaps, exos, n=n, niveau=niveau, minutes=minutes)
+        return 200, {"ok": True, "tache": claude_appli.lancer(typ, consigne, claude_appli.contexte_cours(m, d, cles, titres), d, None)}
     if chemin == "/api/claude/message" and h.command == "POST":
         try:
             corps = lire_json(h)
@@ -361,6 +381,57 @@ def corbeille(h, racine: Path):
     return 200, {"ok": True}
 
 
+# ---------- progression partagée avec le mod : _flashcards.json (cartes) et _scores.json (QCM) ----------
+INTERVALLES = [0, 1, 3, 7, 14, 30]  # comme le mod (hooks/flash.ts)
+
+
+def apres(e: dict | None, savait: bool, aujourdhui=None) -> dict:
+    import datetime
+    jour = aujourdhui or datetime.date.today()
+    boite = min(int((e or {}).get("boite", 0)) + 1, 5) if savait else 1
+    return {"boite": boite, "prochaine": (jour + datetime.timedelta(days=INTERVALLES[boite])).isoformat()}
+
+
+def ecrire_json(f: Path, v):
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def progression(h, chemin: str, racine: Path):
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    try:
+        corps = lire_json(h, 20_000)
+    except ValueError:
+        return 400, {"ok": False}
+    if not d:
+        return 400, {"ok": False, "erreur": "matière inconnue"}
+    with _verrou:
+        if chemin == "/api/carte":
+            cid = str(corps.get("id", ""))
+            if not re.fullmatch(r"[0-9a-z]{1,13}", cid):
+                return 400, {"ok": False}
+            f = d / "_flashcards.json"
+            try:
+                etats = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+                assert isinstance(etats, dict)
+            except (ValueError, OSError, AssertionError):
+                return 409, {"ok": False, "erreur": "_flashcards.json illisible : rien n'a été écrit"}
+            etats[cid] = apres(etats.get(cid), bool(corps.get("savait")))
+            ecrire_json(f, etats)
+            return 200, {"ok": True, "etat": etats[cid]}
+        try:  # /api/score : même forme que le mod
+            score = {"date": time.strftime("%Y-%m-%d %Hh%M"), "chapitres": [str(x)[:200] for x in corps.get("chapitres") or []][:20],
+                     "difficulte": str(corps.get("difficulte") or "QCM")[:30], "score": int(corps["score"]), "total": int(corps["total"])}
+            f = d / "_scores.json"
+            tous = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+            assert isinstance(tous, list) and 0 <= score["score"] <= score["total"] <= 500
+        except (ValueError, KeyError, TypeError, OSError, AssertionError):
+            return 400, {"ok": False}
+        ecrire_json(f, tous + [score])
+        return 200, {"ok": True}
+
+
 def traiter(h, chemin: str, racine: Path) -> bool:
     """Renvoie True si la demande était pour l'appli (et y a répondu)."""
     if not (chemin == "/app" or chemin.startswith(("/app/", "/api/", "/files/"))):
@@ -377,6 +448,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         fichier(h, APP, unquote(chemin[len("/app/"):]))
     elif chemin.startswith(("/api/claude/", "/api/taches/")):
         code, rep = route_claude(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
+        code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille") and h.command == "POST":
         code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille}[chemin](h, racine)

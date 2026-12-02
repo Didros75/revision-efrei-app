@@ -306,3 +306,100 @@ def etat_tache(tid: str, depuis: int) -> dict | None:
     if not t:
         return None
     return {"etat": t["etat"], "evenements": t["evenements"][depuis:], "n": len(t["evenements"])}
+
+
+# ---------- Révisions et Entraînements : mêmes consignes et mêmes fichiers que le mod (register.tsx) ----------
+REGLES_FICHE = "\n".join([
+    "Règles de la fiche (toutes obligatoires) :",
+    "- Phrases simples, sans tournures compliquées. Ne suppose pas que je sais déjà : chaque terme technique est expliqué à sa première apparition.",
+    "- Structure fixe : # Fiche — <titre du chapitre> ; ## 1. Objectifs du chapitre ; ## 2. Notions clés (liste courte) ; ## 3. Détail par notion (un ### par notion) ; ## 4. Pièges fréquents ; ## 5. Résumé en 5 lignes.",
+    "- Pour CHAQUE notion : définition simple, un exemple d'application concret, et une allégorie ou image mentale seulement si la notion est difficile.",
+    "- Des tableaux Markdown dès qu’ils aident (comparaisons, classifications, avantages/inconvénients, étapes).",
+    "- Un schéma Mermaid (bloc ```mermaid) quand une notion se comprend mieux visuellement (processus, structure, relation, cycle). Garde-les simples.",
+    "- Formules en LaTeX entre $…$ (ou $$…$$ pour une formule seule sur sa ligne).",
+    "- Sources systématiques : après chaque information, [fichier, p. N] ou [fichier, diapo N]. Rien d'inventé.",
+    "- Tout ajout qui ne vient pas du cours mais aide à comprendre va dans un encadré : > **Complément hors cours** : …",
+])
+NIVEAUX = {
+    "Facile": "définitions et idées principales, mais avec des distracteurs crédibles",
+    "Moyen": "compréhension et liens entre notions, distracteurs = confusions classiques entre notions proches",
+    "Difficile": "application, calcul ou raisonnement en plusieurs étapes, distracteurs = erreurs typiques d'étudiant (signe, condition oubliée, formule voisine)",
+}
+TYPES_GENERES = ("fiche", "cartes", "resume", "qcm", "de")
+
+
+def propre(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|]', "-", s.strip()))
+
+
+def liste_chaps(chaps: list[dict], avant: str) -> str:
+    return ", ".join(f"« {c['titre']} » ({avant}{c['texte']})" for c in chaps)
+
+
+def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[str], n: int = 0, niveau: str = "Moyen",
+                     minutes: int = 60, quand: time.struct_time | None = None) -> str:
+    """chaps : [{cle, titre, texte}] ; exos : chemins des sujets d'exercices/DE de la matière (modèles, pas du cours)."""
+    q = quand or time.localtime()
+    exporter = SCRIPTS / "exporter.py"
+    ressources = (f"\nRessources à utiliser pour une partie des questions (mêmes types de calculs et de pièges ; ce ne sont pas du cours : ce sont des exercices) — "
+                  f"{' ; '.join(str(d / e) for e in exos)}. Ne recopie pas mot pour mot : inspire-toi de leurs types de questions, de leurs pièges et de leur niveau.") if exos else ""
+    if typ == "fiche":
+        taches = "\n".join(f"- « {c['titre']} » : texte du chapitre dans {c['texte']} ; fiche à écrire dans {d / 'Fiches' / ('Fiche - ' + propre(c['titre']) + '.md')}" for c in chaps)
+        return (f"Fais une fiche de révision pour chacun de ces chapitres de « {m} », et seulement ceux-là :\n{taches}\n\n"
+                "Méthode : pour chaque chapitre, lance un sous-agent (outil Agent, en parallèle s'il y en a plusieurs). Il lit UNIQUEMENT le texte de son chapitre (tout le fichier indiqué), "
+                f"écrit la fiche complète dans le fichier indiqué, puis l'exporte en PDF avec : py \"{exporter}\" \"<chemin de la fiche .md>\" (si l'export échoue, la fiche .md suffit). "
+                f"Il ne te renvoie que : le chemin du .md et la liste des notions couvertes.\n\n{REGLES_FICHE}\n\n"
+                "Pour finir : seulement un résumé de 3 lignes par fiche.")
+    if typ == "cartes":
+        n = n or 20
+        def fichier(c):  # titre en double (ex. « Document entier ») : préfixé par le document pour ne pas écraser un autre paquet
+            double = sum(x["titre"] == c["titre"] for x in chaps) > 1
+            return d / "Flashcards" / (propre((c["cle"].split("|") + ["", ""])[1] + " - " + c["titre"] if double else c["titre"]) + ".json")
+        return ("Crée des flashcards pour chacun de ces chapitres, et seulement ceux-là :\n"
+                + "\n".join(f"- « {c['titre']} » : texte dans {c['texte']} ; écris {fichier(c)} avec \"chapitre\": \"{c['cle']}\"" for c in chaps)
+                + "\n\nMéthode : un sous-agent par chapitre (outil Agent), qui lit le texte et écrit le fichier. Si le fichier existe déjà, garde ses cartes et ajoute seulement les nouvelles.\n"
+                f"Règles : environ {n} cartes par chapitre ; genres : definition, formule, concept "
+                "(definition = « Qu'est-ce que… ? » ; formule = à quoi sert la formule, ses variables, quand l'utiliser ; concept = idée, différence entre deux notions, cause/conséquence, piège classique) ; "
+                "une seule idée par carte ; recto = question courte et précise (une ligne si possible) ; verso = réponse courte (1 à 3 phrases simples, formules en $…$) ; "
+                "couvre tout le chapitre ; source = [fichier, p. N].\n"
+                'Format (JSON seul) : {"chapitre": "<clé>", "cartes": [{"type": "definition|formule|concept", "recto": "…", "verso": "…", "notion": "…", "source": "[…, p. N]"}]}\n'
+                "Pour finir : seulement le nombre de cartes créées par chapitre.")
+    if typ == "resume":
+        return (f"Écris un résumé de cours pour chacun de ces chapitres de « {m} », un fichier Markdown par chapitre dans {d / 'Résumés'} "
+                f"(nom du fichier : « Chapitre N - titre.md » ; s'il existe déjà, ne le refais pas) : {liste_chaps(chaps, '')}.\n"
+                "Méthode : un sous-agent (outil Agent) par chapitre lit le texte et écrit le fichier. Contenu, uniquement tiré du cours : "
+                "# titre ; ## L’essentiel (5 lignes) ; ## Le cours, notion par notion (définitions, propriétés, formules en LaTeX entre $…$ ou $$…$$) ; "
+                "## Exemples (les exemples du cours, puis un exemple résolu pas à pas par notion importante) ; ## À retenir pour le contrôle ; "
+                "source [fichier, p. N] après chaque notion. Lisible sur téléphone : phrases courtes, tableaux étroits, schémas en bloc mermaid si utile.\n"
+                "Pour finir : seulement la liste des fichiers créés.")
+    if typ == "qcm":
+        n = n or 10
+        fichier = d / "QCM" / time.strftime("qcm-%Y%m%d-%H%M%S.json", q)
+        return (f"Prépare un QCM de {n} questions, niveau {niveau} ({NIVEAUX.get(niveau, NIVEAUX['Moyen'])}), sur ces chapitres de « {m} » uniquement :\n"
+                + "\n".join(f"- « {c['titre']} » : texte dans {c['texte']}" for c in chaps)
+                + "\n\nMéthode : confie la rédaction à un sous-agent (outil Agent) qui lit ces textes et écrit le fichier ; ne lis pas les cours toi-même." + ressources
+                + "\nRègles des questions :\n"
+                "- Pas de questions trop simples ni de récitation pure. Répartis les questions sur tous les chapitres choisis.\n"
+                "- 4 choix par question. Les 3 distracteurs sont plausibles : erreurs classiques, confusions entre notions proches, conditions oubliées.\n"
+                "- La bonne réponse ne doit JAMAIS se reconnaître à sa forme : les 4 choix ont la même longueur (à 20 % près en caractères), le même niveau de détail, la même construction grammaticale. "
+                "Pas de « toutes les réponses » / « aucune », pas de mot absolu seulement dans les fausses, pas de copie mot pour mot du cours seulement dans la bonne.\n"
+                "- Mets toujours la bonne réponse en premier (bonne = 0) : l'appli mélange elle-même les positions.\n"
+                "- Une explication par choix, dans le même ordre : pourquoi c'est juste, ou pourquoi c'est faux (quelle confusion).\n"
+                "- source = [fichier, p. N] ; chapitre = titre EXACT du chapitre ; couvre tout le chapitre.\n"
+                f"Le sous-agent écrit UNIQUEMENT ce JSON (sans texte autour) dans {fichier} :\n"
+                '{"questions":[{"question":"…","choix":["…","…","…","…"],"bonne":0,"explications":["…","…","…","…"],"source":"[…, p. N]","chapitre":"…","notion":"…"}]}\n'
+                "Pour finir : seulement « QCM prêt. » Ne montre pas les questions.")
+    if typ == "de":
+        base = d / "DE entraînement" / time.strftime("DE entraînement - %Y-%m-%d %Hh%M", q)
+        sujet, corrige = base.with_name(base.name + ".md"), base.with_name(base.name + " - corrigé.md")
+        modele = (f"MODÈLE PRIORITAIRE — des sujets (DE, exercices) existent : {' ; '.join(str(d / e) for e in exos)}. Lis-les et imite-les fortement : même présentation, même structure "
+                  f"(nombre et type d'exercices), même style de questions, même niveau, même barème sur 20, adapté à {minutes} min et aux chapitres choisis.\n") if exos else \
+                 "Il n'y a ni DE blanc ni exercices : invente un sujet réaliste de devoir sur ces chapitres (exercices progressifs, une question de cours, une application, un problème).\n"
+        return (f"Prépare un DE d'entraînement de {minutes} minutes sur ces chapitres de « {m} » : {liste_chaps(chaps, 'texte : ')}.\n"
+                + modele
+                + "Méthode : un sous-agent (outil Agent) lit les documents et écrit deux fichiers :\n"
+                f"1) le SUJET dans {sujet} : en-tête (matière, durée {minutes} min, barème sur 20 par exercice, consignes), puis les exercices numérotés, sans aucune réponse ni indice ;\n"
+                f"2) le CORRIGÉ détaillé dans {corrige} : réponse complète de chaque question, barème détaillé par question, erreurs fréquentes à éviter, sources [fichier, p. N].\n"
+                f"Exporte le sujet en PDF avec : py \"{exporter}\" \"{sujet}\" (si l'export échoue, le .md suffit).\n"
+                "Pour finir : seulement « Sujet prêt. » Ne montre ni le sujet ni le corrigé.")
+    raise ValueError(typ)

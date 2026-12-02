@@ -149,6 +149,31 @@ class Tests(unittest.TestCase):
             finally:
                 serveur_appli.site_revision.construire = vrai
 
+    def test_progression_cartes_et_scores(self):
+        import datetime, json, tempfile
+        j = datetime.date(2026, 12, 3)
+        self.assertEqual(serveur_appli.apres(None, True, j), {"boite": 1, "prochaine": "2026-12-04"})
+        self.assertEqual(serveur_appli.apres({"boite": 2}, True, j), {"boite": 3, "prochaine": "2026-12-10"})
+        self.assertEqual(serveur_appli.apres({"boite": 5}, True, j)["boite"], 5)
+        self.assertEqual(serveur_appli.apres({"boite": 4}, False, j), {"boite": 1, "prochaine": "2026-12-04"})
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d.mkdir(parents=True)
+
+            def poster(route, corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(),
+                                  chemin=route + "?m=Ing%C3%A9%201%2FInfo%2FIML")
+                serveur_appli.traiter(h, route, racine)
+                return h.code
+            self.assertEqual(poster("/api/carte", {"id": "13cxvb7", "savait": True}), 200)
+            self.assertEqual(poster("/api/carte", {"id": "../x", "savait": True}), 400)
+            self.assertEqual(json.loads((d / "_flashcards.json").read_text(encoding="utf-8"))["13cxvb7"]["boite"], 1)
+            self.assertEqual(poster("/api/score", {"chapitres": ["RSA"], "score": 7, "total": 10}), 200)
+            self.assertEqual(poster("/api/score", {"score": 11, "total": 10}), 400)
+            s = json.loads((d / "_scores.json").read_text(encoding="utf-8"))
+            self.assertEqual((len(s), s[0]["score"], s[0]["total"], s[0]["difficulte"]), (1, 7, 10, "QCM"))
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 

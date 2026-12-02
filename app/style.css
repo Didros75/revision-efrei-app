@@ -343,3 +343,10 @@ dialog { max-height: calc(100vh - 40px); overflow-y: auto; }
 #pc-texte:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-doux); }
 .pc-envoi { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .pc-envoi .bouton { padding: 7px 16px; }
+
+/* Créer… (Révisions, Entraînements) */
+.barre-creer { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+#pc-action { border-top: 1px solid var(--trait); padding: 10px 16px; font-size: .92em; }
+#pc-action p { margin: 0 0 8px; }
+.pa-options { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+.pa-options select { font: inherit; padding: 5px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); }
