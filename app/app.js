@@ -49,6 +49,7 @@
     return null;
   }
   function afficherPdf(boite, source, lien, page) {
+    if (typeof source === 'string' && /\.docx$/i.test(source)) return afficherWord(boite, source);
     boite.innerHTML = '<p class="info centre">Chargement du PDF…</p>';
     if (!window.pdfjsLib) { boite.innerHTML = '<p class="vide">Le lecteur PDF n\'est pas encore chargé (connexion nécessaire la première fois).' + (lien ? ' <a href="' + esc(lien) + '" target="_blank" rel="noopener">Ouvrir le PDF</a>' : '') + '</p>'; return; }
     pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
@@ -92,6 +93,18 @@
     }).catch(function () {
       boite.innerHTML = '<p class="vide">Impossible d\'afficher ce PDF ici.' + (lien ? ' <a href="' + esc(lien) + '" target="_blank" rel="noopener">L\'ouvrir</a>' : '') + '</p>';
     });
+  }
+
+  // Un cours Word : affiché en texte par mammoth (pas de pages, donc pas de saut à la page N).
+  function afficherWord(boite, source) {
+    boite.className = 'contenu';
+    boite.innerHTML = '<p class="info">Ouverture du document Word…</p>';
+    (window.mammoth ? Promise.resolve() : charger('vendor/mammoth.browser.min.js'))
+      .then(function () { return fetch(source); })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(function (b) { return mammoth.convertToHtml({ arrayBuffer: b }); })
+      .then(function (r) { boite.innerHTML = r.value || '<p class="vide">Document vide.</p>'; })
+      .catch(function () { boite.innerHTML = '<p class="vide">Impossible d’afficher ce document Word. <a href="' + esc(source) + '" download>Le télécharger</a></p>'; });
   }
 
   // ---------- références « [cours.pdf, p. 12] » : cliquables, ouvrent le cours à la page ----------
@@ -632,7 +645,7 @@
     }
     vue.innerHTML = '<div class="colonne">' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
-      '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger le PDF</a></div></div>';
+      '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a></div></div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, d.fichier, d.fichier);
     vue.querySelectorAll('.segment button').forEach(function (b) {
@@ -649,7 +662,7 @@
     if (!c) return aller('#/m/' + m.id + '/cours');
     entete(c.titre, true);
     boutonClaude(m, c, c.titre);
-    vue.innerHTML = '<div class="colonne"><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger le PDF</a></div></div>';
+    vue.innerHTML = '<div class="colonne"><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a></div></div>';
     afficherPdf(document.getElementById('doc'), c.fichier, c.fichier, page || 0);
   }
 
