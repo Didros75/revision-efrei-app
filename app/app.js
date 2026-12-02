@@ -1407,7 +1407,7 @@
         var j = new Date(aujourdhui() + [0, 1, 3, 7, 14, 30][b] * 86400000);
         et[c.idMod] = { boite: b, prochaine: j.getFullYear() + '-' + ('0' + (j.getMonth() + 1)).slice(-2) + '-' + ('0' + j.getDate()).slice(-2) };
         fetch('/api/carte?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.idMod, savait: ok }) })
-          .then(function (r) { return r.json(); }).then(function (rep) { if (rep.ok) et[c.idMod] = rep.etat; })
+          .then(function (r) { return r.json(); }).then(function (rep) { if (rep.ok) { et[c.idMod] = rep.etat; D.v = rep.v; } })
           .catch(function () { bandeauClaude('<strong>Progression pas enregistrée</strong><br>Le pont ne répond pas.', 6000); });
         return;
       }

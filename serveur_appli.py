@@ -72,7 +72,7 @@ def empreinte(racine: Path) -> str:
                 if e.is_dir(follow_symlinks=False):
                     if e.name != "_conversations":  # chat et périmètre : pas des cours, l'appli n'a pas à se relire
                         pile.append(e.path)
-                elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_flashcards.json", "_scores.json"):  # progression : l'appli la tient à jour elle-même
+                elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_scores.json"):  # rien d'affiché ne dépend de ces deux-là
                     st = e.stat(follow_symlinks=False)
                     n += 1
                     somme = (somme + zlib.crc32(f"{e.path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", "replace"))) % 2**64
@@ -419,7 +419,8 @@ def progression(h, chemin: str, racine: Path):
                 return 409, {"ok": False, "erreur": "_flashcards.json illisible : rien n'a été écrit"}
             etats[cid] = apres(etats.get(cid), bool(corps.get("savait")))
             ecrire_json(f, etats)
-            return 200, {"ok": True, "etat": etats[cid]}
+            # La nouvelle version (avec cette carte) : l'appli la garde, pour ne pas se recharger sur sa propre écriture.
+            return 200, {"ok": True, "etat": etats[cid], "v": version(racine)}
         try:  # /api/score : même forme que le mod
             score = {"date": time.strftime("%Y-%m-%d %Hh%M"), "chapitres": [str(x)[:200] for x in corps.get("chapitres") or []][:20],
                      "difficulte": str(corps.get("difficulte") or "QCM")[:30], "score": int(corps["score"]), "total": int(corps["total"])}

@@ -174,6 +174,27 @@ class Tests(unittest.TestCase):
             s = json.loads((d / "_scores.json").read_text(encoding="utf-8"))
             self.assertEqual((len(s), s[0]["score"], s[0]["total"], s[0]["difficulte"]), (1, 7, 10, "QCM"))
 
+    def test_carte_revue_visible_apres_rechargement(self):
+        """La progression écrite (appli ou mod) doit ressortir de /api/donnees, sinon les cartes reviennent « à revoir »."""
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as cache:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            (d / "Flashcards").mkdir(parents=True)
+            (d / "Flashcards" / "p.json").write_text(json.dumps({"cartes": [{"recto": "Qu'est-ce que RSA ?", "verso": "x"}]}), encoding="utf-8")
+            vrai_cache, serveur_appli.CACHE = serveur_appli.CACHE, Path(cache)  # jamais le vrai cache : construire y efface les fichiers inconnus
+            serveur_appli._etat.update(empreinte=None, gen=0, donnees=None, fond=False)
+            try:
+                avant = serveur_appli.donnees(racine)
+                self.assertEqual(avant["matieres"][0]["etatsCartes"], {})
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps({"id": "13cxvb7", "savait": True}).encode(),
+                                  chemin="/api/carte?m=Ing%C3%A9%201%2FInfo%2FIML")
+                serveur_appli.traiter(h, "/api/carte", racine)
+                self.assertEqual(serveur_appli.donnees(racine)["matieres"][0]["etatsCartes"]["13cxvb7"]["boite"], 1)
+                self.assertNotIn("scores", avant["matieres"][0])  # jamais publiés sur le site public
+            finally:
+                serveur_appli.CACHE = vrai_cache
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 
