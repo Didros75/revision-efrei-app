@@ -89,7 +89,11 @@ class Groupes(unittest.TestCase):
                 (m / rel).write_bytes(b"%PDF-1.1\n%%EOF")
             (m / "Fiches").mkdir()
             (m / "Fiches" / "Fiche - Cachee.md").write_text("# texte prive", encoding="utf-8")
-            (m / "_liens.json").write_text(json.dumps({"prives": ["Cours/SecretProf.pdf", "Mes cours/MaNoteSecrete.pdf", "DE/TD1 secret.pdf", "Fiches/Fiche - Cachee"]}), encoding="utf-8")
+            (m / "Mes cours" / "Publique.pdf").write_bytes(b"%PDF-1.1\n%%EOF")
+            (m / "_liens.json").write_text(json.dumps({
+                "prives": ["Cours/SecretProf.pdf", "Mes cours/MaNoteSecrete.pdf", "DE/TD1 secret.pdf", "Fiches/Fiche - Cachee"],
+                "documents": {"Mes cours/MaNoteSecrete.pdf": {"chapitre": "x", "exercices": ["DE/TD1 secret.pdf"]},
+                              "Mes cours/Publique.pdf": {"chapitre": "x", "exercices": ["DE/TD1 secret.pdf"]}}}), encoding="utf-8")
             r = subprocess.run([sys.executable, s.__file__, str(racine), str(sortie)], capture_output=True, text=True, encoding="utf-8",
                                env={**os.environ, "REVISION_EFREI_APP": str(Path(__file__).parent)})
             self.assertIn('"ok": true', r.stdout, r.stdout + r.stderr)

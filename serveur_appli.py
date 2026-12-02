@@ -492,7 +492,7 @@ def gestion(h, chemin: str, racine: Path):
         # L'installateur met à jour, puis relance le pont (qui coupe celui-ci) ; la fenêtre attend le pont et se recharge.
         subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(APP.parent / "installer.ps1")],
                          env={**os.environ, "REVISION_SANS_FENETRE": "1", "GIT_TERMINAL_PROMPT": "0"},
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # sans DETACHED_PROCESS : sinon git/gh/py ouvrent chacun une fenêtre
         return 200, {"ok": True}
     if chemin == "/api/prive":
         d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
