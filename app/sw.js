@@ -1,12 +1,8 @@
 /* Hors connexion : garde une copie de l'appli et de tout ce qui a été ouvert. Version : __VERSION__ */
 var CACHE = 'revisions-__VERSION__';
-var BASE = ['./', 'index.html', 'app.js', 'style.css', 'data.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
-  'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css',
-  'https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js',
-  'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js',
-  'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js',
-  'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
-  'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'];
+var BASE = ['./', 'index.html', 'app.js', 'style.css', 'data.js', 'manifest.webmanifest', 'icone.svg', 'icone.png',
+  'vendor/marked.min.js', 'vendor/katex/katex.min.js', 'vendor/katex/katex.min.css', 'vendor/mermaid.min.js',
+  'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/mammoth.browser.min.js'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {

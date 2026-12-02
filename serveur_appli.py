@@ -433,6 +433,86 @@ def progression(h, chemin: str, racine: Path):
         return 200, {"ok": True}
 
 
+# ---------- documents privés, publication du site, mise à jour de l'appli ----------
+_publication = {"etat": "", "message": ""}
+
+
+def python_console() -> str:
+    """python.exe (pas pythonw, qui n'a pas de sortie) pour lancer les scripts du mod et lire leur réponse."""
+    p = Path(sys.executable).with_name("python.exe")
+    return str(p if p.exists() else sys.executable)
+
+
+def lire_config_site(racine: Path) -> dict:
+    try:
+        c = json.loads((racine / "_site-config.json").read_text(encoding="utf-8"))
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _publier_site(racine: Path):
+    conf = lire_config_site(racine)
+    depot = conf.get("depot") or "Revision-Efrei"
+    try:
+        r = subprocess.run([python_console(), str(Path(site_revision.__file__).with_name("publier_site.py")), str(racine), depot],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
+                           env={**os.environ, "REVISION_EFREI_APP": str(APP.parent), "GIT_TERMINAL_PROMPT": "0"},
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        res = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        res = {"ok": False, "message": f"{type(e).__name__}: {e}"[:300]}
+    if res.get("ok"):  # même fichier et même forme que le mod : les deux montrent la même date
+        conf = {"depot": depot, "url": res.get("url") or conf.get("url", ""), "maj": time.strftime("%d/%m/%Y à %Hh%M")}
+        ecrire_json(racine / "_site-config.json", conf)
+        _publication.update(etat="fini", message=res.get("message", ""))
+    else:
+        _publication.update(etat="erreur", message=res.get("message") or "erreur inconnue")
+
+
+def gestion(h, chemin: str, racine: Path):
+    if chemin == "/api/site":
+        return 200, {**lire_config_site(racine), **_publication}
+    if chemin == "/api/appli":
+        r = subprocess.run(["git", "-C", str(APP.parent), "log", "-1", "--format=%h|%cd", "--date=format:%d/%m/%Y à %Hh%M"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        v, _, date = r.stdout.strip().partition("|")
+        return 200, {"version": v, "date": date}
+    if h.command != "POST":
+        return 405, {"ok": False}
+    if chemin == "/api/publier":
+        if _publication["etat"] == "en-cours":
+            return 409, {"ok": False, "erreur": "publication déjà en cours"}
+        _publication.update(etat="en-cours", message="")
+        threading.Thread(target=_publier_site, args=(racine,), daemon=True).start()
+        return 200, {"ok": True}
+    if chemin == "/api/mise-a-jour":
+        if any(t["etat"] == "en-cours" for t in claude_appli._taches.values()) or _publication["etat"] == "en-cours":
+            return 409, {"ok": False, "erreur": "Claude ou la publication travaille encore : attends la fin, puis réessaie."}
+        # L'installateur met à jour, puis relance le pont (qui coupe celui-ci) ; la fenêtre attend le pont et se recharge.
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(APP.parent / "installer.ps1")],
+                         env={**os.environ, "REVISION_SANS_FENETRE": "1", "GIT_TERMINAL_PROMPT": "0"},
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))
+        return 200, {"ok": True}
+    if chemin == "/api/prive":
+        d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+        try:
+            corps = lire_json(h, 5000)
+            rel = str(corps["chemin"])
+            assert d and rel and len(rel) <= 400 and ".." not in rel.split("/")
+        except (ValueError, KeyError, AssertionError):
+            return 400, {"ok": False}
+        with _verrou:
+            liens = lire_liens(d)
+            if liens is None:
+                return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été changé"}
+            prives = [x for x in liens.get("prives", []) if isinstance(x, str) and x != rel]
+            liens["prives"] = prives + ([rel] if corps.get("prive") else [])
+            ecrire_liens(d, liens)
+        return 200, {"ok": True, "prives": liens["prives"]}
+    return 404, {"ok": False}
+
+
 def traiter(h, chemin: str, racine: Path) -> bool:
     """Renvoie True si la demande était pour l'appli (et y a répondu)."""
     if not (chemin == "/app" or chemin.startswith(("/app/", "/api/", "/files/"))):
@@ -449,6 +529,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         fichier(h, APP, unquote(chemin[len("/app/"):]))
     elif chemin.startswith(("/api/claude/", "/api/taches/")):
         code, rep = route_claude(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin in ("/api/site", "/api/appli", "/api/publier", "/api/mise-a-jour", "/api/prive"):
+        code, rep = gestion(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)

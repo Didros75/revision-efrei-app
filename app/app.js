@@ -883,6 +883,25 @@
   };
 
   // Corbeille (appli PC) : le document part dans la Corbeille de Windows, d'où on peut le restaurer.
+  function estPrive(m, chemin) { return !!chemin && (m.prives || []).indexOf(chemin) >= 0; }
+  function casePrive(m, chemin) {
+    if (!APPLI_PC || !chemin) return '';
+    return '<label class="case prive"><input type="checkbox" data-prive="' + esc(chemin) + '"' + (estPrive(m, chemin) ? ' checked' : '') + '> Privé : pas sur le site public</label>';
+  }
+  vue.addEventListener('change', function (e) {
+    var c = e.target.closest && e.target.closest('[data-prive]');
+    if (!c) return;
+    var m = matiere(morceaux()[1]);
+    if (!m) return;
+    fetch('/api/prive?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chemin: c.dataset.prive, prive: c.checked }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) throw new Error(j.erreur || 'refusé');
+        m.prives = j.prives;
+        bandeauClaude(c.checked ? '<strong>Privé</strong><br>Il ne sera plus sur le site public à la prochaine publication.' : '<strong>Public</strong><br>Il sera sur le site à la prochaine publication.', 6000);
+      })
+      .catch(function (err) { c.checked = !c.checked; alert('Pas changé : ' + err.message); });
+  });
   function boutonCorbeille(fichiers, nom) {
     if (!APPLI_PC || !fichiers.length) return '';
     return '<button class="bouton danger" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) + '">Mettre à la corbeille</button>';
@@ -920,6 +939,7 @@
         (d.corrige ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
+      vue.insertAdjacentHTML('afterbegin', casePrive(m, d.chemin));
       diagrammes(vue);
       var bc = document.getElementById('voir-corrige');
       if (bc) bc.onclick = function () {
@@ -933,7 +953,7 @@
     vue.innerHTML = '<div class="colonne">' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (genre === 'exercices' && d.chemin ? boutonCorbeille([d.chemin], d.titre) : '') + '</div></div>';
+      (genre === 'exercices' && d.chemin ? boutonCorbeille([d.chemin], d.titre) : '') + casePrive(m, d.chemin) + '</div></div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, d.fichier, d.fichier);
     vue.querySelectorAll('.segment button').forEach(function (b) {
@@ -951,7 +971,7 @@
     entete(c.titre, true);
     boutonClaude(m, c, c.titre);
     vue.innerHTML = '<div class="colonne"><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      boutonCorbeille([c.chemin], c.titre) + '</div></div>';
+      boutonCorbeille([c.chemin], c.titre) + casePrive(m, c.chemin) + '</div></div>';
     afficherPdf(document.getElementById('doc'), c.fichier, c.fichier, page || 0);
   }
 
@@ -1056,7 +1076,7 @@
     else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
-    return '<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + '</div><h2>' + esc(d.titre) + '</h2></a>';
+    return '<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>';
   }
   function pageChapitre(m, i, section) {
     var chaps = chapitresDe(m), c = chaps[i];
@@ -1201,6 +1221,7 @@
       m.exercices.forEach(function (e, j) { if (e.chemin === chemin) liensHaut.push('<a href="#" class="ref bouton-lien" data-g="exercices" data-c="' + j + '" data-p="1">' + esc(e.titre) + '</a>'); });
     });
     if (c) liensHaut.push('<a class="bouton-lien" href="#/m/' + m.id + '/tout">Tout le chapitre</a>');
+    liensHaut.push(casePrive(m, d.chemin));
     liensHaut.push(boutonCorbeille([d.chemin].concat(d.manuscrit && d.md ? ['Mes cours/' + d.titre + '.md'] : []), d.titre).replace('class="bouton danger"', 'class="bouton-lien danger"'));
     var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + liensHaut.join('') + '</div>';
     if (!d.manuscrit || !d.md) {
@@ -1500,7 +1521,9 @@
       '<h2 class="rubrique">Taille du texte</h2>' + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
       nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
-      (APPLI_PC ? '<p class="info">Ta progression (cartes, scores des QCM) reste sur ce PC.</p>' :
+      (APPLI_PC ? '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
+        '<h2 class="rubrique">Appli</h2><div class="contenu bilan" id="reg-appli"><p class="info">Chargement…</p></div>' +
+        '<p class="info">Ta progression (cartes, scores des QCM) est dans tes dossiers de cours, comme pour le mod.</p>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
       '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
       '<p class="info centre">Ta progression (cartes, scores des QCM) reste sur ce téléphone.</p>');
@@ -1515,6 +1538,52 @@
     vue.querySelectorAll('[data-libre]').forEach(function (inp) {
       inp.oninput = function () { changerReglage(inp.dataset.libre, inp.value); };
       inp.onchange = function () { pageReglages(); };
+    });
+    if (APPLI_PC) { reglageSite(); reglageAppli(); }
+  }
+  // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
+  function reglageSite() {
+    var z = document.getElementById('reg-site');
+    if (!z) return;
+    fetch('/api/site').then(function (r) { return r.json(); }).then(function (c) {
+      var enCours = c.etat === 'en-cours';
+      z.innerHTML = (c.url ? '<p><a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.url) + '</a></p>' : '') +
+        '<p class="info">' + (c.maj ? 'Dernière publication : ' + esc(c.maj) : 'Jamais publié depuis ce PC.') + ' Les documents cochés « Privé » n’y sont pas.</p>' +
+        (c.etat === 'fini' ? '<div class="bandeau ok">Site publié (' + esc(c.message) + '). Sur le téléphone, il se met à jour en 1 à 2 minutes.</div>' : '') +
+        (c.etat === 'erreur' ? '<div class="bandeau urgent">Pas publié : ' + esc(c.message) + '</div>' : '') +
+        '<div class="boutons"><button class="bouton" id="reg-publier">' + (enCours ? 'Publication en cours… (une minute environ)' : 'Publier') + '</button></div>';
+      var b = document.getElementById('reg-publier');
+      b.disabled = enCours;
+      if (enCours) setTimeout(reglageSite, 3000);
+      b.onclick = function () {
+        if (!confirm('Publier le site public ? Tout ce qui n’est pas coché « Privé » sera visible par ceux qui ont le lien.')) return;
+        fetch('/api/publier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(reglageSite);
+      };
+    });
+  }
+  function reglageAppli() {
+    var z = document.getElementById('reg-appli');
+    if (!z) return;
+    fetch('/api/appli').then(function (r) { return r.json(); }).then(function (a) {
+      z.innerHTML = '<p class="info">Version ' + esc(a.version || '?') + (a.date ? ' du ' + esc(a.date) : '') + '.</p>' +
+        '<div class="boutons"><button class="bouton second" id="reg-maj">Mettre à jour l’appli</button></div>';
+      document.getElementById('reg-maj').onclick = function () {
+        var b = this;
+        b.disabled = true; b.textContent = 'Mise à jour…';
+        fetch('/api/mise-a-jour', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (!j.ok) throw new Error(j.erreur);
+            // L'installateur coupe le pont puis le relance : on attend qu'il s'arrête, puis qu'il réponde de nouveau, et on recharge.
+            var t0 = Date.now(), coupe = false;
+            (function attendre() {
+              fetch('/ping', { cache: 'no-store' })
+                .then(function () { if (coupe || Date.now() - t0 > 180000) location.reload(); else setTimeout(attendre, 1000); })
+                .catch(function () { coupe = true; setTimeout(attendre, 1000); });
+            })();
+          })
+          .catch(function (err) { b.disabled = false; b.textContent = 'Mettre à jour l’appli'; alert(err.message); });
+      };
     });
   }
 

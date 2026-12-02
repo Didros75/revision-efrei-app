@@ -350,3 +350,6 @@ dialog { max-height: calc(100vh - 40px); overflow-y: auto; }
 #pc-action p { margin: 0 0 8px; }
 .pa-options { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
 .pa-options select { font: inherit; padding: 5px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); }
+.case.prive { margin: 0 0 10px; }
+.liens-haut .case.prive { margin: 0; }
+#reg-site p, #reg-appli p { margin: 4px 0; }

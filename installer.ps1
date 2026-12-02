@@ -6,6 +6,13 @@ $dest = "$env:LOCALAPPDATA\Programs\RevisionEfrei"
 foreach ($c in 'git', 'gh', 'py') {
     if (-not (Get-Command $c -ErrorAction SilentlyContinue)) { throw "Il manque $c : installe-le puis relance." }
 }
+$ErrorActionPreference = 'Continue'  # PowerShell 5 : sinon un message de gh sur stderr arrete tout
+gh auth status *> $null
+$connecte = $LASTEXITCODE -eq 0
+if ($connecte) { gh auth setup-git *> $null }  # git utilise le compte de gh : pas de mot de passe demande (le depot est prive)
+$ErrorActionPreference = 'Stop'
+if (-not $connecte) { throw "GitHub n'est pas connecte sur ce PC : tape  gh auth login  (GitHub.com, navigateur), puis relance cette ligne." }
+$env:GIT_TERMINAL_PROMPT = '0'  # jamais de question cachee qui bloquerait la mise a jour depuis l'appli
 $pythonw = Join-Path (Split-Path (py -c "import sys; print(sys.executable)")) 'pythonw.exe'
 if (-not (Test-Path $pythonw)) { throw "pythonw.exe introuvable a cote de Python." }
 
@@ -40,6 +47,12 @@ if (Test-Path $demarrage) { & $demarrage | Out-Null } else { Write-Warning "Mod 
 # Le pont garde l'ancien serveur_appli.py en memoire : on le redemarre, puis on ouvre l'appli.
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object CommandLine -like '*pont_claude*' |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Start-Process $pythonw "`"$dest\lancer.pyw`""
+if ($env:REVISION_SANS_FENETRE) {
+    # Mise a jour lancee depuis l'appli : on relance seulement le pont, la fenetre deja ouverte se recharge toute seule.
+    $pont = "$env:USERPROFILE\.claude\mods\modes-cours-projet\scripts\pont_claude.py"
+    Start-Process $pythonw "`"$pont`"" -WorkingDirectory "$env:USERPROFILE\OneDrive\Documents\Claude_Modes" -WindowStyle Hidden
+} else {
+    Start-Process $pythonw "`"$dest\lancer.pyw`""
+}
 
 Write-Host "Appli installee dans $dest. Icone '$nom' sur le Bureau et dans le menu Demarrer."

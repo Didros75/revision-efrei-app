@@ -6,7 +6,7 @@
 gh api repos/Didros75/revision-efrei-app/contents/installer.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 ```
 
-Il faut `git`, `gh` connecté au compte Didros75, Python (`py`) et le mod `modes-cours-projet`. L'installation ajoute pywebview (fenêtre de l'appli).
+Il faut `git`, `gh` connecté au compte Didros75 (une fois : `gh auth login`, GitHub.com, navigateur), Python (`py`) et le mod `modes-cours-projet`. L'installation ajoute pywebview (fenêtre de l'appli).
 L'appli va dans `%LOCALAPPDATA%\Programs\RevisionEfrei`, avec une icône sur le Bureau et dans le menu Démarrer ;
 le pont tourne en fond dès le démarrage de Windows. Relancer la même ligne = mise à jour.
 

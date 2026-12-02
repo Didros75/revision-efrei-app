@@ -195,6 +195,27 @@ class Tests(unittest.TestCase):
             finally:
                 serveur_appli.CACHE = vrai_cache
 
+    def test_document_prive(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d.mkdir(parents=True)
+            (d / "_liens.json").write_text(json.dumps({"chapitres": [{"id": "auto:1", "titre": "A", "parties": []}]}), encoding="utf-8")
+
+            def poster(corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin="/api/prive?m=Ing%C3%A9%201%2FInfo%2FIML")
+                serveur_appli.traiter(h, "/api/prive", racine)
+                return h.code
+            self.assertEqual(poster({"chemin": "Mes cours/n.pdf", "prive": True}), 200)
+            self.assertEqual(poster({"chemin": "Mes cours/n.pdf", "prive": True}), 200)  # pas de doublon
+            self.assertEqual(poster({"chemin": "../x", "prive": True}), 400)
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["prives"], ["Mes cours/n.pdf"])
+            self.assertEqual(liens["chapitres"][0]["titre"], "A")  # le reste du fichier est gardé
+            self.assertEqual(poster({"chemin": "Mes cours/n.pdf", "prive": False}), 200)
+            self.assertEqual(json.loads((d / "_liens.json").read_text(encoding="utf-8"))["prives"], [])
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 

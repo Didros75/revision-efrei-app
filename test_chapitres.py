@@ -78,6 +78,33 @@ class Groupes(unittest.TestCase):
         self.assertTrue(rep["ok"])
         self.assertEqual([(g["titre"], len(g["parties"])) for g in rep["groupes"]], [("Régression", 2)])
 
+    def test_site_public_sans_documents_prives(self):
+        """Construit le site public (sans le publier) : un document privé n'est ni dans data.js ni dans files/."""
+        import json, os, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine, sortie = Path(t) / "CM", Path(t) / "site"
+            m = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            for rel in ("Cours/Public.pdf", "Cours/SecretProf.pdf", "Mes cours/MaNoteSecrete.pdf", "DE/TD1 secret.pdf"):
+                (m / rel).parent.mkdir(parents=True, exist_ok=True)
+                (m / rel).write_bytes(b"%PDF-1.1\n%%EOF")
+            (m / "Fiches").mkdir()
+            (m / "Fiches" / "Fiche - Cachee.md").write_text("# texte prive", encoding="utf-8")
+            (m / "_liens.json").write_text(json.dumps({"prives": ["Cours/SecretProf.pdf", "Mes cours/MaNoteSecrete.pdf", "DE/TD1 secret.pdf", "Fiches/Fiche - Cachee"]}), encoding="utf-8")
+            r = subprocess.run([sys.executable, s.__file__, str(racine), str(sortie)], capture_output=True, text=True, encoding="utf-8",
+                               env={**os.environ, "REVISION_EFREI_APP": str(Path(__file__).parent)})
+            self.assertIn('"ok": true', r.stdout, r.stdout + r.stderr)
+            data = (sortie / "data.js").read_text(encoding="utf-8")
+            fichiers = " ".join(p.name.lower() for p in (sortie / "files").rglob("*"))
+            for secret in ("SecretProf", "MaNoteSecrete", "TD1 secret", "Cachee", "texte prive"):
+                self.assertNotIn(secret, data)
+            for secret in ("secretprof", "manotesecrete", "td1-secret", "td1 secret"):
+                self.assertNotIn(secret, fichiers)
+            self.assertIn("Public", data)
+            self.assertIn('"prives": []', data)  # la liste des noms privés n'est pas publiée non plus
+            self.assertTrue((sortie / "vendor" / "pdf.min.js").exists())  # interface de l'appli, hors connexion
+            self.assertIn("vendor/pdf.min.js", (sortie / "sw.js").read_text(encoding="utf-8"))
+            self.assertNotIn("__VERSION__", (sortie / "sw.js").read_text(encoding="utf-8"))
+
     def test_organisation_abimee_ignoree(self):
         g = s.grouper(matiere(("Chp1 Intro", None)), [None, "x", {"id": 3}, {"id": "a", "titre": "A", "parties": "pas une liste"}])
         self.assertEqual([x["titre"] for x in g], ["Chapitre 1 : Intro"])
