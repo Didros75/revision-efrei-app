@@ -45,7 +45,7 @@ def autorise(outil: str, entree: dict) -> str | None:
     if outil in OUTILS_ECRITURE:
         chemin = entree.get("file_path") or entree.get("notebook_path") or ""
         return None if chemin and dans(chemin, RACINE / "Cours") else "Écriture permise seulement dans Claude_Modes/Cours."
-    if outil == "Bash":
+    if outil in ("Bash", "PowerShell"):  # Claude utilise PowerShell sous Windows : mêmes deux commandes permises
         cmd = str(entree.get("command", ""))
         if re.search(r"[;&|<>`$\n]", cmd):
             return "Une seule commande, sans enchaînement ni redirection."
@@ -251,6 +251,7 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
             disallowed_tools=["WebSearch", "WebFetch"],
             # Sans le mod modes-cours-projet : ses règles (mode Projet…) bloquent les lectures ; l'appli a les siennes (controle).
             env={"CLAUDE_CODE_PLUGIN_DIRS": "", "CLAUDE_CODE_PLUGIN_DIR_WATCH": ""},
+            max_buffer_size=64 * 1024 * 1024,  # pages de manuscrit lues en images : messages de plusieurs Mo
         )
         async with ClaudeSDKClient(options=options) as client:
             await client.query(prompt)

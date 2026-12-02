@@ -226,7 +226,7 @@ def ajouter(h, racine: Path):
         if genre != "fiche" and (chap or exos):
             liens.setdefault("documents", {})[relatif] = {"chapitre": chap, "exercices": exos}
             ecrire_liens(d, liens)
-    if v("preparer") == "1" and ext in (".pdf", ".docx", ".pptx"):  # découpage en chapitres pour le mode Cours, 0 token
+    if v("preparer") == "1" and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : pas de texte à découper, la transcription s'en charge  # découpage en chapitres pour le mode Cours, 0 token
         subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if genre == "onenote":  # Claude transcrit le manuscrit, dans l'appli (avancement visible)
         return 200, {"ok": True, "fichier": relatif, "tache": transcrire(d, v("m"), relatif, chap, exos)}

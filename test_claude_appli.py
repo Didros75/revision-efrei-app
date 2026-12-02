@@ -31,6 +31,9 @@ class Permissions(unittest.TestCase):
     def test_seulement_les_scripts_du_mod(self):
         self.ok("Bash", {"command": f'py "{S / "importer.py"}" extraire "{R / "Cours" / "a.pdf"}"'})
         self.ok("Bash", {"command": f'py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'})
+        self.ok("PowerShell", {"command": f'py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'})
+        self.non("PowerShell", {"command": "Get-ChildItem -Recurse C:/Users"})
+        self.non("PowerShell", {"command": f'py "{S / "publier_site.py"}" "{R}" x'})
         for mauvais in ("rm -rf C:/", f'py "{S / "importer.py"}" x && del C:\\x', f'py "{S / "importer.py"}" > C:/x',
                         'py C:/autre/script.py', f'powershell -c "{S / "importer.py"}"', f'py "{S / ".." / "evil.py"}"', "py -c \"import os\"",
                         # scripts du mod qui publient, effacent ou déplacent hors de Cours
