@@ -56,6 +56,19 @@ class Groupes(unittest.TestCase):
         self.assertEqual(g[1]["id"], "perso:vide")  # chapitre vide créé à la main : gardé
         self.assertEqual([x["titre"] for x in g[2:]], ["Chapitre 1 : Intro"])  # pas encore rangé : ajouté à la fin
 
+    def test_chapitre_choisi_au_depot(self):
+        m = matiere(("Chp1 Intro", None), ("Chp2 Suite", None), ("Annexe sans numero", None))
+        m["cours"][2]["chemin"] = "Cours/Annexe sans numero.pdf"
+        m["liens"] = {"Cours/Annexe sans numero.pdf": {"chapitre": "auto:2", "exercices": []}}
+        g = s.grouper(m, [])
+        self.assertEqual([x["id"] for x in g], ["auto:1", "auto:2"])
+        self.assertEqual(g[1]["parties"], ["|Chp2 Suite|1", "|Annexe sans numero|1"])
+        # Chapitre perso créé au dépôt : le cours y va.
+        m["chapitres"].append({"id": "perso:annexes", "titre": "Annexes", "cours": -1, "perso": True, "seul": True})
+        m["liens"]["Cours/Annexe sans numero.pdf"]["chapitre"] = "perso:annexes"
+        g = s.grouper(m, [])
+        self.assertEqual(g[-1], {"id": "perso:annexes", "titre": "Annexes", "parties": ["|Annexe sans numero|1"], "perso": True})
+
     def test_organisation_abimee_ignoree(self):
         g = s.grouper(matiere(("Chp1 Intro", None)), [None, "x", {"id": 3}, {"id": "a", "titre": "A", "parties": "pas une liste"}])
         self.assertEqual([x["titre"] for x in g], ["Chapitre 1 : Intro"])

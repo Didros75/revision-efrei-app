@@ -9,8 +9,10 @@ import json
 import mimetypes
 import os
 import re
+import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -80,20 +82,132 @@ def enregistrer_chapitres(h, racine: Path):
         assert all(isinstance(k, str) and isinstance(v, str) for k, v in fusions.items())
     except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
         return 400, {"ok": False, "erreur": "chapitres mal formés"}
-    f = d / "_liens.json"
     with _verrou:
-        try:
-            liens = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-            assert isinstance(liens, dict)
-        except (ValueError, OSError, AssertionError):
+        liens = lire_liens(d)
+        if liens is None:
             return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été écrit (corrige-le ou supprime-le)"}
         liens["chapitres"] = propres
         for doc in (liens.get("documents") or {}).values():  # notes liées à un chapitre fusionné : elles suivent
             if isinstance(doc, dict) and doc.get("chapitre") in fusions:
                 doc["chapitre"] = fusions[doc["chapitre"]]
-        tmp = f.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(liens, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, f)  # jamais de fichier à moitié écrit
+        ecrire_liens(d, liens)
+    return 200, {"ok": True}
+
+
+# ---------- bouton + : déposer un document dans la matière ----------
+# type → (dossier dans la matière, formats acceptés). « prof » : le dossier choisi parmi ceux des cours du prof.
+AJOUTS = {
+    "prof": (None, {".pdf", ".docx", ".pptx"}),
+    "exos": ("DE", {".pdf", ".docx", ".pptx"}),
+    "onenote": ("Mes cours/_originaux", {".pdf"}),
+    "perso": ("Mes cours", {".pdf", ".docx", ".pptx"}),
+    "fiche": ("Fiches", {".pdf", ".docx"}),
+}
+OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours"}
+APP_CLAUDE = r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude"
+IMPORTER = Path(site_revision.__file__).with_name("importer.py")
+
+
+def lire_liens(d: Path) -> dict | None:
+    """<matière>/_liens.json, ou None s'il existe mais est illisible (on ne l'écrase jamais)."""
+    f = d / "_liens.json"
+    try:
+        liens = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        return liens if isinstance(liens, dict) else None
+    except (ValueError, OSError):
+        return None
+
+
+def ecrire_liens(d: Path, liens: dict):
+    tmp = d / "_liens.json.tmp"
+    tmp.write_text(json.dumps(liens, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, d / "_liens.json")  # jamais de fichier à moitié écrit
+
+
+def ajouter(h, racine: Path):
+    """POST /api/ajouter?m=&nom=&type=&dossier=&chap=&chapNouveau=&x=&preparer=1, corps = le fichier."""
+    q = parse_qs(urlparse(h.path).query)
+    v = lambda k: (q.get(k) or [""])[0]  # noqa: E731
+    d = dossier_matiere(racine, v("m"))
+    genre, taille = v("type"), int(h.headers.get("Content-Length") or 0)
+    nom = re.sub(r'[\\/:*?"<>|]+', "-", v("nom")).strip(" .")[:150]
+    ext = Path(nom).suffix.lower()
+    if not d or genre not in AJOUTS or not nom or ext not in AJOUTS[genre][1] or not 0 < taille <= 200_000_000:
+        return 400, {"ok": False, "erreur": "fichier, type ou matière refusé"}
+    sous = AJOUTS[genre][0]
+    if sous is None:  # cours du prof : un dossier de cours existant (ou « Cours »), jamais un dossier d'outils
+        sous = v("dossier") or "Cours"
+        if sous in OUTILS or sous.startswith(("_", ".")) or re.search(r'[\\/:*?"<>|]|\.\.', sous):
+            return 400, {"ok": False, "erreur": "dossier refusé"}
+    donnees = h.rfile.read(taille)
+    with _verrou:
+        liens = lire_liens(d)
+        if liens is None:
+            return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été ajouté (corrige-le ou supprime-le)"}
+        dossier = d / sous
+        dossier.mkdir(parents=True, exist_ok=True)
+        cible, n = dossier / nom, 2
+        while cible.exists():
+            cible = dossier / f"{Path(nom).stem} ({n}){ext}"
+            n += 1
+        cible.write_bytes(donnees)
+        relatif = cible.relative_to(d).as_posix()
+        chap, nouveau = v("chap")[:300], v("chapNouveau").strip()[:120]
+        if nouveau:
+            chap = "perso:" + (re.sub(r"[^a-z0-9]+", "-", nouveau.lower()).strip("-")[:50] or "chapitre")
+            perso = liens.setdefault("chapitresPerso", [])
+            if not any(c.get("id") == chap for c in perso if isinstance(c, dict)):
+                perso.append({"id": chap, "titre": nouveau})
+        exos = [x[:300] for x in q.get("x", [])][:10]
+        if genre != "fiche" and (chap or exos):
+            liens.setdefault("documents", {})[relatif] = {"chapitre": chap, "exercices": exos}
+            ecrire_liens(d, liens)
+    if v("preparer") == "1" and ext in (".pdf", ".docx", ".pptx"):  # découpage en chapitres pour le mode Cours, 0 token
+        subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if genre == "onenote":  # Claude transcrit le manuscrit
+        (racine / "_demande-claude.json").write_text(json.dumps({"type": "transcrire", "matiere": v("m"), "fichier": relatif,
+                                                                  "quand": int(time.time() * 1000)}, ensure_ascii=False), encoding="utf-8")
+        subprocess.Popen(["explorer.exe", APP_CLAUDE])
+    return 200, {"ok": True, "fichier": relatif}
+
+
+# ---------- Corbeille : un document supprimé va dans la Corbeille de Windows (récupérable) ----------
+def vers_corbeille(fichiers: list[Path]) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR),
+                    ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                    ("lpszProgressTitle", wintypes.LPCWSTR)]
+    op = SHFILEOPSTRUCTW(wFunc=3, pFrom="\0".join(str(f) for f in fichiers) + "\0\0",  # 3 = suppression
+                         fFlags=0x40 | 0x10 | 0x4 | 0x400)  # Corbeille, sans question, sans fenêtre, sans erreur affichée
+    return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.fAnyOperationsAborted
+
+
+def corbeille(h, racine: Path):
+    """POST /api/corbeille?m=, corps {fichiers: [chemins dans la matière]}. Retire aussi leurs liens dans _liens.json."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    taille = int(h.headers.get("Content-Length") or 0)
+    try:
+        rels = json.loads(h.rfile.read(taille))["fichiers"] if d and 0 < taille <= 20_000 else None
+        assert isinstance(rels, list) and 0 < len(rels) <= 5 and all(isinstance(r, str) for r in rels)
+    except (ValueError, KeyError, TypeError, AssertionError):
+        return 400, {"ok": False, "erreur": "demande refusée"}
+    chemins = []
+    for r in rels:
+        p = (d / r).resolve()
+        if not p.is_relative_to(d) or p == d or not p.is_file() or p.name == "_liens.json":
+            return 400, {"ok": False, "erreur": f"fichier refusé : {r}"}
+        chemins.append(p)
+    with _verrou:
+        if not vers_corbeille(chemins):
+            return 500, {"ok": False, "erreur": "Windows n'a pas pu mettre le fichier à la Corbeille"}
+        liens = lire_liens(d)
+        if liens and isinstance(liens.get("documents"), dict) and any(r in liens["documents"] for r in rels):
+            for r in rels:
+                liens["documents"].pop(r, None)
+            ecrire_liens(d, liens)
     return 200, {"ok": True}
 
 
@@ -111,8 +225,8 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         fichier(h, CACHE / "files", unquote(chemin.split("/files/", 1)[1]))
     elif chemin.startswith("/app/"):
         fichier(h, APP, unquote(chemin[len("/app/"):]))
-    elif chemin == "/api/chapitres" and h.command == "POST":
-        code, rep = enregistrer_chapitres(h, racine)
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille") and h.command == "POST":
+        code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif h.command != "GET":
         envoyer(h, 405, b"methode refusee")

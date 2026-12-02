@@ -70,6 +70,51 @@ class Tests(unittest.TestCase):
             self.assertEqual(poster("Ingé 1/Maths/Crypto", ok), 409)
             self.assertEqual((d / "_liens.json").read_text(encoding="utf-8"), "{abîmé")  # jamais écrasé
 
+    def test_ajouter_et_corbeille(self):
+        import json, tempfile
+        from urllib.parse import quote
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d.mkdir(parents=True)
+            m = quote("Ingé 1/Info/IML")
+
+            def poster(route, requete, corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=corps, chemin=route + "?m=" + m + requete)
+                serveur_appli.traiter(h, route, racine)
+                return h.code
+
+            def ajouter(requete, corps=b"%PDF-1.4"):
+                return poster("/api/ajouter", requete, corps)
+
+            self.assertEqual(ajouter("&type=prof&dossier=Tutorial&nom=Chp2.1%20Regression.pdf&chap=auto%3A2&x=DE%2FTP2.pdf"), 200)
+            self.assertTrue((d / "Tutorial" / "Chp2.1 Regression.pdf").exists())
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["documents"]["Tutorial/Chp2.1 Regression.pdf"], {"chapitre": "auto:2", "exercices": ["DE/TP2.pdf"]})
+            self.assertEqual(ajouter("&type=prof&dossier=Tutorial&nom=Chp2.1%20Regression.pdf"), 200)  # même nom : pas écrasé
+            self.assertTrue((d / "Tutorial" / "Chp2.1 Regression (2).pdf").exists())
+            self.assertEqual(ajouter("&type=exos&nom=TD3.docx&chapNouveau=Annexes"), 200)
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["chapitresPerso"], [{"id": "perso:annexes", "titre": "Annexes"}])
+            self.assertEqual(liens["documents"]["DE/TD3.docx"]["chapitre"], "perso:annexes")
+            for mauvais in ("&type=prof&dossier=..%2F..&nom=x.pdf", "&type=prof&dossier=Fiches&nom=x.pdf", "&type=exos&nom=x.exe", "&type=inconnu&nom=x.pdf"):
+                self.assertEqual(ajouter(mauvais), 400, mauvais)
+            self.assertEqual(ajouter("&type=prof&nom=..%2F..%2Fx.pdf"), 200)  # nom nettoyé : reste dans la matière
+            self.assertTrue(all(p.is_relative_to(d) for p in racine.rglob("*x.pdf")))
+
+            jetes = []
+            serveur_appli.vers_corbeille, vrai = (lambda fs: jetes.extend(fs) or True), serveur_appli.vers_corbeille
+            try:
+                corps = lambda *f: json.dumps({"fichiers": list(f)}).encode()  # noqa: E731
+                self.assertEqual(poster("/api/corbeille", "", corps("Tutorial/Chp2.1 Regression.pdf")), 200)
+                self.assertEqual([p.name for p in jetes], ["Chp2.1 Regression.pdf"])
+                liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+                self.assertNotIn("Tutorial/Chp2.1 Regression.pdf", liens["documents"])  # lien retiré
+                for mauvais in ("../../../Windows/win.ini", "_liens.json", ".", "Tutorial/absent.pdf"):
+                    self.assertEqual(poster("/api/corbeille", "", corps(mauvais)), 400, mauvais)
+            finally:
+                serveur_appli.vers_corbeille = vrai
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 
