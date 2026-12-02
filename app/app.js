@@ -354,13 +354,20 @@
   }
 
   // ---------- réglages : taille du texte, clair / sombre ----------
-  function reglages() { return lire(CLE_REG, { taille: 1, theme: 'auto', mode: 'retourner' }); }
+  var ACCENTS = [['#1f4e9c', 'Bleu'], ['#3f7d63', 'Vert sauge'], ['#5a55a8', 'Violet'], ['#a14a3b', 'Brique'], ['#2c7a8c', 'Bleu canard'], ['#4b5563', 'Ardoise']];
+  function reglages() {
+    var r = lire(CLE_REG, {}), def = { taille: 1, theme: 'light', mode: 'retourner', accent: ACCENTS[0][0] };
+    Object.keys(def).forEach(function (k) { if (r[k] === undefined) r[k] = def[k]; });
+    return r;
+  }
+  var sombreWindows = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   function appliquerReglages() {
     var r = reglages();
-    if (r.theme === 'auto') document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', r.theme);
+    document.documentElement.setAttribute('data-theme', r.theme === 'auto' ? (sombreWindows && sombreWindows.matches ? 'auto-dark' : 'light') : r.theme);
     document.documentElement.style.setProperty('--echelle', r.taille || 1);
+    if (/^#[0-9a-f]{6}$/i.test(r.accent)) document.documentElement.style.setProperty('--accent', r.accent);
   }
+  if (sombreWindows && sombreWindows.addEventListener) sombreWindows.addEventListener('change', appliquerReglages);
   function changerReglage(cle, v) { var r = reglages(); r[cle] = v; ecrire(CLE_REG, r); appliquerReglages(); }
   appliquerReglages();
 
@@ -461,7 +468,7 @@
       if (m.resumes.length) bouts.push(pluriel(m.resumes.length, 'résumé'));
       var nbEx = m.exercices.length + m.copies.length;
       if (nbEx) bouts.push(pluriel(nbEx, 'exercice'));
-      return '<a class="tuile matiere" style="--m:' + couleur(m) + '" href="#/m/' + m.id + '"><h2>' + esc(m.nom) +
+      return '<a class="tuile matiere" href="#/m/' + m.id + '"><h2>' + esc(m.nom) +
         (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
         '</h2><div class="meta">' + esc(bouts.join(', ')) + '</div></a>';
     }
@@ -486,29 +493,6 @@
     vue.querySelectorAll('details.pli').forEach(function (d) {
       d.addEventListener('toggle', function () { var pl = lire(CLE_PLIS, {}); pl[d.dataset.cle] = d.open; ecrire(CLE_PLIS, pl); });
     });
-  }
-
-  // ---------- le classeur : matières à gauche (PC), chacune avec la couleur de son intercalaire ----------
-  var COULEURS = ['#56a3e8', '#f2c94c', '#6fcf97', '#f28cb1', '#f2994a', '#a98be0', '#4fc1c9', '#e86f6f'];
-  function rangees() { return D.matieres.slice().sort(function (a, b) { return a.chemin.localeCompare(b.chemin, 'fr', { numeric: true }); }); }
-  function couleur(m) { return COULEURS[rangees().indexOf(m) % COULEURS.length]; }
-  function classeur(actif) {
-    var nav = document.getElementById('classeur');
-    if (!nav) return;
-    var s = lireSuivi(), html = '<a class="marque" href="#/">Révision Efrei</a>', annee = '', domaine = '', ctrl = [];
-    rangees().forEach(function (m) {
-      if (m.annee !== annee) { annee = m.annee; domaine = ''; html += '<h2>' + esc(annee || 'Mes cours') + '</h2>'; }
-      if (m.domaine !== domaine) { domaine = m.domaine; html += '<h3>' + esc(domaine) + '</h3>'; }
-      var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
-      html += '<a class="intercalaire' + (m === actif ? ' actif" aria-current="page' : '') + '" style="--m:' + couleur(m) + '" href="#/m/' + m.id + '">' + esc(m.nom) +
-        (dues ? '<span class="nb" title="Cartes à revoir">' + dues + '</span>' : '') + '</a>';
-      (m.echeances || []).forEach(function (e) { if (joursAvant(e.date) >= 0 && joursAvant(e.date) <= 60) ctrl.push({ m: m, e: e }); });
-    });
-    ctrl.sort(function (a, b) { return a.e.date < b.e.date ? -1 : 1; });
-    if (ctrl.length) html += '<h2>Prochains contrôles</h2>' + ctrl.slice(0, 5).map(function (x) {
-      return '<a class="echeance" href="#/m/' + x.m.id + '"><strong>' + esc(x.e.titre) + '</strong>, ' + esc(x.m.nom) + ', ' + dans(joursAvant(x.e.date)) + '</a>';
-    }).join('');
-    nav.innerHTML = html;
   }
 
   // ---------- page d'une matière : Tout | Cours magistraux | Mes cours | Exercices | Révisions | Entraînements ----------
@@ -560,20 +544,128 @@
 
   // Tout : un chapitre replié par ligne ; dedans, cours du prof, mes cours et exercices séparés par des traits.
   function ongletTout(m, corps) {
+    if (APPLI_PC && enOrganisation[m.id]) return organiser(m, corps);
     var chaps = chapitresDe(m), plis = lire(CLE_PLIS, {});
     var html = chaps.map(function (c, i) {
       if (!c.cm.length && !c.mes.length && !c.exos.length) return '';
       var cle = 'c:' + m.id + ':' + c.id, ouvert = plis[cle] === undefined ? chaps.length === 1 : plis[cle];
       function sous(titreS, items, extra) {
-        return '<details class="sous"' + (items.length ? ' open' : '') + '><summary>' + titreS + (items.length ? ' <span class="nb">' + items.length + '</span>' : '') + '</summary>' +
-          (items.length ? '<div class="grille">' + items.map(function (it) { return tuileDoc(m, it, extra); }).join('') + '</div>' : '<p class="info">Rien pour ce chapitre.</p>') + '</details>';
+        if (!items.length) return '';
+        return '<details class="sous" open><summary>' + titreS + ' <span class="nb">' + items.length + '</span></summary>' +
+          '<div class="grille">' + items.map(function (it) { return tuileDoc(m, it, extra); }).join('') + '</div></details>';
       }
       return '<details class="chap" data-cle="' + esc(cle) + '"' + (ouvert ? ' open' : '') + '><summary><strong>' + esc(c.titre) + '</strong><span class="meta">' + esc(compteChap(c)) + '</span></summary>' +
         sous('Cours magistraux', c.cm, c) + sous('Mes cours', c.mes) + sous('Exercices', c.exos) + '</details>';
     }).join('');
-    corps.innerHTML = html || '<p class="vide">Pas encore de cours dans cette matière.' + (APPLI_PC ? ' Ajoute le premier avec le bouton +, en haut.' : '') + '</p>';
+    corps.innerHTML = (APPLI_PC && chaps.length ? '<div class="outils-chap"><button class="bouton second" id="organiser">Organiser les chapitres</button></div>' : '') +
+      (html || '<p class="vide">Pas encore de cours dans cette matière.' + (APPLI_PC ? ' Ajoute le premier avec le bouton +, en haut.' : '') + '</p>');
+    var bo = document.getElementById('organiser');
+    if (bo) bo.onclick = function () { enOrganisation[m.id] = true; ongletTout(m, corps); };
     corps.querySelectorAll('details.chap').forEach(function (d) {
       d.addEventListener('toggle', function () { var pl = lire(CLE_PLIS, {}); pl[d.dataset.cle] = d.open; ecrire(CLE_PLIS, pl); });
+    });
+  }
+
+  // Organiser les chapitres (appli PC) : renommer, fusionner, déplacer un support, à la souris.
+  // Enregistré dans <matière>/_liens.json (clé « chapitres ») par le pont ; les fichiers restent la seule source de vérité.
+  var enOrganisation = {};
+  function rechargerDonnees() {
+    return fetch('/api/donnees').then(function (r) { return r.json(); }).then(function (j) {
+      if (j.ok === false) throw new Error(j.erreur);
+      D = j; cacheChap = {}; index = null;
+      route();
+    });
+  }
+  function organiser(m, corps) {
+    var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
+    var org = chaps.map(function (c) { return { id: c.id, titre: c.titre, parties: c.parties.map(function (p) { return p.id; }) }; });
+    var nomPartie = {};
+    chaps.forEach(function (c) { c.parties.forEach(function (p) { nomPartie[p.id] = m.cours[p.cours].titre + (p.seul ? '' : ', ' + p.titre + ' (p. ' + p.debut + '–' + p.fin + ')'); }); });
+    function options(sauf, premier) {
+      return '<option value="">' + premier + '</option>' + org.map(function (c, j) { return j === sauf ? '' : '<option value="' + j + '">' + esc(c.titre) + '</option>'; }).join('');
+    }
+    corps.innerHTML = '<div class="bandeau"><strong>Organiser les chapitres</strong><br>Glisse un support vers un autre chapitre, ou un chapitre sur un autre pour les fusionner. ' +
+      'Chaque changement est enregistré tout de suite.</div><div class="boutons"><button class="bouton second" id="org-nouveau">Nouveau chapitre</button>' +
+      '<button class="bouton" id="org-fini">Terminé</button></div><div id="org-etat" class="info" aria-live="polite"></div>' +
+      org.map(function (c, i) {
+        return '<section class="org-chap" data-i="' + i + '"><div class="org-tete" draggable="true" data-i="' + i + '"><span class="poignee" aria-hidden="true">⠿</span>' +
+          '<input class="org-titre" data-i="' + i + '" value="' + esc(c.titre) + '" aria-label="Nom du chapitre" maxlength="200">' +
+          '<button class="icone" data-haut="' + i + '" aria-label="Monter" title="Monter"' + (i ? '' : ' disabled') + '>↑</button>' +
+          '<button class="icone" data-bas="' + i + '" aria-label="Descendre" title="Descendre"' + (i < org.length - 1 ? '' : ' disabled') + '>↓</button>' +
+          '<select class="org-fusion" data-i="' + i + '" aria-label="Fusionner ce chapitre avec un autre">' + options(i, 'Fusionner avec…') + '</select></div>' +
+          '<ul class="org-parties">' + (c.parties.length ? c.parties.map(function (p) {
+            return '<li class="org-partie" draggable="true" data-p="' + esc(p) + '" data-i="' + i + '"><span class="poignee" aria-hidden="true">⠿</span><span class="org-nom">' + esc(nomPartie[p] || p) + '</span>' +
+              '<select class="org-deplacer" data-p="' + esc(p) + '" data-i="' + i + '" aria-label="Déplacer ce support">' + options(i, 'Déplacer vers…') + '<option value="nouveau">Nouveau chapitre</option></select></li>';
+          }).join('') : '<li class="info">Vide : glisse un support ici.</li>') + '</ul></section>';
+      }).join('');
+    var etat = document.getElementById('org-etat');
+    function enregistrer(fusions) {
+      etat.textContent = 'Enregistrement…';
+      fetch('/api/chapitres?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chapitres: org, fusions: fusions || {} }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.erreur); return rechargerDonnees(); })
+        .catch(function (e) { etat.innerHTML = '<span class="erreur">Pas enregistré : ' + esc(e.message) + '</span>'; });
+    }
+    function nouveau(titreN) { org.push({ id: 'perso:' + Date.now().toString(36), titre: titreN, parties: [] }); return org.length - 1; }
+    function deplacer(p, de, vers) {
+      if (vers === 'nouveau') vers = nouveau('Nouveau chapitre');
+      vers = +vers;
+      if (vers === de) return;
+      org[de].parties = org[de].parties.filter(function (x) { return x !== p; });
+      org[vers].parties.push(p);
+      enregistrer();
+    }
+    function fusionner(de, vers) {
+      if (de === vers || !confirm('Fusionner « ' + org[de].titre + ' » dans « ' + org[vers].titre + ' » ?')) return false;
+      var f = {};
+      f[org[de].id] = org[vers].id;
+      org[vers].parties = org[vers].parties.concat(org[de].parties);
+      org.splice(de, 1);
+      enregistrer(f);
+      return true;
+    }
+    document.getElementById('org-fini').onclick = function () { enOrganisation[m.id] = false; route(); };
+    document.getElementById('org-nouveau').onclick = function () { nouveau('Nouveau chapitre'); enregistrer(); };
+    corps.querySelectorAll('.org-titre').forEach(function (inp) {
+      function valider() {
+        var t = inp.value.trim(), c = org[+inp.dataset.i];
+        if (!t) { inp.value = c.titre; return; }
+        if (t !== c.titre) { c.titre = t; enregistrer(); }
+      }
+      inp.addEventListener('change', valider);
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = org[+inp.dataset.i].titre; inp.blur(); } });
+    });
+    corps.querySelectorAll('[data-haut], [data-bas]').forEach(function (b) {
+      b.onclick = function () {
+        var i = +(b.dataset.haut || b.dataset.bas), j = b.dataset.haut ? i - 1 : i + 1, x = org[i];
+        org[i] = org[j]; org[j] = x;
+        enregistrer();
+      };
+    });
+    corps.querySelectorAll('.org-fusion').forEach(function (s) {
+      s.onchange = function () { if (s.value === '' || !fusionner(+s.dataset.i, +s.value)) s.value = ''; };
+    });
+    corps.querySelectorAll('.org-deplacer').forEach(function (s) {
+      s.onchange = function () { if (s.value !== '') deplacer(s.dataset.p, +s.dataset.i, s.value); };
+    });
+    // Glisser-déposer : un support vers un chapitre (déplacer), un chapitre sur un autre (fusionner).
+    corps.querySelectorAll('[draggable]').forEach(function (el) {
+      el.addEventListener('dragstart', function (e) {
+        e.stopPropagation();
+        e.dataTransfer.setData('text/plain', el.dataset.p ? 'p|' + el.dataset.i + '|' + el.dataset.p : 'c|' + el.dataset.i);
+        e.dataTransfer.effectAllowed = 'move';
+      });
+    });
+    corps.querySelectorAll('.org-chap').forEach(function (sec) {
+      sec.addEventListener('dragover', function (e) { e.preventDefault(); sec.classList.add('survol'); });
+      sec.addEventListener('dragleave', function (e) { if (!sec.contains(e.relatedTarget)) sec.classList.remove('survol'); });
+      sec.addEventListener('drop', function (e) {
+        e.preventDefault();
+        sec.classList.remove('survol');
+        var d = e.dataTransfer.getData('text/plain').split('|'), vers = +sec.dataset.i;
+        if (d[0] === 'p') deplacer(d.slice(2).join('|'), +d[1], vers);
+        else if (d[0] === 'c') fusionner(+d[1], vers);
+      });
     });
   }
 
@@ -666,22 +758,8 @@
     afficherPdf(document.getElementById('doc'), c.fichier, c.fichier, page || 0);
   }
 
-  // ---------- chapitres : tout ce qui concerne un chapitre, rangé au même endroit ----------
+  // ---------- chapitres : regroupés par site_revision (m.groupes), tout ce qui concerne un chapitre au même endroit ----------
   var cacheChap = {};
-  function prefixeCommun(l) {
-    if (l.length < 2) return '';
-    var p = l[0];
-    l.forEach(function (t) { while (p && t.indexOf(p) !== 0) p = p.slice(0, -1); });
-    return p.replace(/[^\s\-–:]*$/, ''); // on coupe à la fin d'un mot
-  }
-  function titreChapitre(m, c) {
-    if (c.perso) return c.titre;
-    if (!c.seul) return /^(default|untitled) section$|^document entier$/i.test(c.titre) ? m.cours[c.cours].titre + ' (partie ' + c.id.split('|').pop() + ')' : c.titre;
-    var pre = prefixeCommun(m.cours.map(function (x) { return x.titre; }));
-    var t = m.cours[c.cours].titre.slice(pre.length).trim();
-    var r = /^(\d+(?:\.\d+)?)\s*[-–:.]\s*(.+)$/.exec(t);
-    return r ? 'Chapitre ' + r[1] + ' : ' + r[2] : (t || m.cours[c.cours].titre);
-  }
   function chapitreParTitre(chaps, texte) {
     var t = cleNom(texte), meilleur = -1, long = 0;
     chaps.forEach(function (c, i) {
@@ -693,7 +771,7 @@
   function chapitreParPages(chaps, k, pages) {
     var compte = {};
     pages.forEach(function (p) {
-      chaps.forEach(function (c, i) { if (c.cours === k && p >= c.debut && p <= c.fin) compte[i] = (compte[i] || 0) + 1; });
+      chaps.forEach(function (c, i) { if (c.parties.some(function (x) { return x.cours === k && p >= x.debut && p <= x.fin; })) compte[i] = (compte[i] || 0) + 1; });
     });
     var best = -1, n = 0;
     Object.keys(compte).forEach(function (i) { if (compte[i] > n) { n = compte[i]; best = +i; } });
@@ -715,18 +793,20 @@
   }
   function chapitresDe(m) {
     if (cacheChap[m.id]) return cacheChap[m.id];
-    var chaps = (m.chapitres || []).map(function (c) {
-      var t = titreChapitre(m, c);
-      return { id: c.id, titre: t, nomCourt: t.replace(/^Chapitre [\d.]+ : /, ''), cours: c.cours, debut: c.debut, fin: c.fin, perso: !!c.perso, seul: c.seul,
-        cm: [], mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
+    var parties = {};
+    (m.chapitres || []).forEach(function (c) { parties[c.id] = c; });
+    var groupes = m.groupes || (m.chapitres || []).map(function (c) { return { id: c.id, titre: c.titre, parties: c.perso ? [] : [c.id], perso: !!c.perso }; });
+    var chaps = groupes.map(function (g) {
+      var ps = g.parties.map(function (id) { return parties[id]; }).filter(Boolean), p0 = ps[0];
+      return { id: g.id, titre: g.titre, nomCourt: g.titre.replace(/^Chapitre [\d.]+(?: : )?/, ''), perso: !!g.perso, parties: ps,
+        cours: p0 ? p0.cours : -1, debut: p0 ? p0.debut : 0, fin: p0 ? p0.fin : 0, seul: p0 ? p0.seul : true,
+        cm: ps.map(function (p) { return { g: 'cours', k: p.cours, extra: p }; }), mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
     });
-    var autres = { id: 'autres', titre: 'Sans chapitre', nomCourt: '', cours: -1, cm: [], mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
-    function idx(id) { for (var i = 0; i < chaps.length; i++) if (chaps[i].id === id) return i; return -1; }
+    var autres = { id: 'autres', titre: 'Sans chapitre', nomCourt: '', cours: -1, parties: [], cm: [], mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
+    // Une note peut être liée au chapitre (id du groupe) ou, comme avant, à une partie d'un cours du prof.
+    function idx(id) { for (var i = 0; i < chaps.length; i++) if (chaps[i].id === id || chaps[i].parties.some(function (p) { return p.id === id; })) return i; return -1; }
     function mettre(i, cle, item) { (i >= 0 ? chaps[i] : autres)[cle].push(item); }
     var liens = m.liens || {};
-    m.cours.forEach(function (c, k) {
-      chaps.forEach(function (ch) { if (ch.cours === k) ch.cm.push({ g: 'cours', k: k }); });
-    });
     m.mesCours.forEach(function (d, k) {
       var i = idx(d.chapitre);
       mettre(i, 'mes', { g: 'mesCours', k: k });
@@ -771,19 +851,10 @@
     if (c.exos.length) b.push(pluriel(c.exos.length, 'exercice'));
     return b.join(', ');
   }
-  function listeChapitres(m, corps) {
-    var chaps = chapitresDe(m);
-    corps.innerHTML = (pontPossible() ? '' : '') + '<div class="grille">' + chaps.map(function (c, i) {
-      var prof = c.cours >= 0 ? m.cours[c.cours] : null;
-      return '<a class="tuile chapitre" href="#/m/' + m.id + '/chap/' + i + '"><div class="etiquette">' +
-        (c.perso ? 'Chapitre à moi' : c.id === 'autres' ? 'Divers' : prof && !c.seul ? esc(prof.titre) + ', p. ' + c.debut + '–' + c.fin : 'Chapitre') +
-        '</div><h2>' + esc(c.titre) + '</h2><div class="meta">' + esc(compteChap(c) || (c.id === 'autres' ? '' : 'Cours du prof')) + '</div></a>';
-    }).join('') + '</div>';
-  }
-
   var SECTIONS_CHAP = [['tout', 'Tout'], ['cm', 'Cours magistral'], ['mes', 'Mes cours'], ['exos', 'Exercices'], ['reviser', 'Réviser']];
   function tuileDoc(m, it, extra) {
     var d = m[it.g][it.k], h, et;
+    extra = it.extra || extra;
     if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
     else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof'; }
@@ -1205,12 +1276,15 @@
     }
     vue.innerHTML =
       '<h2 class="rubrique">Taille du texte</h2>' + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
-      '<h2 class="rubrique">Couleurs</h2>' + choix('theme', [['auto', 'Comme le téléphone'], ['light', 'Clair'], ['dark', 'Sombre']]) +
+      '<h2 class="rubrique">Fond</h2>' + choix('theme', [['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Comme l’appareil']]) +
+      '<h2 class="rubrique">Couleur de l’appli</h2><div class="nuancier">' + ACCENTS.map(function (a) {
+        return '<button class="pastille-couleur' + (r.accent === a[0] ? ' actif' : '') + '" data-accent="' + a[0] + '" style="background:' + a[0] + '" aria-label="' + a[1] + '" title="' + a[1] + '"></button>';
+      }).join('') + '<label class="couleur-libre" title="Choisir une autre couleur"><input type="color" id="accent-libre" value="' + esc(r.accent) + '"> Autre…</label></div>' +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
+      (APPLI_PC ? '<p class="info">Ta progression (cartes, scores des QCM) reste sur ce PC.</p>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
-      '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p>' +
-      '<p><strong>Ordinateur :</strong> dans Chrome ou Edge, bouton « Installer » en haut à droite du site (ou l\'icône d\'installation dans la barre d\'adresse). Le site s\'ouvre alors dans sa propre fenêtre, comme un logiciel.</p></div>' +
-      '<p class="info centre">Ta progression (cartes, scores des QCM) reste sur ce téléphone.</p>';
+      '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
+      '<p class="info centre">Ta progression (cartes, scores des QCM) reste sur ce téléphone.</p>');
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
         var v = b.dataset.v;
@@ -1218,15 +1292,16 @@
         pageReglages();
       };
     });
+    vue.querySelectorAll('[data-accent]').forEach(function (b) { b.onclick = function () { changerReglage('accent', b.dataset.accent); pageReglages(); }; });
+    var libre = document.getElementById('accent-libre');
+    libre.oninput = function () { changerReglage('accent', libre.value); };
+    libre.onchange = function () { pageReglages(); };
   }
 
   // ---------- navigation ----------
   function morceaux() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
   function route() {
-    var p = morceaux(), mc = p[0] === 'm' ? matiere(p[1]) : null;
-    classeur(mc);
-    document.body.classList.toggle('dans-matiere', !!mc);
-    if (mc) document.documentElement.style.setProperty('--m', couleur(mc));
+    var p = morceaux();
     if (p[0] === 'chercher') return pageRecherche();
     if (p[0] === 'reglages') return pageReglages();
     if (p[0] !== 'm') return accueil();

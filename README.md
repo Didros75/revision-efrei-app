@@ -6,7 +6,7 @@
 gh api repos/Didros75/revision-efrei-app/contents/installer.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 ```
 
-Il faut `git`, `gh` connecté au compte Didros75, Python et le mod `modes-cours-projet`.
+Il faut `git`, `gh` connecté au compte Didros75, Python (`py`) et le mod `modes-cours-projet`. L'installation ajoute pywebview (fenêtre de l'appli).
 L'appli va dans `%LOCALAPPDATA%\Programs\RevisionEfrei`, avec une icône sur le Bureau et dans le menu Démarrer ;
 le pont tourne en fond dès le démarrage de Windows. Relancer la même ligne = mise à jour.
 
@@ -14,5 +14,5 @@ le pont tourne en fond dès le démarrage de Windows. Relancer la même ligne = 
 
 - `app/` : l'interface (HTML/JS), servie par le pont sur http://127.0.0.1:47321/app/.
 - `serveur_appli.py` : routes de l'appli (`/app/`, `/api/donnees`, `/files/`), branchées dans le pont du mod.
-- `lancer.ps1` : ce que lance l'icône (démarre le pont si besoin, ouvre l'appli).
+- `lancer.pyw` : ce que lance l'icône (démarre le pont si besoin, ouvre l'appli dans sa fenêtre, sans console).
 - `installer.ps1` : installation / mise à jour.

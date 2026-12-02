@@ -1,0 +1,65 @@
+"""Vérifie le regroupement automatique des chapitres (site_revision.grouper). Lancer : py test_chapitres.py"""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts"))
+import site_revision as s  # noqa: E402
+
+
+def matiere(*docs):
+    """docs : (titre du fichier, [titres des chapitres extraits] ou None pour un document d'un seul bloc)."""
+    m = {"cours": [], "chapitres": []}
+    for k, (titre, chaps) in enumerate(docs):
+        m["cours"].append({"titre": titre})
+        for n, t in enumerate(chaps or ["Document entier"], 1):
+            m["chapitres"].append({"id": f"|{titre}|{n}", "titre": t, "cours": k, "seul": not chaps})
+    return m
+
+
+class Numeros(unittest.TestCase):
+    def test_noms_reels(self):
+        cas = {
+            "LAC Chapter 2-sept 2026": (2, ""),
+            "Sept 26LAC chapter 3-Contemporary and traditional Music": (3, "Contemporary and traditional Music"),
+            "LAC-Chapter 5(1)": (5, ""),
+            "EFREI -CHAPTER 6 NATIONAL Attitude": (6, "NATIONAL Attitude"),
+            "Sept 26 LAC-Chapter 4 (Movies)": (4, "Movies"),
+            "CX016-2.5-3-IML - 1 - Introduction and Module Overview": (1, "Introduction and Module Overview"),
+            "CX016-2.5-3-IML - 12 - Introduction to hierarchical clustering": (12, "Introduction to hierarchical clustering"),
+            "Chp2.1 Regression": (2, "Regression"),
+            "Sept 26 MOVIES BANNED IN MALAYSIA": (None, "Sept 26 MOVIES BANNED IN MALAYSIA"),
+            "Lectures2627_S5": (None, "Lectures2627_S5"),
+            "Machine Learning basics": (None, "Machine Learning basics"),
+        }
+        for nom, attendu in cas.items():
+            self.assertEqual(s.numero_chapitre(nom), attendu, nom)
+
+
+class Groupes(unittest.TestCase):
+    def test_sous_chapitres_regroupes(self):
+        g = s.grouper(matiere(("Chp2.1 Regression", None), ("Chp2.2 Regression suite", None), ("Chp1 Intro", None)), [])
+        self.assertEqual([x["titre"] for x in g], ["Chapitre 1 : Intro", "Chapitre 2 : Regression"])
+        self.assertEqual(g[1]["parties"], ["|Chp2.1 Regression|1", "|Chp2.2 Regression suite|1"])
+
+    def test_gros_pdf_un_chapitre_par_partie(self):
+        g = s.grouper(matiere(("Lectures2627_S5", ["Arithmetics", "RSA"])), [])
+        self.assertEqual([x["titre"] for x in g], ["Arithmetics", "RSA"])
+
+    def test_rangement_a_la_main_garde_et_nouveaux_ajoutes(self):
+        m = matiere(("Chp1 Intro", None), ("Chp2 Suite", None), ("Annexe", None), ("Chp2.2 Nouveau", None))
+        org = [{"id": "auto:2", "titre": "Mon chapitre 2", "parties": ["|Chp2 Suite|1", "|Annexe|1", "|Supprime|1"]},
+               {"id": "perso:vide", "titre": "À remplir", "parties": []}]
+        g = s.grouper(m, org)
+        self.assertEqual(g[0], {"id": "auto:2", "titre": "Mon chapitre 2", "parties": ["|Chp2 Suite|1", "|Annexe|1", "|Chp2.2 Nouveau|1"], "perso": False})
+        self.assertEqual(g[1]["id"], "perso:vide")  # chapitre vide créé à la main : gardé
+        self.assertEqual([x["titre"] for x in g[2:]], ["Chapitre 1 : Intro"])  # pas encore rangé : ajouté à la fin
+
+    def test_organisation_abimee_ignoree(self):
+        g = s.grouper(matiere(("Chp1 Intro", None)), [None, "x", {"id": 3}, {"id": "a", "titre": "A", "parties": "pas une liste"}])
+        self.assertEqual([x["titre"] for x in g], ["Chapitre 1 : Intro"])
+
+
+if __name__ == "__main__":
+    unittest.main()

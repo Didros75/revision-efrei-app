@@ -3,9 +3,11 @@
 $ErrorActionPreference = 'Stop'
 $dest = "$env:LOCALAPPDATA\Programs\RevisionEfrei"
 
-foreach ($c in 'git', 'gh') {
+foreach ($c in 'git', 'gh', 'py') {
     if (-not (Get-Command $c -ErrorAction SilentlyContinue)) { throw "Il manque $c : installe-le puis relance." }
 }
+$pythonw = Join-Path (Split-Path (py -c "import sys; print(sys.executable)")) 'pythonw.exe'
+if (-not (Test-Path $pythonw)) { throw "pythonw.exe introuvable a cote de Python." }
 
 if (Test-Path "$dest\.git") {
     git -C $dest pull --ff-only
@@ -14,17 +16,20 @@ if (Test-Path "$dest\.git") {
 }
 if ($LASTEXITCODE) { throw "Telechargement de l'appli rate (code $LASTEXITCODE)." }
 
-# Icone Bureau + menu Demarrer
+# Fenetre de l'appli (pywebview : moteur Edge WebView2 deja dans Windows)
+py -m pip install --user --quiet --disable-pip-version-check pywebview
+if ($LASTEXITCODE) { throw "Installation de pywebview ratee (code $LASTEXITCODE)." }
+
+# Icone Bureau + menu Demarrer : pythonw = aucune console qui s'affiche
 $nom = "R$([char]0xE9)vision Efrei"
-$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $w = New-Object -ComObject WScript.Shell
 foreach ($dossier in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
     $l = $w.CreateShortcut((Join-Path $dossier "$nom.lnk"))
-    $l.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $l.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest\lancer.ps1`""
+    $l.TargetPath = $pythonw
+    $l.Arguments = "`"$dest\lancer.pyw`""
     $l.WorkingDirectory = $dest
     $l.Description = 'Appli de revision Efrei'
-    if (Test-Path $edge) { $l.IconLocation = "$edge,0" }
+    $l.IconLocation = "$dest\app\icone.ico,0"
     $l.Save()
 }
 
@@ -35,6 +40,6 @@ if (Test-Path $demarrage) { & $demarrage | Out-Null } else { Write-Warning "Mod 
 # Le pont garde l'ancien serveur_appli.py en memoire : on le redemarre, puis on ouvre l'appli.
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object CommandLine -like '*pont_claude*' |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-& "$dest\lancer.ps1"
+Start-Process $pythonw "`"$dest\lancer.pyw`""
 
 Write-Host "Appli installee dans $dest. Icone '$nom' sur le Bureau et dans le menu Demarrer."
