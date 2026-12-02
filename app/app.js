@@ -226,6 +226,7 @@
   // Le bouton appelle le « pont » installé sur ce PC (127.0.0.1) ; s'il ne répond pas, on copie la commande à coller dans Claude.
   if (bClaude) bClaude.addEventListener('click', function (e) {
     e.preventDefault();
+    if (APPLI_PC) return ouvrirClaude();
     var cmd = bClaude.dataset.cmd || '';
     var ctrl = window.AbortController ? new AbortController() : null;
     var minuterie = setTimeout(function () { if (ctrl) ctrl.abort(); }, 30000); // laisse le temps de répondre à la demande d’accès de Chrome
@@ -244,7 +245,9 @@
           '<br><span class="info">Pour que le bouton ouvre Claude tout seul : ouvre Claude dans Claude_Modes (le mod lance le « pont »), ou Menu Cours → Site → « Lancer le pont au démarrage de Windows ». Si Chrome demande l’accès aux appareils du réseau local, clique « Autoriser ».</span>', 20000);
       });
   });
+  var contexteClaude = { m: null, cours: null, pages: [] };
   function boutonClaude(m, cours, quoi, pages) {
+    if (APPLI_PC) { contexteClaude = { m: m, cours: cours, pages: pages || [] }; bClaude.hidden = false; return; }
     if (!surPC || !m || !m.chemin) return;
     bClaude.href = '#';
     var p = (pages || []).join(',');
@@ -410,8 +413,11 @@
   function entete(t, peutRevenir) {
     if (vue.querySelector('.scinde')) vue.innerHTML = ''; // nouvelle page : l'écran partagé se referme
     document.body.classList.remove('en-scinde');
-    if (bClaude) bClaude.hidden = true;
-    if (bAjout) bAjout.hidden = true;
+    // Appli PC : + et Claude sont toujours là, accueil compris ; une page de matière précise ensuite le contexte.
+    contexteClaude = { m: null, cours: null, pages: [] };
+    ajoutMatiere = null;
+    if (bClaude) bClaude.hidden = !APPLI_PC;
+    if (bAjout) bAjout.hidden = !APPLI_PC;
     titre.textContent = t;
     document.title = t === NOM ? t : t + ', ' + NOM;
     retour.hidden = !peutRevenir;
@@ -785,7 +791,7 @@
         form.querySelector('#aj-exo-l').hidden = t === 'fiche' || t === 'exos';
         var ok = TYPES_AJOUT[i][2].split(',').some(function (e) { return f.name.toLowerCase().slice(-e.length) === e; });
         form.querySelector('#aj-info').textContent = !ok ? 'Ce type de document doit être un ' + TYPES_AJOUT[i][2].replace(/\./g, '').toUpperCase().replace(/,/g, ' ou ') + '.'
-          : t === 'onenote' ? 'Claude s’ouvre et transcrit ton manuscrit à côté de l’original. Ça consomme une partie de ta limite Claude.' : '';
+          : t === 'onenote' ? 'Claude transcrit ton manuscrit à côté de l’original' + (pc.estimations.transcrire ? ' : ' + texteCout(pc.estimations.transcrire) + '.' : ' (coût mesuré la première fois).') : '';
         form.querySelector('#aj-ok').disabled = !ok;
       }
       form.querySelectorAll('[name="aj-type"]').forEach(function (r) { r.onchange = majType; });
@@ -807,8 +813,13 @@
         }).then(function (r) { return r.json(); }).then(function (j) {
           if (!j.ok) throw new Error(j.erreur);
           form.innerHTML = '<div class="bandeau ok"><strong>Ajouté : ' + esc(j.fichier) + '</strong>' +
-            (t === 'onenote' ? '<br>Claude s’ouvre pour le transcrire. La transcription apparaîtra à côté du manuscrit quand elle sera finie.' : '') +
+            (j.tache ? '<br>Claude transcrit ton manuscrit. Tu peux fermer cette fenêtre : la transcription apparaîtra à côté du manuscrit quand elle sera finie.<ul class="pc-outils" id="aj-avancement"></ul>' : '') +
             '</div><div class="boutons"><button class="bouton second" id="aj-autre">Ajouter un autre fichier</button></div>';
+          if (j.tache) suivreTache(j.tache, function (ev) {
+            var ul = document.getElementById('aj-avancement'), ligne = ev.type === 'fin' ? (ev.etat === 'fini' ? 'Transcription finie. ' + texteCout(ev.cout || 0) : 'Arrêté.') : ev.texte;
+            if (ul && ligne) ul.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'erreur' || ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(String(ligne).slice(0, 200)) + '</li>');
+            if (ev.type === 'fin') bandeauClaude('<strong>' + (ev.etat === 'fini' ? 'Transcription finie' : 'Transcription arrêtée') + '</strong><br>' + esc(j.fichier), 10000);
+          });
           form.querySelector('#aj-autre').onclick = function () { formulaireAjout(matiere(m.id) || m, corps); };
           return rechargerDonnees();
         }).catch(function (e) {
@@ -821,15 +832,20 @@
     lab.addEventListener('dragleave', function () { lab.classList.remove('survol'); });
     lab.addEventListener('drop', function (e) { e.preventDefault(); lab.classList.remove('survol'); choisi(e.dataTransfer.files[0]); });
   }
-  function boutonAjouter(m) {
-    if (!APPLI_PC) return;
-    bAjout.hidden = false;
-    bAjout.onclick = function () {
-      document.querySelector('#fenetre-ajout h2').textContent = 'Ajouter à ' + m.nom;
-      formulaireAjout(m, document.getElementById('ajout-corps'));
-      fenetreAjout.showModal();
-    };
-  }
+  var ajoutMatiere = null;
+  function boutonAjouter(m) { ajoutMatiere = m; }
+  if (bAjout) bAjout.onclick = function () {
+    var corps = document.getElementById('ajout-corps'), titreF = document.querySelector('#fenetre-ajout h2');
+    function pour(m) { titreF.textContent = 'Ajouter à ' + m.nom; formulaireAjout(m, corps); }
+    if (ajoutMatiere) pour(ajoutMatiere);
+    else {
+      titreF.textContent = 'Ajouter un document';
+      corps.innerHTML = '<label class="champ">Matière<select id="aj-matiere"><option value="">Choisis la matière…</option>' +
+        D.matieres.map(function (x) { return '<option value="' + x.id + '">' + esc(x.chemin) + '</option>'; }).join('') + '</select></label>';
+      document.getElementById('aj-matiere').onchange = function () { if (this.value) pour(matiere(this.value)); };
+    }
+    fenetreAjout.showModal();
+  };
 
   // Corbeille (appli PC) : le document part dans la Corbeille de Windows, d'où on peut le restaurer.
   function boutonCorbeille(fichiers, nom) {
@@ -1448,6 +1464,170 @@
     libre.onchange = function () { pageReglages(); };
   }
 
+  // ---------- Claude dans l'appli : un panneau à droite (mode Cours, chapitres cochés, conversations gardées) ----------
+  var panneau = document.getElementById('panneau-claude');
+  var pcMessages = document.getElementById('pc-messages'), pcConv = document.getElementById('pc-conv'), pcMatiere = document.getElementById('pc-matiere');
+  var pcChap = document.getElementById('pc-chapitres'), pcResume = document.getElementById('pc-resume'), pcTexte = document.getElementById('pc-texte'), pcInfo = document.getElementById('pc-info');
+  var pc = { m: null, conv: '', cles: [], enCours: false, estimations: {}, messages: 0 };
+  function suivreTache(tid, surEvenement) {
+    return new Promise(function (ok) {
+      var n = 0;
+      (function tour() {
+        fetch('/api/taches/' + tid + '?depuis=' + n).then(function (r) { return r.json(); }).then(function (j) {
+          n = j.n;
+          j.evenements.forEach(surEvenement);
+          if (j.etat === 'en-cours') setTimeout(tour, 700); else ok(j.etat);
+        }).catch(function () { setTimeout(tour, 2000); });
+      })();
+    });
+  }
+  function texteCout(pct) { return pct >= 0.5 ? '≈ ' + (pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct)) + ' % de la limite 5 h' : ''; }
+  function ouvrirClaude() {
+    panneau.hidden = false;
+    document.body.classList.add('avec-claude');
+    var m = contexteClaude.m || pc.m || rangees()[0];
+    pcMatiere.innerHTML = rangees().map(function (x) { return '<option value="' + x.id + '"' + (x === m ? ' selected' : '') + '>' + esc(x.nom) + '</option>'; }).join('');
+    if (m) choisirMatiereClaude(m, contexteClaude);
+    verifierConnexion();
+    setTimeout(function () { pcTexte.focus(); }, 50);
+  }
+  function rangees() { return D.matieres.slice().sort(function (a, b) { return a.chemin.localeCompare(b.chemin, 'fr', { numeric: true }); }); }
+  document.getElementById('pc-fermer').onclick = function () { panneau.hidden = true; document.body.classList.remove('avec-claude'); };
+  pcMatiere.onchange = function () { choisirMatiereClaude(matiere(pcMatiere.value), null); };
+  function choisirMatiereClaude(m, ctx) {
+    pc.m = m; pc.conv = '';
+    fetch('/api/claude/conversations?m=' + encodeURIComponent(m.chemin)).then(function (r) { return r.json(); }).then(function (j) {
+      pcConv.innerHTML = '<option value="">Nouvelle conversation</option>' + (j.conversations || []).map(function (c) {
+        return '<option value="' + esc(c.id) + '">' + esc(c.titre || c.id) + '</option>';
+      }).join('');
+      // Ouvert depuis un cours : ses chapitres (aux pages vues) ; sinon ce qui est coché dans le Menu du mod.
+      var chaps = chapitresDe(m);
+      pc.cles = ctx && ctx.cours ? [].concat.apply([], chaps.map(function (c) {
+        return c.parties.filter(function (p) {
+          return m.cours[p.cours] === ctx.cours && (!ctx.pages.length || ctx.pages.some(function (n) { return n >= p.debut && n <= p.fin; }));
+        }).map(function (p) { return p.id; });
+      })) : (j.selection || []);
+      dessinerChapitres();
+      afficherConversation('');
+    });
+  }
+  function dessinerChapitres() {
+    var chaps = chapitresDe(pc.m).filter(function (c) { return c.parties.length; });
+    pcChap.innerHTML = chaps.map(function (c, i) {
+      var coche = c.parties.some(function (p) { return pc.cles.indexOf(p.id) >= 0; });
+      return '<label class="case"><input type="checkbox" data-i="' + i + '"' + (coche ? ' checked' : '') + '> ' + esc(c.titre) + '</label>';
+    }).join('') || '<p class="info">Pas encore de chapitre dans cette matière.</p>';
+    pcChap.querySelectorAll('input').forEach(function (inp) {
+      inp.onchange = function () {
+        var ids = chaps[+inp.dataset.i].parties.map(function (p) { return p.id; });
+        pc.cles = pc.cles.filter(function (k) { return ids.indexOf(k) < 0; }).concat(inp.checked ? ids : []);
+        dessinerChapitres();
+      };
+    });
+    var n = chaps.filter(function (c) { return c.parties.some(function (p) { return pc.cles.indexOf(p.id) >= 0; }); }).length;
+    pcResume.textContent = n ? 'Chapitres : ' + n + ' coché' + (n > 1 ? 's' : '') : 'Aucun chapitre coché (tout le cours)';
+  }
+  pcConv.onchange = function () { afficherConversation(pcConv.value); };
+  function bulle(role, texte, cout) {
+    var d = document.createElement('div');
+    d.className = 'pc-msg ' + role;
+    d.innerHTML = role === 'moi' ? esc(texte).replace(/\n/g, '<br>') : '<div class="contenu-claude">' + lierRefs(rendre(texte), pc.m) + '</div>' + (cout ? '<p class="pc-cout">' + texteCout(cout) + '</p>' : '');
+    pcMessages.appendChild(d);
+    pcMessages.scrollTop = pcMessages.scrollHeight;
+    return d;
+  }
+  function afficherConversation(id) {
+    pc.conv = id;
+    pcMessages.innerHTML = '';
+    pc.messages = 0;
+    if (!id) {
+      pcMessages.innerHTML = '<p class="info">Pose une question sur ' + esc(pc.m.nom) + '. Claude répond d’après tes cours et cite les pages : clique une référence pour ouvrir le cours à côté.</p>';
+      majInfo();
+      afficherConnexion();
+      return;
+    }
+    fetch('/api/claude/conversation?m=' + encodeURIComponent(pc.m.chemin) + '&id=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (c) {
+      (c.messages || []).forEach(function (x) { bulle(x.role, x.texte, x.cout); });
+      pc.messages = (c.messages || []).length;
+      majInfo();
+    });
+  }
+  function majInfo() {
+    var e = pc.estimations['chat-long'];
+    pcInfo.textContent = pc.messages >= 12 && e ? 'Longue conversation : ' + texteCout(e) + ' par message' : '';
+  }
+  function verifierConnexion() {
+    fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (j) {
+      pc.estimations = j.estimations || {};
+      pc.connecte = j.connecte;
+      majInfo();
+      afficherConnexion();
+    });
+  }
+  function afficherConnexion() {
+      if (pc.connecte !== false) return;
+      pcMessages.innerHTML = '<div class="bandeau"><strong>Claude n’est pas encore connecté à ton compte dans l’appli.</strong><br>Une seule fois : clique, connecte-toi dans le navigateur, puis reviens ici.' +
+        '<div class="boutons"><button class="bouton" id="pc-connexion">Me connecter à Claude</button></div></div>';
+      document.getElementById('pc-connexion').onclick = function () {
+        fetch('/api/claude/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        this.textContent = 'J’attends ta connexion…';
+        this.disabled = true;
+        var attente = setInterval(function () {
+          fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) {
+            if (k.connecte) { clearInterval(attente); pc.connecte = true; afficherConversation(pc.conv); }
+          });
+        }, 3000);
+      };
+  }
+  document.getElementById('pc-form').onsubmit = function (e) {
+    e.preventDefault();
+    var texte = pcTexte.value.trim();
+    if (!texte || pc.enCours || !pc.m) return;
+    if (!pc.messages) pcMessages.innerHTML = '';
+    pc.enCours = true;
+    document.getElementById('pc-envoyer').disabled = true;
+    pcTexte.value = '';
+    bulle('moi', texte);
+    var rep = bulle('claude', ''), accumule = '';
+    rep.innerHTML = '<ul class="pc-outils"></ul><div class="contenu-claude"><p class="info">Claude réfléchit…</p></div>';
+    var outils = rep.querySelector('.pc-outils'), corps = rep.querySelector('.contenu-claude');
+    fetch('/api/claude/message?m=' + encodeURIComponent(pc.m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texte: texte, conversation: pc.conv, chapitres: pc.cles }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) throw new Error(j.erreur);
+        if (j.conversation !== pc.conv) {
+          pc.conv = j.conversation;
+          pcConv.insertAdjacentHTML('beforeend', '<option value="' + esc(j.conversation) + '">' + esc(texte.slice(0, 60)) + '</option>');
+          pcConv.value = j.conversation;
+        }
+        return suivreTache(j.tache, function (ev) {
+          if (ev.type === 'texte') { accumule += (accumule ? '\n\n' : '') + ev.texte; corps.innerHTML = lierRefs(rendre(accumule), pc.m); }
+          else if (ev.type === 'outil' || ev.type === 'refus') outils.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(ev.texte) + '</li>');
+          else if (ev.type === 'erreur') corps.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
+          else if (ev.type === 'fin' && ev.cout && pc.messages >= 12) rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + texteCout(ev.cout) + '</p>');
+          pcMessages.scrollTop = pcMessages.scrollHeight;
+        });
+      })
+      .catch(function (err) { corps.innerHTML = '<div class="bandeau urgent">Pas envoyé : ' + esc(err.message) + '</div>'; })
+      .then(function (etat) {
+        pc.enCours = false;
+        pc.messages += 2;
+        document.getElementById('pc-envoyer').disabled = false;
+        if (etat === 'pas-connecte') verifierConnexion();
+        majInfo();
+      });
+  };
+  pcTexte.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('pc-form').requestSubmit(); } });
+  // Une référence « [cours, p. N] » dans une réponse ouvre le cours à côté, comme dans les fiches.
+  panneau.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a.ref');
+    if (!a || !pc.m) return;
+    e.preventDefault();
+    var ouvrir = function () { scinder(pc.m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours'); };
+    if (morceaux()[1] !== pc.m.id) { aller('#/m/' + pc.m.id + '/cm'); setTimeout(ouvrir, 300); } else ouvrir();
+  });
+
   // ---------- navigation ----------
   function morceaux() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
   function route() {
@@ -1485,6 +1665,7 @@
       D = j;
       route();
       suivreLesFichiers();
+      fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) { pc.estimations = k.estimations || {}; }).catch(function () {});
     }).catch(function (e) {
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
         '<br>Vérifie que Claude_Modes est bien dans OneDrive\\Documents, puis recharge la page (F5).</div>';

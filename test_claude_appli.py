@@ -1,0 +1,66 @@
+"""Vérifie ce que Claude a le droit de faire dans l'appli. Lancer : py test_claude_appli.py"""
+
+import unittest
+
+import claude_appli as c
+
+R, S = c.RACINE, c.SCRIPTS
+
+
+class Permissions(unittest.TestCase):
+    def ok(self, outil, entree):
+        self.assertIsNone(c.autorise(outil, entree), (outil, entree))
+
+    def non(self, outil, entree):
+        self.assertIsNotNone(c.autorise(outil, entree), (outil, entree))
+
+    def test_lecture_partout_dans_claude_modes_seulement(self):
+        self.ok("Read", {"file_path": str(R / "Projets" / "x" / "notes.md")})
+        self.ok("Grep", {"pattern": "RSA"})  # sans chemin : le dossier Claude_Modes
+        self.non("Read", {"file_path": r"C:\Users\chaig\.ssh\id_rsa"})
+        self.non("Read", {"file_path": str(R / ".." / ".." / "secret.txt")})
+
+    def test_ecriture_seulement_dans_cours(self):
+        self.ok("Write", {"file_path": str(R / "Cours" / "Ingé 1" / "Info" / "IML" / "Fiches" / "f.md")})
+        self.ok("Edit", {"file_path": str(R / "Cours" / "a.md")})
+        self.non("Write", {"file_path": str(R / "Projets" / "a.md")})
+        self.non("Write", {"file_path": str(R / "Cours" / ".." / "a.md")})
+        self.non("Edit", {"file_path": r"C:\Windows\win.ini"})
+        self.non("Write", {})
+
+    def test_seulement_les_scripts_du_mod(self):
+        self.ok("Bash", {"command": f'py "{S / "importer.py"}" extraire "{R / "Cours" / "a.pdf"}"'})
+        self.ok("Bash", {"command": f'py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'})
+        for mauvais in ("rm -rf C:/", f'py "{S / "importer.py"}" x && del C:\\x', f'py "{S / "importer.py"}" > C:/x',
+                        'py C:/autre/script.py', f'powershell -c "{S / "importer.py"}"', f'py "{S / ".." / "evil.py"}"', "py -c \"import os\""):
+            self.non("Bash", {"command": mauvais})
+
+    def test_outils_inconnus_refuses(self):
+        self.non("WebFetch", {"url": "https://example.com"})
+        self.ok("TodoWrite", {"todos": []})
+
+
+class Couts(unittest.TestCase):
+    def test_facteur_appris_par_fenetre_de_5h(self):
+        d = {}
+        c.ajouter_mesure(d, "chat", 0.10, (1000, 10.0))  # premier relevé : point de départ, pas encore de facteur
+        self.assertIsNone(c.estimer(d, "chat"))
+        c.ajouter_mesure(d, "chat", 0.10, (1000, 11.0))  # +1 point : trop peu (arrondi au %), on attend
+        self.assertNotIn("facteurs", d)
+        c.ajouter_mesure(d, "transcrire", 0.30, (1000, 14.0))  # +4 points pour 0,40 $ depuis le départ → 10 % par $
+        self.assertEqual(d["facteurs"], [10.0])
+        self.assertEqual(c.estimer(d, "transcrire"), 3.0)  # 0,30 $ × 10
+        self.assertEqual(c.estimer(d, "chat"), 1.0)
+        c.ajouter_mesure(d, "chat", 0.10, (2000, 2.0))  # nouvelle fenêtre : on repart de zéro, facteur gardé
+        self.assertEqual(d["fenetre"], {"reset": 2000, "util": 2.0, "cout": 0})
+        self.assertEqual(d["facteurs"], [10.0])
+
+    def test_sans_releve_le_cout_compte_quand_meme(self):
+        d = c.ajouter_mesure({}, "chat", 0.05, (1, 5.0))
+        c.ajouter_mesure(d, "chat", 0.05, None)
+        self.assertAlmostEqual(d["fenetre"]["cout"], 0.05)
+        self.assertEqual(len(d["couts"]["chat"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

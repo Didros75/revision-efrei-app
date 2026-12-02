@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, str(Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts"))
 import site_revision  # noqa: E402  (script du mod : même lecture des dossiers que le site public)
+import claude_appli  # noqa: E402
 
 APP = Path(__file__).with_name("app")
 CACHE = Path(os.environ["LOCALAPPDATA"]) / "RevisionEfrei" / "cache"
@@ -69,8 +70,9 @@ def empreinte(racine: Path) -> str:
         with entrees:
             for e in entrees:
                 if e.is_dir(follow_symlinks=False):
-                    pile.append(e.path)
-                elif not e.name.endswith(".tmp"):
+                    if e.name != "_conversations":  # chat et périmètre : pas des cours, l'appli n'a pas à se relire
+                        pile.append(e.path)
+                elif not e.name.endswith(".tmp") and e.name != "_selection.json":
                     st = e.stat(follow_symlinks=False)
                     n += 1
                     somme = (somme + zlib.crc32(f"{e.path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", "replace"))) % 2**64
@@ -167,7 +169,6 @@ AJOUTS = {
     "fiche": ("Fiches", {".pdf", ".docx"}),
 }
 OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours"}
-APP_CLAUDE = r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude"
 IMPORTER = Path(site_revision.__file__).with_name("importer.py")
 
 
@@ -227,11 +228,97 @@ def ajouter(h, racine: Path):
             ecrire_liens(d, liens)
     if v("preparer") == "1" and ext in (".pdf", ".docx", ".pptx"):  # découpage en chapitres pour le mode Cours, 0 token
         subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if genre == "onenote":  # Claude transcrit le manuscrit
-        (racine / "_demande-claude.json").write_text(json.dumps({"type": "transcrire", "matiere": v("m"), "fichier": relatif,
-                                                                  "quand": int(time.time() * 1000)}, ensure_ascii=False), encoding="utf-8")
-        subprocess.Popen(["explorer.exe", APP_CLAUDE])
+    if genre == "onenote":  # Claude transcrit le manuscrit, dans l'appli (avancement visible)
+        return 200, {"ok": True, "fichier": relatif, "tache": transcrire(d, v("m"), relatif, chap, exos)}
     return 200, {"ok": True, "fichier": relatif}
+
+
+# ---------- Claude dans l'appli ----------
+def titres_chapitres(m: str) -> dict:
+    """clé de partie ou id de chapitre → titre, d'après les dernières données lues."""
+    mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), None)
+    if not mat:
+        return {}
+    t = {c["id"]: c["titre"] for c in mat.get("chapitres", [])}
+    for g in mat.get("groupes", []):
+        t[g["id"]] = g["titre"]
+        for p in g["parties"]:
+            t[p] = g["titre"] + ("" if t.get(p) in (None, "Document entier") else f" — {t[p]}")
+    return t
+
+
+def transcrire(d: Path, m: str, relatif: str, chap: str, exos: list[str]) -> str:
+    titres = titres_chapitres(m)
+    mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
+    parties = next((g["parties"] for g in mat.get("groupes", []) if g["id"] == chap), [chap] if "|" in chap else [])
+    texte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
+    consigne = claude_appli.consigne_transcription(d, relatif, titres.get(chap, ""), texte, exos)
+    return claude_appli.lancer("transcrire", consigne, claude_appli.contexte_cours(m, d, parties, titres), d, None)
+
+
+def lire_json(h, limite=100_000):
+    taille = int(h.headers.get("Content-Length") or 0)
+    if not 0 < taille <= limite:
+        raise ValueError("taille")
+    corps = json.loads(h.rfile.read(taille))
+    if not isinstance(corps, dict):
+        raise ValueError("forme")
+    return corps
+
+
+def route_claude(h, chemin: str, racine: Path):
+    q = parse_qs(urlparse(h.path).query)
+    m = (q.get("m") or [""])[0]
+    if chemin == "/api/claude/etat":
+        return 200, {"connecte": (Path.home() / ".claude" / ".credentials.json").exists(),
+                     "estimations": {a: claude_appli.estimation(a) for a in ("transcrire", "chat", "chat-long")}}
+    if chemin == "/api/claude/connexion" and h.command == "POST":
+        import claude_agent_sdk
+        cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude.exe"
+        subprocess.Popen([str(cli), "auth", "login"], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        return 200, {"ok": True}
+    if chemin.startswith("/api/taches/"):
+        e = claude_appli.etat_tache(chemin.rsplit("/", 1)[1], int((q.get("depuis") or ["0"])[0] or 0))
+        return (200, e) if e else (404, {"ok": False})
+    d = dossier_matiere(racine, m)
+    if not d:
+        return 400, {"ok": False, "erreur": "matière inconnue"}
+    if chemin == "/api/claude/conversations":
+        try:  # chapitres cochés dans le Menu du mod (même fichier) : le périmètre de départ du chat
+            sel = json.loads((d / "_selection.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            sel = []
+        return 200, {"conversations": claude_appli.lister_conversations(d), "selection": sel if isinstance(sel, list) else []}
+    if chemin == "/api/claude/conversation":
+        c = claude_appli.lire_conversation(d, (q.get("id") or [""])[0])
+        return (200, c) if c else (404, {"ok": False})
+    if chemin == "/api/claude/message" and h.command == "POST":
+        try:
+            corps = lire_json(h)
+            texte = str(corps["texte"]).strip()[:20_000]
+            cles = [str(c)[:400] for c in corps.get("chapitres") or []][:50]
+            assert texte
+        except (ValueError, KeyError, AssertionError):
+            return 400, {"ok": False, "erreur": "message vide ou mal formé"}
+        conv = claude_appli.lire_conversation(d, str(corps.get("conversation") or "")) or             {"id": f"{time.strftime('%Y%m%d-%H%M%S')}-{os.urandom(2).hex()}", "titre": texte[:60], "session": None, "messages": []}
+        conv["messages"].append({"role": "moi", "texte": texte, "quand": int(time.time())})
+        conv["maj"] = int(time.time())
+        claude_appli.ecrire_conversation(d, conv)
+        with _verrou:  # le périmètre suit dans le Menu du mod (même fichier)
+            (d / "_selection.json").write_text(json.dumps(cles, ensure_ascii=False), encoding="utf-8")
+
+        def fin(t):
+            c = claude_appli.lire_conversation(d, conv["id"]) or conv
+            c["session"] = t.get("session") or c.get("session")
+            erreur = next((e["texte"] for e in reversed(t["evenements"]) if e["type"] == "erreur"), "")
+            c["messages"].append({"role": "claude", "texte": t["texte"] or (f"*Pas de réponse : {erreur}*" if erreur else "*Pas de réponse.*"),
+                                  "quand": int(time.time()), "cout": t.get("cout")})
+            c["maj"] = int(time.time())
+            claude_appli.ecrire_conversation(d, c)
+        action = "chat-long" if len(conv["messages"]) > 12 else "chat"
+        tid = claude_appli.lancer(action, texte, claude_appli.contexte_cours(m, d, cles, titres_chapitres(m)), d, conv.get("session"), fin)
+        return 200, {"ok": True, "tache": tid, "conversation": conv["id"]}
+    return 404, {"ok": False}
 
 
 # ---------- Corbeille : un document supprimé va dans la Corbeille de Windows (récupérable) ----------
@@ -288,6 +375,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         fichier(h, CACHE / "files", unquote(chemin.split("/files/", 1)[1]))
     elif chemin.startswith("/app/"):
         fichier(h, APP, unquote(chemin[len("/app/"):]))
+    elif chemin.startswith(("/api/claude/", "/api/taches/")):
+        code, rep = route_claude(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille") and h.command == "POST":
         code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")

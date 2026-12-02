@@ -292,3 +292,33 @@ fieldset.types label { display: flex; gap: 8px; align-items: baseline; font-weig
 .bouton:disabled { opacity: .45; cursor: default; filter: none; }
 fieldset.types input, .case input { display: inline-block; width: auto; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
 dialog { max-height: calc(100vh - 40px); overflow-y: auto; }
+
+/* ---------- Panneau Claude ---------- */
+#panneau-claude {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 15; width: min(440px, 100vw);
+  display: flex; flex-direction: column; background: var(--feuille); border-left: 1px solid var(--trait);
+  box-shadow: -8px 0 24px rgba(20, 28, 45, .08);
+}
+@media (min-width: 1180px) { body.avec-claude #page { margin-right: 440px; } }
+.pc-tete { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--trait); }
+.pc-tete strong { color: #c2603a; }
+.pc-tete select, .pc-barre select { flex: 1; min-width: 0; font: inherit; font-size: .9em; padding: 5px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); }
+.pc-barre { display: flex; padding: 8px 16px 0; }
+.pc-perimetre { padding: 6px 16px 8px; border-bottom: 1px solid var(--trait); font-size: .9em; }
+.pc-perimetre > summary { cursor: pointer; color: var(--doux); padding: 4px 0; }
+#pc-chapitres { max-height: 34vh; overflow-y: auto; padding: 4px 0; }
+#pc-chapitres .case { margin: 2px 0; }
+#pc-messages { flex: 1; overflow-y: auto; padding: 14px 16px; }
+.pc-msg { margin: 0 0 14px; }
+.pc-msg.moi { margin-left: 15%; padding: 8px 12px; border-radius: 12px 12px 2px 12px; background: var(--accent-doux); }
+.pc-msg.claude .contenu-claude { font-family: var(--lecture); line-height: 1.6; }
+.pc-msg.claude .contenu-claude :is(h1, h2, h3) { font-family: var(--ui); font-size: 1em; }
+.pc-msg.claude pre { overflow-x: auto; background: var(--papier); padding: 8px; border-radius: 6px; }
+.pc-outils { list-style: none; margin: 0 0 6px; padding: 0; font-size: .8em; color: var(--doux); }
+.pc-outils li::before { content: "· "; }
+.pc-cout { font-size: .8em; color: var(--doux); margin: 4px 0 0; }
+#pc-form { border-top: 1px solid var(--trait); padding: 10px 16px 14px; }
+#pc-texte { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--trait); border-radius: 8px; resize: vertical; background: var(--feuille); color: var(--encre); }
+#pc-texte:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-doux); }
+.pc-envoi { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.pc-envoi .bouton { padding: 7px 16px; }

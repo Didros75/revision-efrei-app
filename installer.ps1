@@ -16,9 +16,9 @@ if (Test-Path "$dest\.git") {
 }
 if ($LASTEXITCODE) { throw "Telechargement de l'appli rate (code $LASTEXITCODE)." }
 
-# Fenetre de l'appli (pywebview : moteur Edge WebView2 deja dans Windows)
-py -m pip install --user --quiet --disable-pip-version-check pywebview
-if ($LASTEXITCODE) { throw "Installation de pywebview ratee (code $LASTEXITCODE)." }
+# Fenetre de l'appli (pywebview : moteur Edge WebView2 deja dans Windows) et Claude dans l'appli (claude-agent-sdk)
+py -m pip install --user --quiet --disable-pip-version-check pywebview claude-agent-sdk
+if ($LASTEXITCODE) { throw "Installation de pywebview / claude-agent-sdk ratee (code $LASTEXITCODE)." }
 
 # Icone Bureau + menu Demarrer : pythonw = aucune console qui s'affiche
 $nom = "R$([char]0xE9)vision Efrei"
