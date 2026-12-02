@@ -491,7 +491,7 @@
       '<div class="hero-texte"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
       '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + ' Melvin</h2>' +
       '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div>' +
-      (prochainC ? '<a class="hero-compte" href="#/m/' + prochainC.m.id + '/revisions"><span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
+      (prochainC ? '<a class="hero-compte" href="#/m/' + prochainC.m.id + '/revisions">' + (n <= 7 ? '<span class="hero-semaine">Cette semaine</span>' : '') + '<span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
         '<span class="hero-titre">' + esc(prochainC.e.titre) + '</span><span class="hero-meta">' + esc(prochainC.m.nom) + ', le ' + dateCourte(prochainC.e.date) + '</span></a>' : '') +
       '</div><div class="dash-cartes">';
     var pct = maitrise(toutes, s);
