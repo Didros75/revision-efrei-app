@@ -34,6 +34,35 @@ class Associer(unittest.TestCase):
         self.assertIn(s.cle("lac chapter 2 - sept 2026"), t)
 
 
+class Doublons(unittest.TestCase):
+    def test_noms_proches_caches_mais_pas_les_numeros(self):
+        connus = {s.base("LAC Chapter 2-sept 2026"), s.base("LAC-Chapter 5(1)"), s.base("Chp 1")}
+        self.assertTrue(s.proche("LAC Chapter 2-sept 2026 (1)", connus))  # téléchargé deux fois
+        self.assertTrue(s.proche("LAC Chapter 2-sept 2026 - Copie", connus))
+        self.assertTrue(s.proche("LAC-Chapter 5", connus))
+        self.assertTrue(s.proche("LAC Chapter 2 - sept 2026", connus))  # presque pareil
+        self.assertFalse(s.proche("Chp 2", connus))  # un autre chapitre, pas un doublon
+        self.assertFalse(s.proche("LAC Chapter 3-sept 2026", connus) and s.base("LAC Chapter 3-sept 2026") == s.base("LAC Chapter 2-sept 2026"))
+        self.assertFalse(s.proche("Page sans titre", {s.base("Page sans titre")}))  # titre générique : on ne peut pas savoir
+
+    def test_tri_et_doublons_entre_trouves(self):
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "À ranger"
+            d.mkdir()
+            import os, time
+            for i, nom in enumerate(["IML TD3.pdf", "IML TD3 (1).pdf", "IML cours 9.pdf"]):
+                (d / nom).write_bytes(b"%PDF")
+                os.utime(d / nom, (time.time() - 100 * i, time.time() - 100 * i))
+            vrai, s.lister_onenote = s.lister_onenote, lambda: []
+            vrai_tel, s.TELECHARGEMENTS = s.TELECHARGEMENTS, racine / "absent"
+            try:
+                l = s.suggestions(racine, MATIERES, {})
+            finally:
+                s.lister_onenote, s.TELECHARGEMENTS = vrai, vrai_tel
+            self.assertEqual([x["titre"] for x in l], ["IML TD3", "IML cours 9"])  # le plus récent d'abord, le doublon en moins
+
+
 class Fichiers(unittest.TestCase):
     def test_seulement_un_nom_dans_le_bon_dossier(self):
         with tempfile.TemporaryDirectory() as t:

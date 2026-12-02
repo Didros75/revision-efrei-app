@@ -369,6 +369,12 @@
   // ---------- réglages : taille du texte, couleurs (fond, cases, accent) ----------
   var FONDS = [['#22262d', 'Ardoise'], ['#1b1e24', 'Nuit'], ['#2a2833', 'Prune'], ['#f6f7f9', 'Clair'], ['#f3efe7', 'Papier']];
   var CASES = [['#2c313a', 'Ardoise'], ['#363c48', 'Gris'], ['#1f232a', 'Sombre'], ['#ffffff', 'Blanc'], ['#eef1f5', 'Gris clair']];
+  // Thèmes : fond, cases et accent choisis ensemble (contraste du texte vérifié : clair sur sombre, foncé sur clair).
+  var THEMES = [
+    ['Ardoise', '#22262d', '#2c313a', '#4fc1a6'], ['Nuit marine', '#131b2e', '#1c2740', '#f2c14e'], ['Forêt', '#1b2420', '#25302b', '#8ccf9f'],
+    ['Prune', '#241f2b', '#30283a', '#e6a3c8'], ['Graphite', '#17181b', '#222428', '#7aa2ff'],
+    ['Clair', '#f5f6f8', '#ffffff', '#2f5fd0'], ['Lavande', '#f3f1fa', '#ffffff', '#6a5acd'], ['Menthe', '#eef5f2', '#ffffff', '#1f7a5c']
+  ];
   var ACCENTS = [['#4fc1a6', 'Vert d’eau'], ['#6fa8ff', 'Bleu'], ['#f2c14e', 'Jaune'], ['#e98a6b', 'Corail'], ['#b39ddb', 'Lilas'], ['#1f4e9c', 'Bleu foncé']];
   function reglages() {
     var r = lire(CLE_REG, {}), def = { taille: 1, mode: 'retourner', fond: FONDS[0][0], cases: CASES[0][0], accent: ACCENTS[0][0] };
@@ -455,30 +461,49 @@
   // ---------- accueil : tableau de bord (contrôles, cartes du jour, reprendre, cours trouvés sur le PC) ----------
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   var JOURS_SEM = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  var ICONES = {
+    cartes: '<path d="M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M9 9h6M9 13h4"/>',
+    calendrier: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/>',
+    reprendre: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    onenote: '<path d="M4 5h11l5 5v9a2 2 0 0 1-2 2H4z"/><path d="M8 15V9l4 6V9"/>',
+    dossier: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    telechargement: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'
+  };
+  function icone(n) { return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[n] + '</svg>'; }
+  function ilYa(sec) {
+    if (!sec) return '';
+    var j = Math.floor((aujourdhui() - new Date(new Date(sec * 1000).setHours(0, 0, 0, 0)).getTime()) / 86400000);
+    var d = new Date(sec * 1000);
+    return j <= 0 ? 'aujourd’hui' : j === 1 ? 'hier' : j < 7 ? 'il y a ' + j + ' jours' : 'le ' + d.getDate() + ' ' + MOIS[d.getMonth()];
+  }
   function tableauDeBord(controles, s) {
     var maintenant = new Date(), h = maintenant.getHours();
     var dues = D.matieres.map(function (m) { return { m: m, n: m.cartes.filter(function (c) { return estDue(c.id, s); }).length }; })
       .filter(function (x) { return x.n; }).sort(function (a, b) { return b.n - a.n; });
     var totalDues = dues.reduce(function (n, x) { return n + x.n; }, 0);
+    var toutes = [].concat.apply([], D.matieres.map(function (m) { return m.cartes; }));
     var prochainC = controles[0], derniere = matiere(lire(CLE_DERNIERE, ''));
     var phrase = [];
-    if (prochainC) phrase.push(esc(prochainC.e.titre) + ' ' + dans(joursAvant(prochainC.e.date)));
     if (totalDues) phrase.push(pluriel(totalDues, 'carte') + ' à revoir');
-    var html = '<section class="dash">' +
-      '<div class="dash-tete"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
+    if (controles.length > 1) phrase.push(pluriel(controles.length, 'contrôle') + ' dans les 60 jours');
+    var n = prochainC ? joursAvant(prochainC.e.date) : 0;
+    var html = '<section class="dash"><div class="dash-hero' + (prochainC && n <= 7 ? ' urgent' : '') + '">' +
+      '<div class="hero-texte"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
       '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + ' Melvin</h2>' +
-      '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div><div class="dash-cartes">';
-    if (prochainC) {
-      var n = joursAvant(prochainC.e.date);
-      html += '<a class="dash-carte dash-controle' + (n <= 7 ? ' urgent' : '') + '" href="#/m/' + prochainC.m.id + '/revisions">' +
-        '<span class="dash-label">Prochain contrôle</span><span class="dash-chiffre">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
-        '<strong>' + esc(prochainC.e.titre) + '</strong><span class="meta">' + esc(prochainC.m.nom) + ', le ' + dateCourte(prochainC.e.date) + '</span>' +
-        (controles.length > 1 ? '<span class="meta">Puis : ' + controles.slice(1, 3).map(function (x) { return esc(x.e.titre) + ' (' + dateCourte(x.e.date) + ')'; }).join(', ') + '</span>' : '') + '</a>';
-    }
-    html += '<div class="dash-carte"><span class="dash-label">À revoir aujourd’hui</span><span class="dash-chiffre">' + totalDues + '</span><span class="meta">' + (totalDues ? 'cartes, réparties ainsi :' : 'Toutes tes cartes sont à jour.') + '</span>' +
-      dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join(' ') + '</div>';
-    if (derniere) html += '<a class="dash-carte" href="#/m/' + derniere.id + '"><span class="dash-label">Reprendre</span><strong class="dash-matiere">' + esc(derniere.nom) + '</strong>' +
-      '<span class="meta">' + esc(derniere.annee + ', ' + derniere.domaine) + '</span></a>';
+      '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div>' +
+      (prochainC ? '<a class="hero-compte" href="#/m/' + prochainC.m.id + '/revisions"><span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
+        '<span class="hero-titre">' + esc(prochainC.e.titre) + '</span><span class="hero-meta">' + esc(prochainC.m.nom) + ', le ' + dateCourte(prochainC.e.date) + '</span></a>' : '') +
+      '</div><div class="dash-cartes">';
+    var pct = maitrise(toutes, s);
+    html += '<div class="dash-carte"><span class="dash-label">' + icone('cartes') + 'À revoir aujourd’hui</span><span class="dash-chiffre">' + totalDues + '</span>' +
+      (toutes.length ? '<div class="progres" title="Cartes maîtrisées"><div style="width:' + pct + '%"></div></div><span class="meta">' + pct + ' % de tes cartes maîtrisées</span>' : '<span class="meta">Pas encore de cartes.</span>') +
+      '<span class="dash-puces">' + dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join('') + '</span></div>';
+    html += '<div class="dash-carte"><span class="dash-label">' + icone('calendrier') + 'À venir</span>' + (controles.length ? '<ul class="dash-frise">' + controles.slice(0, 4).map(function (x) {
+      var j = joursAvant(x.e.date);
+      return '<li><span class="frise-date">' + dateCourte(x.e.date) + '</span><a href="#/m/' + x.m.id + '">' + esc(x.e.titre) + '</a><span class="meta">' + (j === 0 ? 'aujourd’hui' : 'J-' + j) + '</span></li>';
+    }).join('') + '</ul>' : '<span class="meta">Aucun contrôle prévu dans les 60 jours.</span>') + '</div>';
+    if (derniere) html += '<a class="dash-carte dash-reprendre" href="#/m/' + derniere.id + '"><span class="dash-label">' + icone('reprendre') + 'Reprendre</span>' +
+      '<strong class="dash-matiere">' + esc(derniere.nom) + '</strong><span class="meta">' + esc(derniere.annee + ', ' + derniere.domaine) + '</span></a>';
     return html + '</div>' + (APPLI_PC ? '<div id="dash-trouves"></div>' : '') + '</section>';
   }
   function matiereVide(chemin) {
@@ -486,33 +511,31 @@
     return { nom: p[2], chemin: chemin, id: 'nouvelle-' + p[2], annee: p[0], domaine: p[1], cours: [], mesCours: [], exercices: [], fiches: [], resumes: [], copies: [],
       cartes: [], qcm: [], chapitres: [], groupes: [], liens: {}, prives: [] };
   }
+  var trouvesTous = false;
   function remplirTrouves() {
     var z = document.getElementById('dash-trouves');
     if (!z) return;
     chargerTrouves().then(function (l) {
       if (!document.body.contains(z) || !l.length) return;
-      var parMat = {}, nouvelles = {};
-      l.forEach(function (t, i) {
-        if (t.nouvelle) (nouvelles[t.nouvelle] = nouvelles[t.nouvelle] || []).push(i);
-        else if (t.matiere) (parMat[t.matiere] = parMat[t.matiere] || []).push(i);
-      });
-      var html = '<h3 class="rubrique">Trouvé sur ton PC, pas encore dans tes cours</h3><div class="grille">';
-      Object.keys(parMat).forEach(function (chemin) {
-        var m = D.matieres.filter(function (x) { return x.chemin === chemin; })[0];
-        if (!m) return;
-        html += parMat[chemin].slice(0, 4).map(function (i) {
-          var t = l[i];
-          return '<div class="tuile trouve-dash"><div class="etiquette">' + esc(m.nom) + ' · ' + esc(SOURCES[t.source]) + '</div><h2>' + esc(t.titre) + '</h2>' +
-            '<button class="bouton second" data-ajouter="' + i + '" data-m="' + esc(m.id) + '">Ajouter</button></div>';
-        }).join('') + (parMat[chemin].length > 4 ? '<div class="tuile"><div class="meta">et ' + (parMat[chemin].length - 4) + ' autres pour ' + esc(m.nom) + ' (bouton + de la matière)</div></div>' : '');
-      });
-      Object.keys(nouvelles).forEach(function (nom) {
-        html += '<div class="tuile trouve-dash"><div class="etiquette">OneNote · pas encore de matière</div><h2>' + esc(nom) + '</h2>' +
-          '<div class="meta">' + pluriel(nouvelles[nom].length, 'page') + '</div><button class="bouton second" data-creer-matiere="' + esc(nom) + '" data-premier="' + nouvelles[nom][0] + '">Créer la matière</button></div>';
-      });
-      z.innerHTML = html + '</div>';
+      var IC = { onenote: 'onenote', 'a-ranger': 'dossier', telechargements: 'telechargement' };
+      var cartes = l.map(function (t, i) {
+        var m = t.matiere && D.matieres.filter(function (x) { return x.chemin === t.matiere; })[0];
+        if (!m && !t.nouvelle) return '';
+        return '<div class="trouve-c"><div class="trouve-haut"><span class="puce-source">' + icone(IC[t.source]) + esc(SOURCES[t.source]) + '</span><span class="meta">' + ilYa(t.quand) + '</span></div>' +
+          '<strong class="trouve-titre">' + esc(t.titre) + '</strong>' +
+          '<span class="meta">' + (m ? esc(m.nom) : 'Bloc-notes « ' + esc(t.nouvelle) + ' » : pas encore de matière') + '</span>' +
+          (m ? '<button class="bouton second" data-ajouter="' + i + '" data-m="' + esc(m.id) + '">Ajouter</button>'
+            : '<button class="bouton second" data-creer-matiere="' + esc(t.nouvelle) + '" data-premier="' + i + '">Créer la matière</button>') + '</div>';
+      }).filter(Boolean);
+      if (!cartes.length) return;
+      var MAX = 6, montrees = trouvesTous ? cartes : cartes.slice(0, MAX);
+      z.innerHTML = '<h3 class="rubrique">Trouvé sur ton PC, pas encore dans tes cours</h3><div class="trouves">' + montrees.join('') +
+        (cartes.length > MAX ? '<button class="trouve-c trouve-plus" id="trouves-plus" aria-expanded="' + trouvesTous + '">' +
+          (trouvesTous ? '<span class="plus-signe">−</span>Moins' : '<span class="plus-signe">+' + (cartes.length - MAX) + '</span>autres trouvés') + '</button>' : '') + '</div>';
       z.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
       z.querySelectorAll('[data-creer-matiere]').forEach(function (b) { b.onclick = function () { creerMatiere(b.dataset.creerMatiere, l[+b.dataset.premier]); }; });
+      var plus = document.getElementById('trouves-plus');
+      if (plus) plus.onclick = function () { trouvesTous = !trouvesTous; remplirTrouves(); };
     });
   }
   // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : Cours/<année>/<domaine>/<nom>, puis on y ajoute la page.
@@ -1644,6 +1667,12 @@
     }
     vue.innerHTML =
       '<h2 class="rubrique">Taille du texte</h2>' + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
+      '<h2 class="rubrique">Thème</h2><div class="themes">' + THEMES.map(function (t, i) {
+        var actif = r.fond === t[1] && r.cases === t[2] && r.accent === t[3];
+        return '<button class="theme' + (actif ? ' actif' : '') + '" data-theme-i="' + i + '" aria-pressed="' + actif + '" style="background:' + t[1] + '">' +
+          '<span class="theme-case" style="background:' + t[2] + '"><span class="theme-accent" style="background:' + t[3] + '"></span></span>' +
+          '<span class="theme-nom" style="color:' + (luminance(t[1]) > 0.4 ? '#1f2633' : '#e8ebf0') + '">' + t[0] + '</span></button>';
+      }).join('') + '</div><p class="info">Ou règle chaque couleur toi-même :</p>' +
       nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
       (APPLI_PC ? '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
@@ -1657,6 +1686,13 @@
         var v = b.dataset.v;
         changerReglage(b.dataset.cle, b.dataset.cle === 'taille' ? +v : v);
         pageReglages();
+      };
+    });
+    vue.querySelectorAll('[data-theme-i]').forEach(function (b) {
+      b.onclick = function () {
+        var t = THEMES[+b.dataset.themeI], r2 = reglages();
+        r2.fond = t[1]; r2.cases = t[2]; r2.accent = t[3];
+        ecrire(CLE_REG, r2); appliquerReglages(); pageReglages();
       };
     });
     vue.querySelectorAll('[data-couleur]').forEach(function (b) { b.onclick = function () { changerReglage(b.dataset.couleur, b.dataset.v); pageReglages(); }; });

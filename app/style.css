@@ -355,30 +355,57 @@ dialog { max-height: calc(100vh - 40px); overflow-y: auto; }
 #reg-site p, #reg-appli p { margin: 4px 0; }
 
 /* ---------- Accueil : tableau de bord ---------- */
-.dash { margin: 0 0 22px; }
-.dash-tete { padding: 10px 0 18px; }
+.dash { margin: 0 0 26px; }
+.dash-hero { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: space-between; gap: 18px; padding: 22px 24px; margin: 4px 0 14px;
+  border-radius: 16px; background: color-mix(in srgb, var(--accent) 16%, var(--feuille)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--trait)); }
+.dash-hero.urgent { background: color-mix(in srgb, var(--mauvais) 13%, var(--feuille)); border-color: color-mix(in srgb, var(--mauvais) 40%, var(--trait)); }
+.hero-texte { min-width: 240px; flex: 1; align-self: center; }
 .dash-date { margin: 0; color: var(--doux); font-size: .9em; }
 .dash-date::first-letter { text-transform: uppercase; }
-.dash-salut { margin: 2px 0 4px; font-size: 2.1em; font-weight: 700; letter-spacing: -.01em; }
-.dash-phrase { margin: 0; color: var(--doux); font-size: 1.05em; }
-.dash-cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.dash-carte { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 12px; background: var(--feuille); border: 1px solid var(--trait);
-  color: var(--encre); text-decoration: none; }
+.dash-salut { margin: 2px 0 6px; font-size: 2.2em; font-weight: 750; letter-spacing: -.02em; line-height: 1.1; }
+.dash-phrase { margin: 0; color: var(--doux); font-size: 1.02em; }
+.hero-compte { display: flex; flex-direction: column; justify-content: center; min-width: 190px; padding: 14px 20px; border-radius: 12px;
+  background: var(--feuille); color: var(--encre); text-decoration: none; border: 1px solid var(--trait); }
+.hero-compte:hover { border-color: var(--accent); }
+.hero-j { font-size: 2.6em; font-weight: 800; line-height: 1; letter-spacing: -.02em; color: var(--accent-texte); }
+.dash-hero.urgent .hero-j { color: var(--mauvais); }
+.hero-titre { margin-top: 6px; font-weight: 650; }
+.hero-meta { color: var(--doux); font-size: .88em; }
+.dash-cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.dash-carte { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: 14px; background: var(--feuille);
+  border: 1px solid var(--trait); color: var(--encre); text-decoration: none; min-width: 0; }
 a.dash-carte:hover { border-color: var(--accent); }
-.dash-carte .bouton-lien { margin: 4px 4px 0 0; align-self: flex-start; }
-.dash-label { font-size: .85em; color: var(--doux); }
-.dash-chiffre { font-size: 2.4em; font-weight: 700; line-height: 1.1; color: var(--accent-texte); }
-.dash-controle { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--feuille)); }
-.dash-controle.urgent { border-color: var(--mauvais); background: color-mix(in srgb, var(--mauvais) 14%, var(--feuille)); }
-.dash-controle.urgent .dash-chiffre { color: var(--mauvais); }
-.dash-matiere { font-size: 1.4em; }
-#dash-trouves .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; background: none; border: 0; }
-.trouve-dash { flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid var(--trait) !important; border-radius: 10px; background: var(--feuille); }
-.trouve-dash h2 { flex: none; }
-.trouve-dash .bouton { padding: 5px 12px; font-size: .9em; }
+.dash-label { display: flex; align-items: center; gap: 8px; font-size: .88em; color: var(--doux); }
+.ic { width: 18px; height: 18px; flex: none; color: var(--accent-texte); }
+.dash-chiffre { font-size: 2.3em; font-weight: 750; line-height: 1.05; }
+.dash-carte .progres { margin: 2px 0 0; }
+.dash-puces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.dash-matiere { font-size: 1.45em; margin-top: 4px; }
+.dash-reprendre .ic { transition: transform .15s; }
+.dash-reprendre:hover .ic { transform: translateX(3px); }
+.dash-frise { list-style: none; margin: 2px 0 0; padding: 0; }
+.dash-frise li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid var(--trait); }
+.dash-frise li:first-child { border-top: 0; }
+.frise-date { font-weight: 650; color: var(--accent-texte); font-variant-numeric: tabular-nums; }
+.dash-frise a { color: var(--encre); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-frise a:hover { color: var(--accent-texte); }
+/* Cours trouvés sur le PC */
+.trouves { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.trouve-c { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: 12px; background: var(--feuille);
+  border: 1px solid var(--trait); color: var(--encre); font: inherit; text-align: left; }
+.trouve-haut { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.puce-source { display: inline-flex; align-items: center; gap: 5px; font-size: .8em; font-weight: 600; color: var(--accent-texte); }
+.puce-source .ic { width: 15px; height: 15px; }
+.trouve-titre { font-weight: 650; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.trouve-c .bouton { margin-top: auto; align-self: flex-start; padding: 5px 12px; font-size: .88em; }
+.trouve-c .meta { overflow: hidden; text-overflow: ellipsis; }
+.trouve-plus { align-items: center; justify-content: center; border-style: dashed; cursor: pointer; color: var(--doux); }
+.trouve-plus:hover { border-color: var(--accent); color: var(--accent-texte); }
+.plus-signe { font-size: 1.8em; font-weight: 750; color: var(--accent-texte); line-height: 1; }
 button.tuile.trouve { color: inherit; }
-:root[data-cases-clair="1"] :is(.dash-carte, .trouve-dash) { --encre: #1f2633; --doux: #5d6677; --trait: #e3e6ec; color: var(--encre); }
-:root[data-cases-clair="0"] :is(.dash-carte, .trouve-dash) { --encre: #e8ebf0; --doux: #a3abb8; --trait: #3a404b; color: var(--encre); }
+:root[data-cases-clair="1"] :is(.dash-carte, .trouve-c, .hero-compte) { --encre: #1f2633; --doux: #5d6677; --trait: #e3e6ec; color: var(--encre); }
+:root[data-cases-clair="0"] :is(.dash-carte, .trouve-c, .hero-compte) { --encre: #e8ebf0; --doux: #a3abb8; --trait: #3a404b; color: var(--encre); }
+@media (max-width: 899px) { .dash-salut { font-size: 1.8em; } .dash-hero { padding: 18px; } .hero-compte { flex: 1; } }
 
 /* Colonne des matières repliable (PC) */
 .classeur-tete { display: flex; align-items: center; justify-content: space-between; }
@@ -387,3 +414,13 @@ button.tuile.trouve { color: inherit; }
 #appli.replie { grid-template-columns: minmax(0, 1fr); }
 #appli.replie #classeur { display: none; }
 @media (max-width: 899px) { #deplier { display: none !important; } }
+
+/* Réglages : thèmes prêts à l'emploi */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 0 0 8px; }
+.theme { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; font: inherit; text-align: left;
+  box-shadow: 0 0 0 1px var(--trait); }
+.theme:hover { box-shadow: 0 0 0 1px var(--accent); }
+.theme.actif { border-color: var(--accent); }
+.theme-case { display: block; height: 34px; border-radius: 8px; padding: 8px; }
+.theme-accent { display: block; width: 46%; height: 8px; border-radius: 4px; }
+.theme-nom { font-size: .88em; font-weight: 600; }

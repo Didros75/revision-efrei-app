@@ -3,7 +3,9 @@
 Rien n'est déplacé ici : on liste, on associe à une matière (d'après les noms), et on lit le contenu au moment d'ajouter.
 """
 
+import difflib
 import json
+from datetime import datetime
 import re
 import subprocess
 import tempfile
@@ -48,11 +50,27 @@ def associer(nom: str, matieres: list[dict]) -> str:
     return ""
 
 
+def base(t: str) -> str:
+    """Le nom sans les marques de doublon : « Cours (1) », « Cours - Copie », « Cours copy » → « cours ». Les numéros (Chp 1, Chp 2) restent."""
+    t = re.sub(r"\(\s*\d+\s*\)|[-_ ]+(copie|copy)(\s*\(?\d+\)?)?\s*$", " ", str(t), flags=re.I)
+    return cle(t)
+
+
+def proche(titre: str, connus: set[str]) -> bool:
+    """Déjà là sous un nom presque identique (téléchargé deux fois, renommé un peu…)."""
+    b = base(titre)
+    if not b or b in GENERIQUES:
+        return False
+    if b in connus:
+        return True
+    return len(b) >= 12 and any(len(k) >= 12 and difflib.SequenceMatcher(None, b, k).ratio() >= 0.9 for k in connus)
+
+
 def titres_existants(matieres: list[dict]) -> set[str]:
     t = set()
     for m in matieres:
         for genre in ("cours", "mesCours", "exercices", "fiches"):
-            t.update(cle(x.get("titre", "")) for x in m.get(genre, []))
+            t.update(base(x.get("titre", "")) for x in m.get(genre, []))
     return t - {""}
 
 
@@ -113,21 +131,38 @@ def fichier_source(racine: Path, source: str, nom: str) -> Path | None:
 def suggestions(racine: Path, matieres: list[dict], importes: dict) -> list[dict]:
     """Ce qui n'est pas encore dans les cours : pages OneNote, fichiers « À ranger », cours téléchargés (ceux d'une matière)."""
     deja = titres_existants(matieres)
-    nouveau = lambda titre: cle(titre) not in deja or cle(titre) in GENERIQUES  # noqa: E731 — titre générique : on ne peut pas savoir
     res = []
     for s in lister_onenote():
         bloc = str(s.get("nom", "")).split(" / ")[0]
         matiere = associer(bloc, matieres)
         for p in s.get("pages") or []:
             titre = str(p.get("titre") or "Page sans titre")
-            if p.get("id") in importes or not nouveau(titre):
+            if p.get("id") in importes:
                 continue
-            res.append({"source": "onenote", "id": p["id"], "titre": titre, "detail": s.get("nom", ""),
+            res.append({"source": "onenote", "id": p["id"], "titre": titre, "detail": s.get("nom", ""), "quand": quand_iso(p.get("modif")),
                         "matiere": matiere or associer(titre, matieres), "nouvelle": "" if matiere else bloc})
     for p in fichiers(racine / "À ranger"):
-        res.append({"source": "a-ranger", "id": p.name, "titre": p.stem, "detail": "À ranger", "matiere": associer(p.stem, matieres), "nouvelle": ""})
+        res.append({"source": "a-ranger", "id": p.name, "titre": p.stem, "detail": "À ranger", "quand": p.stat().st_mtime,
+                    "matiere": associer(p.stem, matieres), "nouvelle": ""})
     for p in fichiers(TELECHARGEMENTS):
         m = associer(p.stem, matieres)
-        if m and nouveau(p.stem):  # Téléchargements : seulement ce qui ressemble à un cours d'une matière
-            res.append({"source": "telechargements", "id": p.name, "titre": p.stem, "detail": "Téléchargements", "matiere": m, "nouvelle": ""})
-    return res
+        if m:  # Téléchargements : seulement ce qui ressemble à un cours d'une matière
+            res.append({"source": "telechargements", "id": p.name, "titre": p.stem, "detail": "Téléchargements", "quand": p.stat().st_mtime, "matiere": m, "nouvelle": ""})
+    # Du plus récent au plus ancien ; sans ce qui est déjà dans les cours, ni les doublons (même cours téléchargé deux fois).
+    res.sort(key=lambda x: x["quand"], reverse=True)
+    garde, vus = [], set(deja)
+    for x in res:
+        if proche(x["titre"], vus):
+            continue
+        garde.append(x)
+        b = base(x["titre"])
+        if b not in GENERIQUES:
+            vus.add(b)
+    return garde
+
+
+def quand_iso(iso) -> float:
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0

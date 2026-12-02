@@ -231,6 +231,7 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
                                   ResultMessage, TextBlock, ToolUseBlock)
 
     ev = t["evenements"].append
+    journal: list[str] = []  # dernières lignes d'erreur de Claude Code
     releve: list = []  # (resetsAt, % de la limite 5 h), relevé envoyé par Claude Code (un par tâche)
     cout_usd: list[float] = []
 
@@ -252,6 +253,7 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
             # Sans le mod modes-cours-projet : ses règles (mode Projet…) bloquent les lectures ; l'appli a les siennes (controle).
             env={"CLAUDE_CODE_PLUGIN_DIRS": "", "CLAUDE_CODE_PLUGIN_DIR_WATCH": ""},
             max_buffer_size=64 * 1024 * 1024,  # pages de manuscrit lues en images : messages de plusieurs Mo
+            stderr=lambda l: (journal.append(l.rstrip()), journal.__delitem__(slice(0, -40))),  # pour expliquer une erreur
         )
         async with ClaudeSDKClient(options=options) as client:
             await client.query(prompt)
@@ -283,7 +285,13 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
         ev({"type": "erreur", "texte": "Claude n'est pas connecté à ton compte dans l'appli. Clique « Me connecter à Claude »."})
     except Exception as e:  # noqa: BLE001 — l'erreur est montrée telle quelle dans l'appli
         etat = "erreur"
-        ev({"type": "erreur", "texte": f"{type(e).__name__}: {e}"[:500]})
+        details = "\n".join(x for x in journal if x)[-1500:]
+        ev({"type": "erreur", "texte": f"{type(e).__name__}: {e}"[:300] + ("\n" + details if details else "")})
+        try:  # trace complète pour comprendre plus tard
+            with open(RACINE / "_journal-appli.txt", "a", encoding="utf-8") as f:
+                f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {t['action']} : {type(e).__name__}: {e}\n" + "\n".join(journal) + "\n")
+        except OSError:
+            pass
     if cout_usd and cout_usd[0] > 0:
         if etat == "fini":
             noter_mesure(t["action"], cout_usd[0], releve[0] if releve else None)
