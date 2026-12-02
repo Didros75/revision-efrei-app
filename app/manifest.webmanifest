@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Révision Efrei",
+  "name": "MyStudies",
   "description": "Fiches, flashcards, QCM, résumés et DE pour réviser.",
-  "short_name": "Révision Efrei",
+  "short_name": "MyStudies",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Révision Efrei</title>
+<title>MyStudies</title>
 <meta name="theme-color" content="#22262d">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Révision Efrei">
+<meta name="apple-mobile-web-app-title" content="MyStudies">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="style.css">
@@ -17,8 +17,9 @@
 <nav id="classeur" aria-label="Matières"></nav>
 <div id="page">
     <header id="haut">
+      <button id="deplier" class="icone" aria-label="Afficher les matières" aria-expanded="false" title="Afficher les matières" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <button id="retour" class="icone" aria-label="Retour" hidden>‹</button>
-      <h1 id="titre">Révision Efrei</h1>
+      <h1 id="titre">MyStudies</h1>
       <button id="installer" class="icone" hidden>Installer</button>
       <button id="ajouter" class="icone" aria-label="Ajouter un document" title="Ajouter un document" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
       <a id="claude" class="icone" hidden aria-label="Demander à Claude" title="Demander à Claude sur ce cours"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6 6 18"/></svg></a>

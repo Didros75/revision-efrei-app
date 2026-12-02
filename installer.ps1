@@ -1,4 +1,4 @@
-# Installe ou met a jour l'appli Revision Efrei (relancer = mise a jour).
+# Installe ou met a jour l'appli MyStudies (dossier RevisionEfrei) (relancer = mise a jour).
 # Une ligne : gh api repos/Didros75/revision-efrei-app/contents/installer.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 $ErrorActionPreference = 'Stop'
 $dest = "$env:LOCALAPPDATA\Programs\RevisionEfrei"
@@ -28,14 +28,18 @@ py -m pip install --user --quiet --disable-pip-version-check pywebview claude-ag
 if ($LASTEXITCODE) { throw "Installation de pywebview / claude-agent-sdk ratee (code $LASTEXITCODE)." }
 
 # Icone Bureau + menu Demarrer : pythonw = aucune console qui s'affiche
-$nom = "R$([char]0xE9)vision Efrei"
+$nom = "MyStudies"
+# Ancien nom de l'appli : on enleve ses raccourcis pour ne pas avoir deux icones
+foreach ($dossier in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
+    Remove-Item -LiteralPath (Join-Path $dossier "R$([char]0xE9)vision Efrei.lnk") -ErrorAction SilentlyContinue
+}
 $w = New-Object -ComObject WScript.Shell
 foreach ($dossier in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
     $l = $w.CreateShortcut((Join-Path $dossier "$nom.lnk"))
     $l.TargetPath = $pythonw
     $l.Arguments = "`"$dest\lancer.pyw`""
     $l.WorkingDirectory = $dest
-    $l.Description = 'Appli de revision Efrei'
+    $l.Description = 'MyStudies : mes cours et revisions'
     $l.IconLocation = "$dest\app\icone.ico,0"
     $l.Save()
 }

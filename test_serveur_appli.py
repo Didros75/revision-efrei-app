@@ -100,7 +100,9 @@ class Tests(unittest.TestCase):
             for mauvais in ("&type=prof&dossier=..%2F..&nom=x.pdf", "&type=prof&dossier=Fiches&nom=x.pdf", "&type=exos&nom=x.exe", "&type=inconnu&nom=x.pdf"):
                 self.assertEqual(ajouter(mauvais), 400, mauvais)
             self.assertEqual(ajouter("&type=prof&nom=..%2F..%2Fx.pdf"), 200)  # nom nettoyé : reste dans la matière
-            self.assertTrue(all(p.is_relative_to(d) for p in racine.rglob("*x.pdf")))
+            self.assertEqual(ajouter("&type=prof&nom=..%5C..%5C..%5Cy.pdf"), 200)  # antislash Windows aussi
+            self.assertEqual(ajouter("&type=prof&dossier=..%5C..&nom=z.pdf"), 400)
+            self.assertTrue(all(p.is_relative_to(d) for p in racine.rglob("*.pdf")))
 
             jetes = []
             serveur_appli.vers_corbeille, vrai = (lambda fs: jetes.extend(fs) or True), serveur_appli.vers_corbeille
@@ -215,6 +217,12 @@ class Tests(unittest.TestCase):
             self.assertEqual(liens["chapitres"][0]["titre"], "A")  # le reste du fichier est gardé
             self.assertEqual(poster({"chemin": "Mes cours/n.pdf", "prive": False}), 200)
             self.assertEqual(json.loads((d / "_liens.json").read_text(encoding="utf-8"))["prives"], [])
+
+    def test_nouvelle_matiere_et_noms(self):
+        for bon in ("P2", "Maths", "Algèbre linéaire", "Networks_Protocols"):
+            self.assertTrue(serveur_appli.nom_valide(bon), bon)
+        for mauvais in ("", "..", "a/b", "a\\b", "_cache", ".git", "C:", "x" * 81):
+            self.assertFalse(serveur_appli.nom_valide(mauvais), mauvais)
 
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))

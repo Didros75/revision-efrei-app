@@ -1,4 +1,4 @@
-# Révision Efrei — appli PC
+# MyStudies (dépôt revision-efrei-app) — appli PC
 
 **Installer ou mettre à jour** (coller dans PowerShell) :
 

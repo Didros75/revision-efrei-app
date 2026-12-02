@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts"))
 import site_revision  # noqa: E402  (script du mod : même lecture des dossiers que le site public)
 import claude_appli  # noqa: E402
+import sources_appli  # noqa: E402
 
 APP = Path(__file__).with_name("app")
 CACHE = Path(os.environ["LOCALAPPDATA"]) / "RevisionEfrei" / "cache"
@@ -191,19 +192,28 @@ def ecrire_liens(d: Path, liens: dict):
 def ajouter(h, racine: Path):
     """POST /api/ajouter?m=&nom=&type=&dossier=&chap=&chapNouveau=&x=&preparer=1, corps = le fichier."""
     q = parse_qs(urlparse(h.path).query)
-    v = lambda k: (q.get(k) or [""])[0]  # noqa: E731
-    d = dossier_matiere(racine, v("m"))
-    genre, taille = v("type"), int(h.headers.get("Content-Length") or 0)
-    nom = re.sub(r'[\\/:*?"<>|]+', "-", v("nom")).strip(" .")[:150]
+    taille = int(h.headers.get("Content-Length") or 0)
+    if not 0 < taille <= 200_000_000:
+        return 400, {"ok": False, "erreur": "fichier trop gros ou vide"}
+    params = {k: (q.get(k) or [""])[0] for k in ("type", "dossier", "chap", "chapNouveau", "preparer")}
+    params["x"] = q.get("x", [])
+    m = (q.get("m") or [""])[0]
+    return ranger(racine, m, params, (q.get("nom") or [""])[0], h.rfile.read(taille))
+
+
+def ranger(racine: Path, m: str, params: dict, nom: str, donnees: bytes):
+    """Range un document dans la matière (bouton +, import OneNote, À ranger, Téléchargements) : même règles partout."""
+    d = dossier_matiere(racine, m)
+    genre = params.get("type", "")
+    nom = re.sub(r'[\\/:*?"<>|]+', "-", nom).strip(" .")[:150]
     ext = Path(nom).suffix.lower()
-    if not d or genre not in AJOUTS or not nom or ext not in AJOUTS[genre][1] or not 0 < taille <= 200_000_000:
+    if not d or genre not in AJOUTS or not nom or ext not in AJOUTS[genre][1] or not 0 < len(donnees) <= 200_000_000:
         return 400, {"ok": False, "erreur": "fichier, type ou matière refusé"}
     sous = AJOUTS[genre][0]
     if sous is None:  # cours du prof : un dossier de cours existant (ou « Cours »), jamais un dossier d'outils
-        sous = v("dossier") or "Cours"
+        sous = params.get("dossier") or "Cours"
         if sous in OUTILS or sous.startswith(("_", ".")) or re.search(r'[\\/:*?"<>|]|\.\.', sous):
             return 400, {"ok": False, "erreur": "dossier refusé"}
-    donnees = h.rfile.read(taille)
     with _verrou:
         liens = lire_liens(d)
         if liens is None:
@@ -216,20 +226,20 @@ def ajouter(h, racine: Path):
             n += 1
         cible.write_bytes(donnees)
         relatif = cible.relative_to(d).as_posix()
-        chap, nouveau = v("chap")[:300], v("chapNouveau").strip()[:120]
+        chap, nouveau = str(params.get("chap") or "")[:300], str(params.get("chapNouveau") or "").strip()[:120]
         if nouveau:
             chap = "perso:" + (re.sub(r"[^a-z0-9]+", "-", nouveau.lower()).strip("-")[:50] or "chapitre")
             perso = liens.setdefault("chapitresPerso", [])
             if not any(c.get("id") == chap for c in perso if isinstance(c, dict)):
                 perso.append({"id": chap, "titre": nouveau})
-        exos = [x[:300] for x in q.get("x", [])][:10]
+        exos = [str(x)[:300] for x in params.get("x") or []][:10]
         if genre != "fiche" and (chap or exos):
             liens.setdefault("documents", {})[relatif] = {"chapitre": chap, "exercices": exos}
             ecrire_liens(d, liens)
-    if v("preparer") == "1" and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : pas de texte à découper, la transcription s'en charge  # découpage en chapitres pour le mode Cours, 0 token
+    if params.get("preparer") in ("1", True) and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : la transcription s'en charge
         subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if genre == "onenote":  # Claude transcrit le manuscrit, dans l'appli (avancement visible)
-        return 200, {"ok": True, "fichier": relatif, "tache": transcrire(d, v("m"), relatif, chap, exos)}
+        return 200, {"ok": True, "fichier": relatif, "tache": transcrire(d, m, relatif, chap, exos)}
     return 200, {"ok": True, "fichier": relatif}
 
 
@@ -513,6 +523,61 @@ def gestion(h, chemin: str, racine: Path):
     return 404, {"ok": False}
 
 
+# ---------- cours trouvés sur le PC (OneNote, À ranger, Téléchargements) ----------
+def lire_importes(racine: Path) -> dict:
+    try:
+        d = json.loads((racine / "_onenote-importes.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def nom_valide(x: str) -> bool:
+    return bool(x) and len(x) <= 80 and x not in (".", "..") and not x.startswith(("_", ".")) and not re.search(r'[\\/:*?"<>|]', x)
+
+
+def sources(h, chemin: str, racine: Path):
+    if chemin == "/api/suggestions":
+        mats = (donnees(racine) or {}).get("matieres", [])
+        return 200, {"suggestions": sources_appli.suggestions(racine, mats, lire_importes(racine))}
+    if h.command != "POST":
+        return 405, {"ok": False}
+    try:
+        corps = lire_json(h, 20_000)
+    except ValueError:
+        return 400, {"ok": False}
+    if chemin == "/api/matiere":  # nouvelle matière : Cours/<année>/<domaine>/<nom>
+        parts = [str(corps.get(k, "")).strip() for k in ("annee", "domaine", "nom")]
+        if not all(nom_valide(x) for x in parts):
+            return 400, {"ok": False, "erreur": "nom refusé (pas de / \\ : * ? \" < > |)"}
+        (racine / "Cours").joinpath(*parts).mkdir(parents=True, exist_ok=True)
+        return 200, {"ok": True, "chemin": "/".join(parts)}
+    # /api/importer : une page OneNote ou un fichier trouvé, rangé comme un ajout du bouton +
+    source, ident, m = str(corps.get("source", "")), str(corps.get("id", "")), str(corps.get("m", ""))
+    params = {k: corps.get(k) for k in ("type", "dossier", "chap", "chapNouveau", "x", "preparer")}
+    try:
+        if source == "onenote":
+            donnees_pdf, nom = sources_appli.exporter_onenote(ident), (str(corps.get("titre") or "OneNote").strip()[:120] or "OneNote") + ".pdf"
+            original = None
+        else:
+            original = sources_appli.fichier_source(racine, source, ident)
+            if not original:
+                return 404, {"ok": False, "erreur": "fichier introuvable (déjà rangé ?)"}
+            donnees_pdf, nom = original.read_bytes(), original.name
+    except (OSError, ValueError) as e:
+        return 400, {"ok": False, "erreur": str(e)[:300]}
+    code, rep = ranger(racine, m, params, nom, donnees_pdf)
+    if rep.get("ok"):
+        if source == "onenote":
+            with _verrou:
+                imp = lire_importes(racine)
+                imp[ident] = f"{m}/{rep['fichier']}"
+                ecrire_json(racine / "_onenote-importes.json", imp)
+        elif source == "a-ranger":  # rangé : l'original quitte « À ranger » (Corbeille, récupérable)
+            vers_corbeille([original])
+    return code, rep
+
+
 def traiter(h, chemin: str, racine: Path) -> bool:
     """Renvoie True si la demande était pour l'appli (et y a répondu)."""
     if not (chemin == "/app" or chemin.startswith(("/app/", "/api/", "/files/"))):
@@ -529,6 +594,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         fichier(h, APP, unquote(chemin[len("/app/"):]))
     elif chemin.startswith(("/api/claude/", "/api/taches/")):
         code, rep = route_claude(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin in ("/api/suggestions", "/api/importer", "/api/matiere"):
+        code, rep = sources(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/site", "/api/appli", "/api/publier", "/api/mise-a-jour", "/api/prive"):
         code, rep = gestion(h, chemin, racine)

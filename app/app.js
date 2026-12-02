@@ -1,4 +1,4 @@
-/* Révision Efrei : appli mono-page. Données : data.js (site public) ou /api/donnees (appli PC, lu en direct). */
+/* MyStudies : appli mono-page. Données : data.js (site public) ou /api/donnees (appli PC, lu en direct). */
 (function () {
   'use strict';
   var D = window.DONNEES || { matieres: [], maj: '' };
@@ -6,7 +6,7 @@
   var vue = document.getElementById('vue');
   var titre = document.getElementById('titre');
   var retour = document.getElementById('retour');
-  var NOM = 'Révision Efrei';
+  var NOM = 'MyStudies';
   var JOURS = [0, 1, 3, 7, 14, 30, 60]; // boîtes de répétition espacée
   var MAITRISE = 3; // une carte revue après 7 jours ou plus est « maîtrisée »
   var CLE = 'revisions-suivi-v1', CLE_QCM = 'revisions-qcm-v1', CLE_REG = 'revisions-reglages-v1', CLE_PLIS = 'revisions-plis-v1';
@@ -446,19 +446,97 @@
   }
 
   // ---------- accueil : contrôles, planning du jour, matières ----------
-  function blocControles(liste) {
-    if (!liste.length) return '';
-    return '<h2 class="rubrique">Prochains contrôles</h2><div class="grille">' + liste.map(function (x) {
-      var n = joursAvant(x.e.date);
-      return '<a class="tuile alerte' + (n <= 7 ? ' urgent' : '') + '" href="#/m/' + x.m.id + '"><div class="etiquette">' + esc(x.e.type || 'Contrôle') + ', ' + esc(x.m.nom) + '</div>' +
-        '<h2>' + esc(x.e.titre) + '</h2><div class="meta"><strong>' + dans(n) + '</strong> (' + dateCourte(x.e.date) + ')</div></a>';
-    }).join('') + '</div>';
-  }
   function blocPlanning(lignes) {
     if (!lignes.length) return '';
     return '<h2 class="rubrique">Aujourd\'hui d\'après ton planning</h2><div class="contenu planning">' + lignes.map(function (x) {
       return '<p><span class="etiquette">' + esc(x.m.nom) + ', ' + esc(x.p.planning) + '</span><br>' + rendre(x.p.quoi.join(', '), true) + '</p>';
     }).join('') + '</div>';
+  }
+  // ---------- accueil : tableau de bord (contrôles, cartes du jour, reprendre, cours trouvés sur le PC) ----------
+  var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  var JOURS_SEM = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  function tableauDeBord(controles, s) {
+    var maintenant = new Date(), h = maintenant.getHours();
+    var dues = D.matieres.map(function (m) { return { m: m, n: m.cartes.filter(function (c) { return estDue(c.id, s); }).length }; })
+      .filter(function (x) { return x.n; }).sort(function (a, b) { return b.n - a.n; });
+    var totalDues = dues.reduce(function (n, x) { return n + x.n; }, 0);
+    var prochainC = controles[0], derniere = matiere(lire(CLE_DERNIERE, ''));
+    var phrase = [];
+    if (prochainC) phrase.push(esc(prochainC.e.titre) + ' ' + dans(joursAvant(prochainC.e.date)));
+    if (totalDues) phrase.push(pluriel(totalDues, 'carte') + ' à revoir');
+    var html = '<section class="dash">' +
+      '<div class="dash-tete"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
+      '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + ' Melvin</h2>' +
+      '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div><div class="dash-cartes">';
+    if (prochainC) {
+      var n = joursAvant(prochainC.e.date);
+      html += '<a class="dash-carte dash-controle' + (n <= 7 ? ' urgent' : '') + '" href="#/m/' + prochainC.m.id + '/revisions">' +
+        '<span class="dash-label">Prochain contrôle</span><span class="dash-chiffre">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
+        '<strong>' + esc(prochainC.e.titre) + '</strong><span class="meta">' + esc(prochainC.m.nom) + ', le ' + dateCourte(prochainC.e.date) + '</span>' +
+        (controles.length > 1 ? '<span class="meta">Puis : ' + controles.slice(1, 3).map(function (x) { return esc(x.e.titre) + ' (' + dateCourte(x.e.date) + ')'; }).join(', ') + '</span>' : '') + '</a>';
+    }
+    html += '<div class="dash-carte"><span class="dash-label">À revoir aujourd’hui</span><span class="dash-chiffre">' + totalDues + '</span><span class="meta">' + (totalDues ? 'cartes, réparties ainsi :' : 'Toutes tes cartes sont à jour.') + '</span>' +
+      dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join(' ') + '</div>';
+    if (derniere) html += '<a class="dash-carte" href="#/m/' + derniere.id + '"><span class="dash-label">Reprendre</span><strong class="dash-matiere">' + esc(derniere.nom) + '</strong>' +
+      '<span class="meta">' + esc(derniere.annee + ', ' + derniere.domaine) + '</span></a>';
+    return html + '</div>' + (APPLI_PC ? '<div id="dash-trouves"></div>' : '') + '</section>';
+  }
+  function matiereVide(chemin) {
+    var p = chemin.split('/');
+    return { nom: p[2], chemin: chemin, id: 'nouvelle-' + p[2], annee: p[0], domaine: p[1], cours: [], mesCours: [], exercices: [], fiches: [], resumes: [], copies: [],
+      cartes: [], qcm: [], chapitres: [], groupes: [], liens: {}, prives: [] };
+  }
+  function remplirTrouves() {
+    var z = document.getElementById('dash-trouves');
+    if (!z) return;
+    chargerTrouves().then(function (l) {
+      if (!document.body.contains(z) || !l.length) return;
+      var parMat = {}, nouvelles = {};
+      l.forEach(function (t, i) {
+        if (t.nouvelle) (nouvelles[t.nouvelle] = nouvelles[t.nouvelle] || []).push(i);
+        else if (t.matiere) (parMat[t.matiere] = parMat[t.matiere] || []).push(i);
+      });
+      var html = '<h3 class="rubrique">Trouvé sur ton PC, pas encore dans tes cours</h3><div class="grille">';
+      Object.keys(parMat).forEach(function (chemin) {
+        var m = D.matieres.filter(function (x) { return x.chemin === chemin; })[0];
+        if (!m) return;
+        html += parMat[chemin].slice(0, 4).map(function (i) {
+          var t = l[i];
+          return '<div class="tuile trouve-dash"><div class="etiquette">' + esc(m.nom) + ' · ' + esc(SOURCES[t.source]) + '</div><h2>' + esc(t.titre) + '</h2>' +
+            '<button class="bouton second" data-ajouter="' + i + '" data-m="' + esc(m.id) + '">Ajouter</button></div>';
+        }).join('') + (parMat[chemin].length > 4 ? '<div class="tuile"><div class="meta">et ' + (parMat[chemin].length - 4) + ' autres pour ' + esc(m.nom) + ' (bouton + de la matière)</div></div>' : '');
+      });
+      Object.keys(nouvelles).forEach(function (nom) {
+        html += '<div class="tuile trouve-dash"><div class="etiquette">OneNote · pas encore de matière</div><h2>' + esc(nom) + '</h2>' +
+          '<div class="meta">' + pluriel(nouvelles[nom].length, 'page') + '</div><button class="bouton second" data-creer-matiere="' + esc(nom) + '" data-premier="' + nouvelles[nom][0] + '">Créer la matière</button></div>';
+      });
+      z.innerHTML = html + '</div>';
+      z.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
+      z.querySelectorAll('[data-creer-matiere]').forEach(function (b) { b.onclick = function () { creerMatiere(b.dataset.creerMatiere, l[+b.dataset.premier]); }; });
+    });
+  }
+  // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : Cours/<année>/<domaine>/<nom>, puis on y ajoute la page.
+  function creerMatiere(nom, element) {
+    var annees = [], domaines = ['Maths', 'Physique', 'Informatique', 'Autre'];
+    D.matieres.forEach(function (m) { if (annees.indexOf(m.annee) < 0) annees.push(m.annee); if (domaines.indexOf(m.domaine) < 0) domaines.push(m.domaine); });
+    var corps = document.getElementById('ajout-corps');
+    document.querySelector('#fenetre-ajout h2').textContent = 'Nouvelle matière';
+    corps.innerHTML = '<div class="formulaire"><label class="champ">Nom<input id="nm-nom" value="' + esc(nom.replace(/_/g, ' ')) + '" maxlength="80"></label>' +
+      '<label class="champ">Année<select id="nm-annee">' + annees.map(function (a) { return '<option>' + esc(a) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="champ">Domaine<select id="nm-domaine">' + domaines.map(function (d) { return '<option' + (d === 'Informatique' ? ' selected' : '') + '>' + esc(d) + '</option>'; }).join('') + '</select></label>' +
+      '<p class="erreur" id="nm-erreur"></p><div class="boutons"><button class="bouton" id="nm-ok">Créer et ajouter la page</button></div></div>';
+    fenetreAjout.showModal();
+    document.getElementById('nm-ok').onclick = function () {
+      var corpsReq = { annee: document.getElementById('nm-annee').value, domaine: document.getElementById('nm-domaine').value, nom: document.getElementById('nm-nom').value.trim() };
+      fetch('/api/matiere', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpsReq) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.erreur);
+          document.querySelector('#fenetre-ajout h2').textContent = 'Ajouter à ' + corpsReq.nom;
+          formulaireAjout(matiereVide(j.chemin), corps, element);
+        })
+        .catch(function (err) { document.getElementById('nm-erreur').textContent = err.message; });
+    };
   }
   function accueil() {
     entete(NOM, false);
@@ -477,7 +555,7 @@
       var pa = prochain(a), pb = prochain(b);
       return (pa ? joursAvant(pa.date) : 999) - (pb ? joursAvant(pb.date) : 999);
     });
-    var html = blocControles(controles) + blocPlanning(lignes);
+    var html = tableauDeBord(controles, s) + blocPlanning(lignes) + '<h2 class="rubrique">Tes matières</h2>';
     var ORDRE_DOM = ['Maths', 'Physique', 'Informatique', 'Autre'], plis = lire(CLE_PLIS, {}), annees = {};
     ordre.forEach(function (m) {
       var a = m.annee || 'Mes cours', d = m.domaine || 'Autre';
@@ -517,6 +595,7 @@
       html += '</details>';
     });
     vue.innerHTML = html + '<p class="info centre">Mis à jour le ' + esc(D.maj) + '</p>';
+    remplirTrouves();
     mesFiches(''); // prépare les titres de mes fiches pour la recherche
     vue.querySelectorAll('details.pli').forEach(function (d) {
       d.addEventListener('toggle', function () { var pl = lire(CLE_PLIS, {}); pl[d.dataset.cle] = d.open; ecrire(CLE_PLIS, pl); });
@@ -791,21 +870,42 @@
     var n = nom.replace(/\.[^.]+$/, '');
     return /(^|[^A-Za-z])(DE|DS|DST|CE|TD|TP)([^A-Za-z]|$)/.test(n) || /devoir|examen|exam([^a-z]|$)|mock|mid ?term|partiel|annale|contr[ôo]le|interro|exercices?|exercises?|(^|[^a-z])exos?([^a-z]|$)/i.test(n);
   }
-  function formulaireAjout(m, corps) {
-    corps.innerHTML = '<label class="depot"><strong>Choisir un fichier</strong><br>Dépose-le ici ou clique (PDF, Word, PowerPoint)<input type="file" hidden></label><div class="formulaire" hidden></div>';
+  // Cours trouvés sur le PC (OneNote, À ranger, Téléchargements) : gardés une minute, OneNote met quelques secondes à répondre.
+  var trouves = { quand: 0, liste: null };
+  function chargerTrouves(forcer) {
+    if (!APPLI_PC) return Promise.resolve([]);
+    if (!forcer && trouves.liste && Date.now() - trouves.quand < 60000) return Promise.resolve(trouves.liste);
+    return fetch('/api/suggestions').then(function (r) { return r.json(); }).then(function (j) {
+      trouves = { quand: Date.now(), liste: j.suggestions || [] };
+      return trouves.liste;
+    }).catch(function () { return []; });
+  }
+  var SOURCES = { onenote: 'OneNote', 'a-ranger': 'À ranger', telechargements: 'Téléchargements' };
+  function ligneTrouve(t, i) {
+    return '<button class="tuile trouve" data-trouve="' + i + '"><div class="etiquette">' + esc(SOURCES[t.source]) + (t.detail && t.source === 'onenote' ? ' · ' + esc(t.detail) : '') +
+      '</div><h2>' + esc(t.titre) + '</h2></button>';
+  }
+  function formulaireAjout(m, corps, choixDirect) {
+    corps.innerHTML = (APPLI_PC ? '<div id="aj-trouves"><p class="info">Je cherche dans OneNote, À ranger et Téléchargements…</p></div>' : '') +
+      '<label class="depot"><strong>Choisir un fichier</strong><br>Dépose-le ici ou clique (PDF, Word, PowerPoint)<input type="file" hidden></label><div class="formulaire" hidden></div>';
     var lab = corps.querySelector('.depot'), inp = lab.querySelector('input'), form = corps.querySelector('.formulaire');
     var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
     var dossiers = [];
     m.cours.forEach(function (c) { if (c.dossier && dossiers.indexOf(c.dossier) < 0) dossiers.push(c.dossier); });
     if (!dossiers.length) dossiers.push('Cours');
-    function choisi(f) {
+    function choisi(f, src) {
       if (!f) return;
       if (!/\.(pdf|docx|pptx)$/i.test(f.name)) { alert('Choisis un PDF, un Word (.docx) ou un PowerPoint (.pptx).'); return; }
-      var sug = suggestion(m, f.name), t0 = typeProbable(f.name);
+      var sug = suggestion(m, f.name), t0 = src && src.source === 'onenote' ? 1 : typeProbable(f.name);
+      var zt = document.getElementById('aj-trouves');
+      if (zt) zt.hidden = true;
       lab.hidden = true; form.hidden = false;
-      form.innerHTML = '<h3>' + esc(f.name) + '</h3>' +
-        '<fieldset class="champ types"><legend>C’est…</legend>' + TYPES_AJOUT.map(function (t, i) {
-          return '<label><input type="radio" name="aj-type" value="' + i + '"' + (i === t0 ? ' checked' : '') + '> ' + t[1] + '</label>';
+      // Page OneNote : seulement « transcrire » ou « garder tel quel » (c'est ton cours, écrit à la main).
+      var types = src && src.source === 'onenote' ? [[1, 'Transcrire l’écriture (Claude la recopie à côté du manuscrit)'], [2, 'Garder tel quel (le PDF de la page, sans transcription)']]
+        : TYPES_AJOUT.map(function (t, i) { return [i, t[1]]; });
+      form.innerHTML = '<h3>' + esc(src ? src.titre : f.name) + (src ? ' <span class="meta">(' + esc(SOURCES[src.source]) + ')</span>' : '') + '</h3>' +
+        '<fieldset class="champ types"><legend>' + (src && src.source === 'onenote' ? 'Que faire de cette page ?' : 'C’est…') + '</legend>' + types.map(function (t) {
+          return '<label><input type="radio" name="aj-type" value="' + t[0] + '"' + (t[0] === t0 ? ' checked' : '') + '> ' + t[1] + '</label>';
         }).join('') + '</fieldset>' +
         '<label class="champ" id="aj-dossier-l">Dossier des cours du prof<select id="aj-dossier">' + dossiers.map(function (d) { return '<option>' + esc(d) + '</option>'; }).join('') + '</select></label>' +
         '<label class="champ" id="aj-chap-l">Chapitre<select id="aj-chap"><option value="">Le ranger tout seul (d’après le nom)</option>' +
@@ -842,10 +942,17 @@
           (t !== 'fiche' && !nouveau ? '&chap=' + encodeURIComponent(selChap.value) : '') + (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '') +
           (t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? '&x=' + encodeURIComponent(form.querySelector('#aj-exo').value) : '') +
           (form.querySelector('#aj-preparer').checked ? '&preparer=1' : '');
-        form.innerHTML = '<p class="info">Ajout de « ' + esc(f.name) + ' »…</p>';
-        f.arrayBuffer().then(function (buf) {
-          return fetch('/api/ajouter' + q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
-        }).then(function (r) { return r.json(); }).then(function (j) {
+        form.innerHTML = '<p class="info">' + (src && src.source === 'onenote' ? 'OneNote exporte la page en PDF…' : 'Ajout de « ' + esc(f.name) + ' »…') + '</p>';
+        var envoi = src ? fetch('/api/importer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+            source: src.source, id: src.id, titre: src.titre, m: m.chemin, type: t, dossier: t === 'prof' ? form.querySelector('#aj-dossier').value : '',
+            chap: t !== 'fiche' && !nouveau ? selChap.value : '', chapNouveau: nouveau,
+            x: t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? [form.querySelector('#aj-exo').value] : [],
+            preparer: form.querySelector('#aj-preparer').checked }) })
+          : f.arrayBuffer().then(function (buf) {
+            return fetch('/api/ajouter' + q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
+          });
+        envoi.then(function (r) { return r.json(); }).then(function (j) {
+          if (src) trouves.quand = 0;  // la liste des trouvés change
           if (!j.ok) throw new Error(j.erreur);
           form.innerHTML = '<div class="bandeau ok"><strong>Ajouté : ' + esc(j.fichier) + '</strong>' +
             (j.tache ? '<br>Claude transcrit ton manuscrit. Tu peux fermer cette fenêtre : la transcription apparaîtra à côté du manuscrit quand elle sera finie.<ul class="pc-outils" id="aj-avancement"></ul>' : '') +
@@ -856,6 +963,7 @@
             if (ev.type === 'fin') bandeauClaude('<strong>' + (ev.etat === 'fini' ? 'Transcription finie' : 'Transcription arrêtée') + '</strong><br>' + esc(j.fichier), 10000);
           });
           form.querySelector('#aj-autre').onclick = function () { formulaireAjout(matiere(m.id) || m, corps); };
+          if (zt) zt.remove();
           return rechargerDonnees();
         }).catch(function (e) {
           form.innerHTML = '<div class="bandeau urgent"><strong>Pas ajouté.</strong><br>' + esc(e.message) + '</div>';
@@ -863,12 +971,29 @@
       };
     }
     inp.onchange = function () { choisi(inp.files[0]); };
+    function prendre(t) { choisi({ name: t.source === 'onenote' ? t.titre + '.pdf' : t.id }, t); }
+    if (choixDirect) prendre(choixDirect);
+    else chargerTrouves().then(function (l) {
+      var zt = document.getElementById('aj-trouves');
+      if (!zt) return;
+      var ici = l.filter(function (t) { return t.matiere === m.chemin; }), ailleurs = l.filter(function (t) { return t.matiere !== m.chemin; });
+      zt.innerHTML = (ici.length ? '<h3 class="rubrique">Trouvé sur ton PC pour ' + esc(m.nom) + '</h3><div class="grille">' + ici.map(function (t) { return ligneTrouve(t, l.indexOf(t)); }).join('') + '</div>' : '') +
+        (ailleurs.length ? '<details class="sous"><summary>Autres trouvés <span class="nb">' + ailleurs.length + '</span></summary><div class="grille">' +
+          ailleurs.map(function (t) { return ligneTrouve(t, l.indexOf(t)); }).join('') + '</div></details>' : '') +
+        (!l.length ? '' : '<p class="info">Ou un autre fichier :</p>');
+      zt.querySelectorAll('[data-trouve]').forEach(function (b) { b.onclick = function () { prendre(l[+b.dataset.trouve]); }; });
+    });
     lab.addEventListener('dragover', function (e) { e.preventDefault(); lab.classList.add('survol'); });
     lab.addEventListener('dragleave', function () { lab.classList.remove('survol'); });
     lab.addEventListener('drop', function (e) { e.preventDefault(); lab.classList.remove('survol'); choisi(e.dataTransfer.files[0]); });
   }
   var ajoutMatiere = null;
   function boutonAjouter(m) { ajoutMatiere = m; }
+  function ouvrirAjout(m, element) {
+    document.querySelector('#fenetre-ajout h2').textContent = 'Ajouter à ' + m.nom;
+    formulaireAjout(m, document.getElementById('ajout-corps'), element);
+    fenetreAjout.showModal();
+  }
   if (bAjout) bAjout.onclick = function () {
     var corps = document.getElementById('ajout-corps'), titreF = document.querySelector('#fenetre-ajout h2');
     function pour(m) { titreF.textContent = 'Ajouter à ' + m.nom; formulaireAjout(m, corps); }
@@ -1813,12 +1938,15 @@
     var nav = document.getElementById('classeur');
     if (nav) {
       var annee = '';
-      nav.innerHTML = '<a class="marque" href="#/">Révision Efrei</a>' + rangees().map(function (m) {
+      nav.innerHTML = '<div class="classeur-tete"><a class="marque" href="#/">' + NOM + '</a><button class="icone" id="replier" aria-label="Replier la liste des matières" aria-expanded="true" title="Replier">«</button></div>' + rangees().map(function (m) {
         var t = m.annee !== annee ? '<h2>' + esc(m.annee || 'Mes cours') + '</h2>' : '';
         annee = m.annee;
         return t + '<a class="mat' + (m === mc ? ' actif" aria-current="page' : '') + '" href="#/m/' + m.id + '">' + esc(m.nom) + '</a>';
       }).join('');
     }
+    var replie = lire(CLE_REPLIE, false);
+    document.getElementById('appli').classList.toggle('replie', replie);
+    document.getElementById('deplier').hidden = !replie;
     var bas = document.getElementById('bas');
     if (!bas) return;
     var cible = mc || matiere(lire(CLE_DERNIERE, '')) || rangees()[0];
@@ -1829,6 +1957,10 @@
       a.classList.toggle('actif', k === 'accueil' ? p[0] !== 'm' : !!mc && p[2] === k);
     });
   }
+  var CLE_REPLIE = 'revisions-classeur-replie';
+  function replier(oui) { ecrire(CLE_REPLIE, oui); cadre(morceaux()); (oui ? document.getElementById('deplier') : document.getElementById('replier')).focus(); }
+  document.getElementById('classeur').addEventListener('click', function (e) { if (e.target.closest('#replier')) replier(true); });
+  document.getElementById('deplier').onclick = function () { replier(false); };
   document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
   function route() {
     var p = morceaux();

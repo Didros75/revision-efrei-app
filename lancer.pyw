@@ -1,4 +1,4 @@
-"""Ce que lance l'icône « Révision Efrei » (avec pythonw : aucune console).
+"""Ce que lance l'icône « MyStudies » (avec pythonw : aucune console).
 
 Démarre le pont s'il ne tourne pas (il reste en fond après), puis ouvre l'appli dans sa propre fenêtre (pywebview,
 moteur Edge WebView2 de Windows) avec son icône dans la barre des tâches.
@@ -29,7 +29,7 @@ def pont_ok() -> bool:
 
 
 def message(texte: str):
-    ctypes.windll.user32.MessageBoxW(None, texte, "Révision Efrei", 0x10)
+    ctypes.windll.user32.MessageBoxW(None, texte, "MyStudies", 0x10)
 
 
 if not pont_ok():
@@ -48,7 +48,7 @@ if not pont_ok():
 
 # Notre propre identité dans la barre des tâches (sinon Windows regroupe la fenêtre avec Python).
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Efrei.RevisionEfrei")
-webview.create_window("Révision Efrei", f"http://127.0.0.1:{PORT}/app/", width=1280, height=860, min_size=(380, 500),
-                      text_select=True, zoomable=True, background_color="#F6F7F9")
+webview.create_window("MyStudies", f"http://127.0.0.1:{PORT}/app/", width=1280, height=860, min_size=(380, 500),
+                      text_select=True, zoomable=True, background_color="#22262D")
 DONNEES.mkdir(parents=True, exist_ok=True)
 webview.start(private_mode=False, storage_path=str(DONNEES), icon=str(ICI / "app" / "icone.ico"))

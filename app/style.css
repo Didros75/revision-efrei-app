@@ -353,3 +353,37 @@ dialog { max-height: calc(100vh - 40px); overflow-y: auto; }
 .case.prive { margin: 0 0 10px; }
 .liens-haut .case.prive { margin: 0; }
 #reg-site p, #reg-appli p { margin: 4px 0; }
+
+/* ---------- Accueil : tableau de bord ---------- */
+.dash { margin: 0 0 22px; }
+.dash-tete { padding: 10px 0 18px; }
+.dash-date { margin: 0; color: var(--doux); font-size: .9em; }
+.dash-date::first-letter { text-transform: uppercase; }
+.dash-salut { margin: 2px 0 4px; font-size: 2.1em; font-weight: 700; letter-spacing: -.01em; }
+.dash-phrase { margin: 0; color: var(--doux); font-size: 1.05em; }
+.dash-cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.dash-carte { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 12px; background: var(--feuille); border: 1px solid var(--trait);
+  color: var(--encre); text-decoration: none; }
+a.dash-carte:hover { border-color: var(--accent); }
+.dash-carte .bouton-lien { margin: 4px 4px 0 0; align-self: flex-start; }
+.dash-label { font-size: .85em; color: var(--doux); }
+.dash-chiffre { font-size: 2.4em; font-weight: 700; line-height: 1.1; color: var(--accent-texte); }
+.dash-controle { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--feuille)); }
+.dash-controle.urgent { border-color: var(--mauvais); background: color-mix(in srgb, var(--mauvais) 14%, var(--feuille)); }
+.dash-controle.urgent .dash-chiffre { color: var(--mauvais); }
+.dash-matiere { font-size: 1.4em; }
+#dash-trouves .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; background: none; border: 0; }
+.trouve-dash { flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid var(--trait) !important; border-radius: 10px; background: var(--feuille); }
+.trouve-dash h2 { flex: none; }
+.trouve-dash .bouton { padding: 5px 12px; font-size: .9em; }
+button.tuile.trouve { color: inherit; }
+:root[data-cases-clair="1"] :is(.dash-carte, .trouve-dash) { --encre: #1f2633; --doux: #5d6677; --trait: #e3e6ec; color: var(--encre); }
+:root[data-cases-clair="0"] :is(.dash-carte, .trouve-dash) { --encre: #e8ebf0; --doux: #a3abb8; --trait: #3a404b; color: var(--encre); }
+
+/* Colonne des matières repliable (PC) */
+.classeur-tete { display: flex; align-items: center; justify-content: space-between; }
+.classeur-tete .marque { padding-bottom: 4px !important; }
+#replier { min-width: 30px; height: 30px; font-size: 18px; }
+#appli.replie { grid-template-columns: minmax(0, 1fr); }
+#appli.replie #classeur { display: none; }
+@media (max-width: 899px) { #deplier { display: none !important; } }
