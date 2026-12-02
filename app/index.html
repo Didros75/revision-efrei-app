@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Révision Efrei</title>
-<meta name="theme-color" content="#f6f7f9">
+<meta name="theme-color" content="#22262d">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Révision Efrei">
@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="appli">
+<nav id="classeur" aria-label="Matières"></nav>
 <div id="page">
     <header id="haut">
       <button id="retour" class="icone" aria-label="Retour" hidden>‹</button>
@@ -25,6 +27,8 @@
     </header>
     <main id="vue" aria-live="polite"></main>
 </div>
+</div>
+<nav id="bas" aria-label="Navigation"><a href="#/" data-bas="accueil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Accueil</a><a href="#/" data-bas="revisions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/></svg>Révisions</a><a href="#/" data-bas="entrainements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Entraînements</a><a href="#" data-bas="claude"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6 6 18"/></svg>Claude</a></nav>
 <aside id="panneau-claude" aria-label="Claude" hidden>
   <div class="pc-tete"><strong>Claude</strong><select id="pc-matiere" aria-label="Matière"></select><button class="icone" id="pc-fermer" aria-label="Fermer">✕</button></div>
   <div class="pc-barre"><select id="pc-conv" aria-label="Conversation"></select></div>

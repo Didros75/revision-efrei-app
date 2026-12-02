@@ -1,40 +1,54 @@
-/* Révision Efrei : clair et calme. Une seule couleur (--accent), choisie dans Réglages. */
+/* Révision Efrei : « Ardoise ». Fond, cases et couleur d'accent se choisissent dans Réglages ;
+   le texte passe en clair ou en foncé tout seul (data-clair sur le fond, data-cases-clair sur les cases). */
 :root {
-  --accent: #1f4e9c;
-  --papier: #f6f7f9;
-  --feuille: #ffffff;
-  --encre: #1f2633;
-  --doux: #5d6677;
-  --trait: #e3e6ec;
-  --accent-doux: color-mix(in srgb, var(--accent) 10%, var(--feuille));
-  --bon: #2f7a4b;
-  --bon-doux: #e0f1e6;
-  --mauvais: #b33a2f;
-  --mauvais-doux: #f8e2df;
+  --papier: #22262d;
+  --feuille: #2c313a;
+  --accent: #4fc1a6;
+  --sur-accent: #11181f;
+  --encre: #e8ebf0;
+  --doux: #a3abb8;
+  --trait: #3a404b;
+  --accent-texte: var(--accent);
+  --accent-doux: color-mix(in srgb, var(--accent) 20%, var(--feuille));
+  --bon: #6cc58a; --bon-doux: #1d3527; --mauvais: #e9786a; --mauvais-doux: #3d2220;
   --m: var(--accent);
   --echelle: 1;
   --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --lecture: "Sitka Text", Sitka, Charter, "Iowan Old Style", Georgia, serif;
-  color-scheme: light;
-}
-/* Sombre : seulement si choisi dans Réglages (ou « Comme Windows »). L'accent est éclairci pour rester lisible. */
-:root[data-theme="dark"], :root[data-theme="auto-dark"] {
-  --papier: #1b1e24; --feuille: #23272f; --encre: #e8ebf0; --doux: #a3abb8; --trait: #343a45;
-  --accent-clair: color-mix(in srgb, var(--accent) 55%, white);
-  --accent-doux: color-mix(in srgb, var(--accent) 22%, var(--feuille));
-  --bon: #6cc58a; --bon-doux: #1d3527; --mauvais: #e9786a; --mauvais-doux: #3d2220;
   color-scheme: dark;
 }
-:root[data-theme="dark"] a, :root[data-theme="auto-dark"] a { color: var(--accent-clair); }
+:root[data-clair="1"] {
+  --encre: #1f2633; --doux: #5d6677; --trait: #e3e6ec;
+  --accent-texte: color-mix(in srgb, var(--accent) 62%, black);
+  --bon: #2f7a4b; --bon-doux: #e0f1e6; --mauvais: #b33a2f; --mauvais-doux: #f8e2df;
+  color-scheme: light;
+}
+/* Ce qui est posé sur une case prend le texte adapté à la couleur des cases. */
+:root[data-cases-clair="1"] :is(.grille, .contenu, .bandeau, .formulaire, .choix-qcm, .face, .depot, .org-chap, #panneau-claude, dialog, .segment, .bouton.second, .chercher, .pc-msg.moi) {
+  --encre: #1f2633; --doux: #5d6677; --trait: #e3e6ec; --accent-texte: color-mix(in srgb, var(--accent) 62%, black); color: var(--encre);
+}
+:root[data-cases-clair="0"] :is(.grille, .contenu, .bandeau, .formulaire, .choix-qcm, .face, .depot, .org-chap, #panneau-claude, dialog, .segment, .bouton.second, .chercher, .pc-msg.moi) {
+  --encre: #e8ebf0; --doux: #a3abb8; --trait: #3a404b; --accent-texte: var(--accent); color: var(--encre);
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; background: var(--papier); color: var(--encre); }
 body { font: 15px/1.5 var(--ui); -webkit-text-size-adjust: 100%; padding-bottom: env(safe-area-inset-bottom); }
-a { color: var(--accent); }
+a { color: var(--accent-texte); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-#page { min-width: 0; max-width: 1040px; margin: 0 auto; }
+#appli { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+#page { min-width: 0; max-width: 1040px; width: 100%; margin: 0 auto; }
+/* PC : les matières à gauche (maquette B) */
+#classeur { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 14px 10px; background: var(--feuille); border-right: 1px solid var(--trait); }
+#classeur .marque { display: block; padding: 4px 8px 14px; font-weight: 650; color: var(--encre); text-decoration: none; }
+#classeur h2 { font-size: 12px; font-weight: 500; color: var(--doux); margin: 12px 8px 4px; }
+#classeur a.mat { display: block; padding: 6px 10px; border-radius: 8px; color: var(--encre); text-decoration: none; margin-bottom: 2px; }
+#classeur a.mat:hover { background: var(--accent-doux); }
+#classeur a.mat.actif { background: var(--accent); color: var(--sur-accent); font-weight: 600; }
+/* Téléphone : barre du bas */
+#bas { display: none; }
 header {
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px;
   padding: calc(10px + env(safe-area-inset-top)) 20px 10px; background: var(--papier);
@@ -45,12 +59,11 @@ header h1 { font-size: 20px; font-weight: 650; margin: 0 8px 0 0; flex: 1; overf
   border: 0; background: transparent; color: var(--doux); cursor: pointer; font: inherit;
   min-width: 38px; height: 38px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
 }
-.icone:hover { background: var(--accent-doux); color: var(--accent); }
+.icone:hover { background: var(--accent-doux); color: var(--accent-texte); }
 .icone svg { width: 21px; height: 21px; }
 #retour { font-size: 26px; line-height: 1; padding-bottom: 3px; color: var(--encre); }
 #installer { font-size: 13px; font-weight: 600; padding: 0 12px; background: var(--accent); color: var(--feuille); }
-#claude { color: #c2603a; }
-#claude:hover { background: #f8e9e2; }
+#claude { color: #e0855f; }
 
 main { width: 100%; padding: 18px 24px 60px; font-size: calc(15px * var(--echelle)); }
 .info { color: var(--doux); font-size: .9em; margin: 4px 0 14px; }
@@ -71,7 +84,7 @@ main { width: 100%; padding: 18px 24px 60px; font-size: calc(15px * var(--echell
 .segment { display: inline-flex; gap: 0; margin: 0 0 14px; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; flex-wrap: wrap; }
 .segment button { border: 0; background: var(--feuille); color: var(--doux); padding: 7px 14px; font: inherit; font-size: .92em; cursor: pointer; }
 .segment button + button { border-left: 1px solid var(--trait); }
-.segment button.actif { background: var(--accent-doux); color: var(--accent); font-weight: 600; }
+.segment button.actif { background: var(--accent-doux); color: var(--accent-texte); font-weight: 600; }
 
 /* ---------- listes : des lignes, comme une table des matières ---------- */
 .grille { background: var(--feuille); border: 1px solid var(--trait); border-radius: 10px; overflow: hidden; }
@@ -153,7 +166,7 @@ textarea.chercher { resize: vertical; }
 
 .bouton {
   display: inline-block; border: 1px solid var(--accent); border-radius: 8px; padding: 10px 18px; font: inherit; font-weight: 600;
-  background: var(--accent); color: var(--feuille); cursor: pointer; text-decoration: none; text-align: center;
+  background: var(--accent); color: var(--sur-accent); cursor: pointer; text-decoration: none; text-align: center;
 }
 .bouton:hover { filter: brightness(1.08); }
 .bouton.second { background: var(--feuille); color: var(--encre); border-color: var(--trait); font-weight: 500; }
@@ -235,7 +248,7 @@ hr.trait { border: 0; border-top: 1px solid var(--trait); margin: 22px 0 6px; }
 .liens-haut { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
 .bouton-lien { display: inline-block; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--accent); font-weight: 600; font-size: .88em; text-decoration: none; }
 a.ref.bouton-lien { white-space: normal; text-decoration: none; }
-.repere { display: inline-block; margin: 14px 0 4px; padding: 1px 10px; border-radius: 999px; background: var(--accent); color: #fff; font-family: var(--ui); font-size: 12px; font-weight: 700; }
+.repere { display: inline-block; margin: 14px 0 4px; padding: 1px 10px; border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-family: var(--ui); font-size: 12px; font-weight: 700; }
 
 /* Fenêtre « Ajouter » */
 dialog { border: 1px solid var(--trait); border-radius: 12px; padding: 18px 20px; width: min(560px, calc(100vw - 24px)); background: var(--papier); color: var(--encre); }
@@ -244,6 +257,14 @@ dialog h2 { margin: 0 0 12px; font-size: 1.1em; }
 
 /* ---------- téléphone et petites fenêtres : pas de classeur à gauche, l'accueil le remplace ---------- */
 @media (max-width: 899px) {
+  #appli { display: block; }
+  #classeur { display: none; }
+  #bas { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; justify-content: space-around;
+         padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); background: var(--feuille); border-top: 1px solid var(--trait); }
+  #bas a { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--doux); text-decoration: none; font-size: 11px; min-width: 64px; }
+  #bas a.actif { color: var(--accent-texte); }
+  #bas svg { width: 22px; height: 22px; }
+  main { padding-bottom: 80px !important; }
   header { padding-left: 10px; padding-right: 8px; }
   header h1 { font-size: 18px; }
   main { padding: 14px 14px 40px; }
@@ -299,9 +320,9 @@ dialog { max-height: calc(100vh - 40px); overflow-y: auto; }
   display: flex; flex-direction: column; background: var(--feuille); border-left: 1px solid var(--trait);
   box-shadow: -8px 0 24px rgba(20, 28, 45, .08);
 }
-@media (min-width: 1180px) { body.avec-claude #page { margin-right: 440px; } }
+@media (min-width: 1180px) { body.avec-claude #appli { padding-right: 440px; } }
 .pc-tete { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--trait); }
-.pc-tete strong { color: #c2603a; }
+.pc-tete strong { color: #e0855f; }
 .pc-tete select, .pc-barre select { flex: 1; min-width: 0; font: inherit; font-size: .9em; padding: 5px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); }
 .pc-barre { display: flex; padding: 8px 16px 0; }
 .pc-perimetre { padding: 6px 16px 8px; border-bottom: 1px solid var(--trait); font-size: .9em; }

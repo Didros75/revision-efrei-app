@@ -356,21 +356,32 @@
     });
   }
 
-  // ---------- réglages : taille du texte, clair / sombre ----------
-  var ACCENTS = [['#1f4e9c', 'Bleu'], ['#3f7d63', 'Vert sauge'], ['#5a55a8', 'Violet'], ['#a14a3b', 'Brique'], ['#2c7a8c', 'Bleu canard'], ['#4b5563', 'Ardoise']];
+  // ---------- réglages : taille du texte, couleurs (fond, cases, accent) ----------
+  var FONDS = [['#22262d', 'Ardoise'], ['#1b1e24', 'Nuit'], ['#2a2833', 'Prune'], ['#f6f7f9', 'Clair'], ['#f3efe7', 'Papier']];
+  var CASES = [['#2c313a', 'Ardoise'], ['#363c48', 'Gris'], ['#1f232a', 'Sombre'], ['#ffffff', 'Blanc'], ['#eef1f5', 'Gris clair']];
+  var ACCENTS = [['#4fc1a6', 'Vert d’eau'], ['#6fa8ff', 'Bleu'], ['#f2c14e', 'Jaune'], ['#e98a6b', 'Corail'], ['#b39ddb', 'Lilas'], ['#1f4e9c', 'Bleu foncé']];
   function reglages() {
-    var r = lire(CLE_REG, {}), def = { taille: 1, theme: 'light', mode: 'retourner', accent: ACCENTS[0][0] };
-    Object.keys(def).forEach(function (k) { if (r[k] === undefined) r[k] = def[k]; });
+    var r = lire(CLE_REG, {}), def = { taille: 1, mode: 'retourner', fond: FONDS[0][0], cases: CASES[0][0], accent: ACCENTS[0][0] };
+    Object.keys(def).forEach(function (k) { if (!r[k] || (/^(fond|cases|accent)$/.test(k) && !/^#[0-9a-f]{6}$/i.test(r[k]))) r[k] = def[k]; });
     return r;
   }
-  var sombreWindows = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  function appliquerReglages() {
-    var r = reglages();
-    document.documentElement.setAttribute('data-theme', r.theme === 'auto' ? (sombreWindows && sombreWindows.matches ? 'auto-dark' : 'light') : r.theme);
-    document.documentElement.style.setProperty('--echelle', r.taille || 1);
-    if (/^#[0-9a-f]{6}$/i.test(r.accent)) document.documentElement.style.setProperty('--accent', r.accent);
+  function luminance(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    var c = [n >> 16, (n >> 8) & 255, n & 255].map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   }
-  if (sombreWindows && sombreWindows.addEventListener) sombreWindows.addEventListener('change', appliquerReglages);
+  function appliquerReglages() {
+    var r = reglages(), h = document.documentElement;
+    h.style.setProperty('--echelle', r.taille || 1);
+    h.style.setProperty('--papier', r.fond);
+    h.style.setProperty('--feuille', r.cases);
+    h.style.setProperty('--accent', r.accent);
+    h.style.setProperty('--sur-accent', luminance(r.accent) > 0.3 ? '#11181f' : '#ffffff');
+    h.setAttribute('data-clair', luminance(r.fond) > 0.4 ? '1' : '0');
+    h.setAttribute('data-cases-clair', luminance(r.cases) > 0.4 ? '1' : '0');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = r.fond;
+  }
   function changerReglage(cle, v) { var r = reglages(); r[cle] = v; ecrire(CLE_REG, r); appliquerReglages(); }
   appliquerReglages();
 
@@ -468,6 +479,7 @@
       var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
       var bouts = [];
       if (m.cours.length) bouts.push(pluriel(m.cours.length, 'cours').replace('courss', 'cours'));
+      if (m.mesCours.length) bouts.push(pluriel(m.mesCours.length, 'note') + ' à moi');
       if (m.fiches.length) bouts.push(pluriel(m.fiches.length, 'fiche'));
       if (m.cartes.length) bouts.push(pluriel(m.cartes.length, 'carte') + ' (' + maitrise(m.cartes, s) + ' % maîtrisé)');
       if (m.qcm.length) bouts.push(pluriel(m.qcm.length, 'QCM').replace('QCMs', 'QCM'));
@@ -1435,6 +1447,11 @@
   function pageReglages() {
     entete('Réglages', true);
     var r = reglages();
+    function nuancier(cle, titreN, liste) {
+      return '<h2 class="rubrique">' + titreN + '</h2><div class="nuancier">' + liste.map(function (a) {
+        return '<button class="pastille-couleur' + (r[cle] === a[0] ? ' actif' : '') + '" data-couleur="' + cle + '" data-v="' + a[0] + '" style="background:' + a[0] + '" aria-label="' + a[1] + '" title="' + a[1] + '"></button>';
+      }).join('') + '<label class="couleur-libre" title="Choisir une autre couleur"><input type="color" data-libre="' + cle + '" value="' + esc(r[cle]) + '"> Autre…</label></div>';
+    }
     function choix(cle, options) {
       return '<div class="segment">' + options.map(function (o) {
         return '<button data-cle="' + cle + '" data-v="' + o[0] + '"' + (String(r[cle]) === String(o[0]) ? ' class="actif"' : '') + '>' + o[1] + '</button>';
@@ -1442,10 +1459,7 @@
     }
     vue.innerHTML =
       '<h2 class="rubrique">Taille du texte</h2>' + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
-      '<h2 class="rubrique">Fond</h2>' + choix('theme', [['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Comme l’appareil']]) +
-      '<h2 class="rubrique">Couleur de l’appli</h2><div class="nuancier">' + ACCENTS.map(function (a) {
-        return '<button class="pastille-couleur' + (r.accent === a[0] ? ' actif' : '') + '" data-accent="' + a[0] + '" style="background:' + a[0] + '" aria-label="' + a[1] + '" title="' + a[1] + '"></button>';
-      }).join('') + '<label class="couleur-libre" title="Choisir une autre couleur"><input type="color" id="accent-libre" value="' + esc(r.accent) + '"> Autre…</label></div>' +
+      nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
       (APPLI_PC ? '<p class="info">Ta progression (cartes, scores des QCM) reste sur ce PC.</p>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
@@ -1458,10 +1472,11 @@
         pageReglages();
       };
     });
-    vue.querySelectorAll('[data-accent]').forEach(function (b) { b.onclick = function () { changerReglage('accent', b.dataset.accent); pageReglages(); }; });
-    var libre = document.getElementById('accent-libre');
-    libre.oninput = function () { changerReglage('accent', libre.value); };
-    libre.onchange = function () { pageReglages(); };
+    vue.querySelectorAll('[data-couleur]').forEach(function (b) { b.onclick = function () { changerReglage(b.dataset.couleur, b.dataset.v); pageReglages(); }; });
+    vue.querySelectorAll('[data-libre]').forEach(function (inp) {
+      inp.oninput = function () { changerReglage(inp.dataset.libre, inp.value); };
+      inp.onchange = function () { pageReglages(); };
+    });
   }
 
   // ---------- Claude dans l'appli : un panneau à droite (mode Cours, chapitres cochés, conversations gardées) ----------
@@ -1630,8 +1645,34 @@
 
   // ---------- navigation ----------
   function morceaux() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
+  // Maquette B : les matières à gauche (PC) et une barre en bas (téléphone).
+  var CLE_DERNIERE = 'revisions-derniere-matiere';
+  function cadre(p) {
+    var mc = p[0] === 'm' ? matiere(p[1]) : null;
+    if (mc) ecrire(CLE_DERNIERE, mc.id);
+    var nav = document.getElementById('classeur');
+    if (nav) {
+      var annee = '';
+      nav.innerHTML = '<a class="marque" href="#/">Révision Efrei</a>' + rangees().map(function (m) {
+        var t = m.annee !== annee ? '<h2>' + esc(m.annee || 'Mes cours') + '</h2>' : '';
+        annee = m.annee;
+        return t + '<a class="mat' + (m === mc ? ' actif" aria-current="page' : '') + '" href="#/m/' + m.id + '">' + esc(m.nom) + '</a>';
+      }).join('');
+    }
+    var bas = document.getElementById('bas');
+    if (!bas) return;
+    var cible = mc || matiere(lire(CLE_DERNIERE, '')) || rangees()[0];
+    bas.querySelector('[data-bas="claude"]').hidden = !APPLI_PC;
+    bas.querySelectorAll('a').forEach(function (a) {
+      var k = a.dataset.bas;
+      if (k === 'revisions' || k === 'entrainements') a.href = cible ? '#/m/' + cible.id + '/' + k : '#/';
+      a.classList.toggle('actif', k === 'accueil' ? p[0] !== 'm' : !!mc && p[2] === k);
+    });
+  }
+  document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
   function route() {
     var p = morceaux();
+    cadre(p);
     if (p[0] === 'chercher') return pageRecherche();
     if (p[0] === 'reglages') return pageReglages();
     if (p[0] !== 'm') return accueil();
