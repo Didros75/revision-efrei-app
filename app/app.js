@@ -965,13 +965,14 @@
           (t !== 'fiche' && !nouveau ? '&chap=' + encodeURIComponent(selChap.value) : '') + (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '') +
           (t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? '&x=' + encodeURIComponent(form.querySelector('#aj-exo').value) : '') +
           (form.querySelector('#aj-preparer').checked ? '&preparer=1' : '');
+        // Les choix sont lus AVANT de remplacer le formulaire par le message d'attente.
+        var choix = { source: src && src.source, id: src && src.id, titre: src && src.titre, m: m.chemin, type: t, dossier: t === 'prof' ? form.querySelector('#aj-dossier').value : '',
+          chap: t !== 'fiche' && !nouveau ? selChap.value : '', chapNouveau: nouveau,
+          x: t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? [form.querySelector('#aj-exo').value] : [],
+          preparer: form.querySelector('#aj-preparer').checked };
         form.innerHTML = '<p class="info">' + (src && src.source === 'onenote' ? 'OneNote exporte la page en PDF…' : 'Ajout de « ' + esc(f.name) + ' »…') + '</p>';
         var arret = new AbortController(), minuteur = setTimeout(function () { arret.abort(); }, 180000);  // jamais d'attente sans fin
-        var envoi = src ? fetch('/api/importer', { method: 'POST', signal: arret.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-            source: src.source, id: src.id, titre: src.titre, m: m.chemin, type: t, dossier: t === 'prof' ? form.querySelector('#aj-dossier').value : '',
-            chap: t !== 'fiche' && !nouveau ? selChap.value : '', chapNouveau: nouveau,
-            x: t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? [form.querySelector('#aj-exo').value] : [],
-            preparer: form.querySelector('#aj-preparer').checked }) })
+        var envoi = src ? fetch('/api/importer', { method: 'POST', signal: arret.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(choix) })
           : f.arrayBuffer().then(function (buf) {
             return fetch('/api/ajouter' + q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
           });
