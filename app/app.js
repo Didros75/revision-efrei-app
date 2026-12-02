@@ -966,7 +966,8 @@
           (t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? '&x=' + encodeURIComponent(form.querySelector('#aj-exo').value) : '') +
           (form.querySelector('#aj-preparer').checked ? '&preparer=1' : '');
         form.innerHTML = '<p class="info">' + (src && src.source === 'onenote' ? 'OneNote exporte la page en PDF…' : 'Ajout de « ' + esc(f.name) + ' »…') + '</p>';
-        var envoi = src ? fetch('/api/importer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        var arret = new AbortController(), minuteur = setTimeout(function () { arret.abort(); }, 180000);  // jamais d'attente sans fin
+        var envoi = src ? fetch('/api/importer', { method: 'POST', signal: arret.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
             source: src.source, id: src.id, titre: src.titre, m: m.chemin, type: t, dossier: t === 'prof' ? form.querySelector('#aj-dossier').value : '',
             chap: t !== 'fiche' && !nouveau ? selChap.value : '', chapNouveau: nouveau,
             x: t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? [form.querySelector('#aj-exo').value] : [],
@@ -974,7 +975,7 @@
           : f.arrayBuffer().then(function (buf) {
             return fetch('/api/ajouter' + q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
           });
-        envoi.then(function (r) { return r.json(); }).then(function (j) {
+        envoi.then(function (r) { clearTimeout(minuteur); return r.json(); }).then(function (j) {
           if (src) trouves.quand = 0;  // la liste des trouvés change
           if (!j.ok) throw new Error(j.erreur);
           form.innerHTML = '<div class="bandeau ok"><strong>Ajouté : ' + esc(j.fichier) + '</strong>' +
@@ -989,7 +990,12 @@
           if (zt) zt.remove();
           return rechargerDonnees();
         }).catch(function (e) {
-          form.innerHTML = '<div class="bandeau urgent"><strong>Pas ajouté.</strong><br>' + esc(e.message) + '</div>';
+          clearTimeout(minuteur);
+          var msg = e.name === 'AbortError' ? 'Pas de réponse au bout de 3 minutes. Ouvre OneNote (ferme ce qu’il affiche), puis réessaie.'
+            : e instanceof TypeError ? 'L’appli n’arrive pas à joindre ton PC (pont arrêté ?). Ferme et rouvre MyStudies, puis réessaie.' : e.message;
+          form.innerHTML = '<div class="bandeau urgent"><strong>Pas ajouté.</strong><br>' + esc(msg) + '</div>' +
+            '<div class="boutons"><button class="bouton second" id="aj-reessayer">Réessayer</button></div>';
+          form.querySelector('#aj-reessayer').onclick = function () { formulaireAjout(m, corps, src); };
         });
       };
     }

@@ -97,9 +97,12 @@ def exporter_onenote(page_id: str) -> bytes:
         raise ValueError("identifiant OneNote refusé")
     sortie = Path(tempfile.gettempdir()) / "mystudies-onenote" / f"{uuid.uuid4().hex}.pdf"
     try:
-        r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ONENOTE_PS1), "exporter", page_id, str(sortie)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ONENOTE_PS1), "exporter", page_id, str(sortie)],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            raise OSError("OneNote ne répond pas (2 min) : ouvre OneNote, ferme les fenêtres qu'il affiche, puis réessaie.") from None
         if not sortie.exists():
             raise OSError(f"OneNote n'a pas produit le PDF. {r.stdout.strip()[-200:]}")
         return sortie.read_bytes()
