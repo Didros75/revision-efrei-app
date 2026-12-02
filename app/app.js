@@ -569,12 +569,44 @@
   // Organiser les chapitres (appli PC) : renommer, fusionner, déplacer un support, à la souris.
   // Enregistré dans <matière>/_liens.json (clé « chapitres ») par le pont ; les fichiers restent la seule source de vérité.
   var enOrganisation = {};
-  function rechargerDonnees() {
+  function rechargerDonnees(sansAffichage) {
     return fetch('/api/donnees').then(function (r) { return r.json(); }).then(function (j) {
       if (j.ok === false) throw new Error(j.erreur);
       D = j; cacheChap = {}; index = null;
-      route();
+      if (!sansAffichage) route();
     });
+  }
+
+  // Synchronisation : quand un fichier change dans Claude_Modes/Cours (mod, Claude, explorateur…), l'appli suit.
+  // Pages de listes : remises à jour sur place. Lecture, cartes, QCM : rien ne bouge, un bandeau propose d'actualiser.
+  function pageCalme() {
+    var p = morceaux();
+    if (document.querySelector('dialog[open]') || document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return false;
+    if (p[0] !== 'm') return p[0] !== 'reglages';
+    var m = matiere(p[1]);
+    return !p[2] || (ONGLETS.some(function (o) { return o[0] === p[2]; }) && !(m && enOrganisation[m.id]));
+  }
+  function suivreLesFichiers() {
+    if (!APPLI_PC) return;
+    var enCours = false;
+    setInterval(function () {
+      if (document.hidden || enCours) return;
+      enCours = true;
+      fetch('/api/version').then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.v || j.v === D.v) return;
+        return rechargerDonnees(true).then(function () {
+          if (pageCalme()) {
+            var y = window.scrollY;
+            route();
+            window.scrollTo(0, y);
+          } else {
+            bandeauClaude('<strong>Tes cours ont changé</strong><br><a href="#" id="actualiser">Actualiser</a> (tu restes sur cette page)', 15000);
+            var a = document.getElementById('actualiser');
+            if (a) a.onclick = function (e) { e.preventDefault(); document.getElementById('bandeau-claude').remove(); route(); };
+          }
+        });
+      }).catch(function () { /* pont arrêté un instant : on réessaie au prochain tour */ }).then(function () { enCours = false; });
+    }, 4000);
   }
   function organiser(m, corps) {
     var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
@@ -1452,6 +1484,7 @@
       if (j.ok === false) throw new Error(j.erreur);
       D = j;
       route();
+      suivreLesFichiers();
     }).catch(function (e) {
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
         '<br>Vérifie que Claude_Modes est bien dans OneDrive\\Documents, puis recharge la page (F5).</div>';

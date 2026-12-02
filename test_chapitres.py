@@ -69,6 +69,15 @@ class Groupes(unittest.TestCase):
         g = s.grouper(m, [])
         self.assertEqual(g[-1], {"id": "perso:annexes", "titre": "Annexes", "parties": ["|Annexe sans numero|1"], "perso": True})
 
+    def test_commande_pour_le_mod(self):
+        import json, subprocess
+        m = matiere(("Chp2.1 Regression", None), ("Chp2.2 Suite", None))
+        m["organisation"] = [{"id": "auto:2", "titre": "Régression", "parties": []}]
+        r = subprocess.run([sys.executable, s.__file__, "grouper"], input=json.dumps(m).encode("utf-8"), capture_output=True)
+        rep = json.loads(r.stdout.decode().splitlines()[-1])
+        self.assertTrue(rep["ok"])
+        self.assertEqual([(g["titre"], len(g["parties"])) for g in rep["groupes"]], [("Régression", 2)])
+
     def test_organisation_abimee_ignoree(self):
         g = s.grouper(matiere(("Chp1 Intro", None)), [None, "x", {"id": 3}, {"id": "a", "titre": "A", "parties": "pas une liste"}])
         self.assertEqual([x["titre"] for x in g], ["Chapitre 1 : Intro"])

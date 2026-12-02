@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -50,6 +51,68 @@ def fichier(h, racine: Path, rel: str):
     if type_.startswith("text/") or type_.startswith("application/json") or type_.endswith("+json"):
         type_ += "; charset=utf-8"
     envoyer(h, 200, p.read_bytes(), type_)
+
+
+# ---------- données en direct : relues seulement quand un fichier de Claude_Modes/Cours change ----------
+_construction = threading.Lock()  # site_revision.construire n'est pas réentrant (listes globales)
+_etat = {"empreinte": None, "gen": 0, "donnees": None, "fond": False}
+
+
+def empreinte(racine: Path) -> str:
+    """Résumé de tous les fichiers de Cours (nom, taille, date) : change dès qu'on ajoute, modifie, renomme ou supprime."""
+    n, somme, pile = 0, 0, [str(racine / "Cours")]
+    while pile:
+        try:
+            entrees = os.scandir(pile.pop())
+        except OSError:
+            continue
+        with entrees:
+            for e in entrees:
+                if e.is_dir(follow_symlinks=False):
+                    pile.append(e.path)
+                elif not e.name.endswith(".tmp"):
+                    st = e.stat(follow_symlinks=False)
+                    n += 1
+                    somme = (somme + zlib.crc32(f"{e.path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", "replace"))) % 2**64
+    return f"{n}-{somme}"
+
+
+def version(racine: Path) -> str:
+    return f"{empreinte(racine)}:{_etat['gen']}"
+
+
+def _publier(e: str, d: dict):
+    _etat.update(empreinte=e, donnees=d, gen=_etat["gen"] + 1)
+    d["v"] = f"{e}:{_etat['gen']}"
+
+
+def _convertir_en_fond(racine: Path):
+    """PowerPoint → PDF en arrière-plan ; l'appli se met à jour toute seule quand c'est fini (la version change)."""
+    try:
+        with _construction:
+            e = empreinte(racine)
+            d = site_revision.construire(racine, CACHE, office=True)
+        _publier(e, d)
+    finally:
+        _etat["fond"] = False
+
+
+def donnees(racine: Path) -> dict:
+    e = empreinte(racine)
+    if _etat["donnees"] is not None and _etat["empreinte"] == e:
+        return _etat["donnees"]
+    # Conversion en cours : on rend la version d'avant tout de suite, la nouvelle arrivera à la fin.
+    if not _construction.acquire(blocking=_etat["donnees"] is None):
+        return _etat["donnees"]
+    try:
+        d = site_revision.construire(racine, CACHE, office=False)
+    finally:
+        _construction.release()
+    _publier(e, d)
+    if d.get("enAttente") and not _etat["fond"]:
+        _etat["fond"] = True
+        threading.Thread(target=_convertir_en_fond, args=(racine,), daemon=True).start()
+    return d
 
 
 def dossier_matiere(racine: Path, m: str) -> Path | None:
@@ -230,11 +293,11 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif h.command != "GET":
         envoyer(h, 405, b"methode refusee")
+    elif chemin == "/api/version":
+        envoyer(h, 200, json.dumps({"v": version(racine)}).encode(), "application/json; charset=utf-8")
     elif chemin == "/api/donnees":
         try:
-            with _verrou:
-                d = site_revision.construire(racine, CACHE)
-            envoyer(h, 200, json.dumps(d, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+            envoyer(h, 200, json.dumps(donnees(racine), ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
         except Exception as e:
             envoyer(h, 500, json.dumps({"ok": False, "erreur": f"{type(e).__name__}: {e}"}, ensure_ascii=False).encode("utf-8"),
                     "application/json; charset=utf-8")

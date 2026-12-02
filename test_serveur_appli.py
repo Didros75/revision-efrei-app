@@ -115,6 +115,40 @@ class Tests(unittest.TestCase):
             finally:
                 serveur_appli.vers_corbeille = vrai
 
+    def test_donnees_relues_seulement_si_un_fichier_change(self):
+        import tempfile, threading
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d.mkdir(parents=True)
+            (d / "a.pdf").write_bytes(b"1")
+            appels, fini = [], threading.Event()
+
+            def faux(r, sortie, office=True):
+                appels.append(office)
+                if office:
+                    fini.set()
+                return {"matieres": [], "enAttente": 1 if not office else 0}
+            vrai, serveur_appli.site_revision.construire = serveur_appli.site_revision.construire, faux
+            serveur_appli._etat.update(empreinte=None, gen=0, donnees=None, fond=False)
+            try:
+                v1 = serveur_appli.donnees(racine)["v"]
+                self.assertTrue(fini.wait(5))  # conversion PowerPoint lancée en arrière-plan
+                while serveur_appli._etat["fond"]:
+                    pass
+                self.assertEqual(appels, [False, True])
+                self.assertNotEqual(serveur_appli.version(racine), v1)  # la fin de la conversion change la version
+                v2 = serveur_appli.donnees(racine)["v"]
+                self.assertEqual(serveur_appli.donnees(racine)["v"], v2)
+                self.assertEqual(serveur_appli.version(racine), v2)  # rien n'a changé : pas de relecture
+                self.assertEqual(len(appels), 2)
+                for changer in (lambda: (d / "b.pdf").write_bytes(b"2"), lambda: (d / "b.pdf").rename(d / "c.pdf"), lambda: (d / "c.pdf").unlink()):
+                    avant = serveur_appli.version(racine)
+                    changer()
+                    self.assertNotEqual(serveur_appli.version(racine), avant)
+            finally:
+                serveur_appli.site_revision.construire = vrai
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 
