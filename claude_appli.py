@@ -54,9 +54,15 @@ def autorise(outil: str, entree: dict) -> str | None:
         except ValueError:
             return "Commande illisible."
         mots = [m.strip('"') for m in mots]
-        if len(mots) >= 2 and mots[0] in ("py", "python") and Path(mots[1]).parent.resolve() == SCRIPTS.resolve() and Path(mots[1]).suffix == ".py":
+        # Seulement les deux commandes dont l'appli a besoin, sur des fichiers de Cours (pas publier_site, site_revision, ranger… :
+        # ils publient, déplacent ou effacent ailleurs).
+        script = Path(mots[1]).resolve() if len(mots) >= 2 and mots[0] in ("py", "python") else None
+        if script == (SCRIPTS / "exporter.py").resolve() and len(mots) == 3 and dans(mots[2], RACINE / "Cours"):
             return None
-        return "Seuls les scripts du mod sont permis : py \"<scripts du mod>/<script>.py\" …"
+        if script == (SCRIPTS / "importer.py").resolve() and len(mots) == 4 and mots[2] == "extraire" and dans(mots[3], RACINE / "Cours"):
+            return None
+        return (f"Seules ces commandes sont permises, sans « cd » ni « && » : py \"{SCRIPTS / 'exporter.py'}\" \"<fichier .md dans Cours>\" "
+                f"et py \"{SCRIPTS / 'importer.py'}\" extraire \"<fichier dans Cours>\".")
     return f"Outil « {outil} » non permis dans l'appli."
 
 
@@ -72,24 +78,26 @@ def lire_mesures() -> dict:
         return {}
 
 
-def ajouter_mesure(d: dict, action: str, cout_usd: float, releve: tuple | None) -> dict:
+def ajouter_mesure(d: dict, action: str, cout_usd: float, releve: tuple | None, maintenant: float | None = None) -> dict:
     """Garde le coût exact ($) des 10 dernières tâches par action, et apprend combien de % de la limite 5 h vaut 1 $.
     releve = (resetsAt, utilisation 5 h en %) lu à la fin de la tâche, ou None.
-    shortcut: le facteur se mesure sur la limite 5 h de tout le compte ; si Melvin utilise Claude ailleurs dans la même
-    fenêtre, il est surestimé (la médiane et le seuil de 3 points l'atténuent seulement). À revoir si l'estimation dérive."""
+    shortcut: la limite 5 h compte tout le compte (Claude Code, l'app…) ; on n'apprend que sur des relevés à moins de 10 min
+    d'écart et à +3 points au moins, ce qui limite sans supprimer l'erreur. À revoir si l'estimation dérive."""
+    maintenant = time.time() if maintenant is None else maintenant
     couts = d.setdefault("couts", {})
     couts[action] = (couts.get(action, []) + [round(cout_usd, 4)])[-10:]
     f = d.get("fenetre")
+    recent = f is not None and maintenant - f.get("quand", 0) <= 600
     if releve:
         reset, util = releve
-        if f and f.get("reset") == reset:
+        if recent and f.get("reset") == reset:
             f["cout"] = f.get("cout", 0) + cout_usd
             if util - f["util"] >= 3 and f["cout"] > 0:  # la limite est arrondie au % : on attend 3 points pour un facteur fiable
                 d["facteurs"] = (d.get("facteurs", []) + [round((util - f["util"]) / f["cout"], 2)])[-10:]
-                d["fenetre"] = {"reset": reset, "util": util, "cout": 0}
-        else:  # nouvelle fenêtre de 5 h : on repart de ce relevé
-            d["fenetre"] = {"reset": reset, "util": util, "cout": 0}
-    elif f:
+                d["fenetre"] = {"reset": reset, "util": util, "cout": 0, "quand": maintenant}
+        else:  # trop ancien ou nouvelle fenêtre de 5 h : on repart de ce relevé
+            d["fenetre"] = {"reset": reset, "util": util, "cout": 0, "quand": maintenant}
+    elif recent:
         f["cout"] = f.get("cout", 0) + cout_usd
     return d
 

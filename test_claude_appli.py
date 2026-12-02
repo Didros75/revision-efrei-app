@@ -32,7 +32,12 @@ class Permissions(unittest.TestCase):
         self.ok("Bash", {"command": f'py "{S / "importer.py"}" extraire "{R / "Cours" / "a.pdf"}"'})
         self.ok("Bash", {"command": f'py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'})
         for mauvais in ("rm -rf C:/", f'py "{S / "importer.py"}" x && del C:\\x', f'py "{S / "importer.py"}" > C:/x',
-                        'py C:/autre/script.py', f'powershell -c "{S / "importer.py"}"', f'py "{S / ".." / "evil.py"}"', "py -c \"import os\""):
+                        'py C:/autre/script.py', f'powershell -c "{S / "importer.py"}"', f'py "{S / ".." / "evil.py"}"', "py -c \"import os\"",
+                        # scripts du mod qui publient, effacent ou déplacent hors de Cours
+                        f'py "{S / "publier_site.py"}" "{R}" Revision-Efrei', f'py "{S / "site_revision.py"}" "{R}" C:/Users/chaig/Documents',
+                        f'py "{S / "importer.py"}" ranger "{R / "Cours" / "a.pdf"}" C:/Users/chaig',
+                        f'py "{S / "importer.py"}" extraire C:/Users/chaig/Documents/a.pdf', f'py "{S / "exporter.py"}" "{R / "Projets" / "a.md"}"',
+                        f'cd "{R}" && py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'):
             self.non("Bash", {"command": mauvais})
 
     def test_outils_inconnus_refuses(self):
@@ -43,21 +48,28 @@ class Permissions(unittest.TestCase):
 class Couts(unittest.TestCase):
     def test_facteur_appris_par_fenetre_de_5h(self):
         d = {}
-        c.ajouter_mesure(d, "chat", 0.10, (1000, 10.0))  # premier relevé : point de départ, pas encore de facteur
+        c.ajouter_mesure(d, "chat", 0.10, (1000, 10.0), maintenant=0)  # premier relevé : point de départ, pas encore de facteur
         self.assertIsNone(c.estimer(d, "chat"))
-        c.ajouter_mesure(d, "chat", 0.10, (1000, 11.0))  # +1 point : trop peu (arrondi au %), on attend
+        c.ajouter_mesure(d, "chat", 0.10, (1000, 11.0), maintenant=60)  # +1 point : trop peu (arrondi au %), on attend
         self.assertNotIn("facteurs", d)
-        c.ajouter_mesure(d, "transcrire", 0.30, (1000, 14.0))  # +4 points pour 0,40 $ depuis le départ → 10 % par $
+        c.ajouter_mesure(d, "transcrire", 0.30, (1000, 14.0), maintenant=120)  # +4 points pour 0,40 $ depuis le départ → 10 % par $
         self.assertEqual(d["facteurs"], [10.0])
         self.assertEqual(c.estimer(d, "transcrire"), 3.0)  # 0,30 $ × 10
         self.assertEqual(c.estimer(d, "chat"), 1.0)
-        c.ajouter_mesure(d, "chat", 0.10, (2000, 2.0))  # nouvelle fenêtre : on repart de zéro, facteur gardé
-        self.assertEqual(d["fenetre"], {"reset": 2000, "util": 2.0, "cout": 0})
+        c.ajouter_mesure(d, "chat", 0.10, (2000, 2.0), maintenant=180)  # nouvelle fenêtre : on repart de zéro, facteur gardé
+        self.assertEqual(d["fenetre"], {"reset": 2000, "util": 2.0, "cout": 0, "quand": 180})
         self.assertEqual(d["facteurs"], [10.0])
 
+    def test_releve_trop_ancien_rien_appris(self):
+        # Entre deux tâches éloignées, Melvin a pu utiliser Claude ailleurs : +25 points ne viennent pas de l'appli.
+        d = c.ajouter_mesure({}, "chat", 0.07, (1000, 17.0), maintenant=0)
+        c.ajouter_mesure(d, "chat", 0.15, (1000, 42.0), maintenant=3600)
+        self.assertNotIn("facteurs", d)
+        self.assertEqual(d["fenetre"]["util"], 42.0)
+
     def test_sans_releve_le_cout_compte_quand_meme(self):
-        d = c.ajouter_mesure({}, "chat", 0.05, (1, 5.0))
-        c.ajouter_mesure(d, "chat", 0.05, None)
+        d = c.ajouter_mesure({}, "chat", 0.05, (1, 5.0), maintenant=0)
+        c.ajouter_mesure(d, "chat", 0.05, None, maintenant=30)
         self.assertAlmostEqual(d["fenetre"]["cout"], 0.05)
         self.assertEqual(len(d["couts"]["chat"]), 2)
 
