@@ -41,7 +41,11 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - Point de retour : tag git `avant-markitdown` + copie des extraits et transcriptions dans `%LOCALAPPDATA%\RevisionEfrei\sauvegardes\avant-markitdown.zip`.
 - MarkItDown : testé, pas branché. Tes Word/PowerPoint (LAC) n'ont aucune formule ; les maths sont en PDF et manuscrits, où il n'apporte rien. Gain réel : titres de diapo et description des images. À reprendre seulement si tu le veux.
 - ✅ Gemini : clé dans Réglages (gardée sur le PC, hors OneDrive et git), choix du modèle, bouton « Transcrire avec Gemini » sur un manuscrit. Le résultat va dans `Mes cours/_essais/<nom> (Gemini).md`, jamais à la place de celui de Claude ; boutons Claude | Gemini pour comparer ; « Réessayer » si ça rate.
-- À faire après ta comparaison sur « Espaces vectoriels » : si Gemini convient, l'utiliser à chaque ajout de manuscrit, puis transcrire les anciens manuscrits pas encore transcrits (en montrant le nombre avant).
+- ✅ Réglages : « Qui transcrit tes manuscrits : Claude | Gemini » (Gemini dès qu'une clé est enregistrée, Claude sinon), utilisé à chaque ajout. Zone « Claude » pour se connecter.
+- ✅ Marques des transcriptions (consignes Claude et Gemini, affichage) : {rouge}, {entoure}, {souligne}, {coeur}, {fleche: texte}.
+- ✅ Page d'un document : un seul menu « ⋯ » (aller au cours, transcrire, masquer la transcription, ranger, privé, archiver, supprimer).
+- À faire : rattraper les anciens manuscrits pas encore transcrits (en montrant le nombre avant) ; « Garder la version Gemini » à la place de celle de Claude.
+- Plus tard (partage aux amis) : Gemini pour toutes les actions IA quand Claude n'est pas connecté.
 
 ## 7. Génération
 - « Générer une correction » à côté des feuilles d'exercices et des DE. Priorité : corrections, TD et TP fournis ; puis les `.md` du cours. Étiquette « générée ».

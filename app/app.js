@@ -3,6 +3,7 @@
   'use strict';
   var D = window.DONNEES || { matieres: [], maj: '' };
   var APPLI_PC = !window.DONNEES; // servie par le pont : tout est lu en direct dans Claude_Modes
+  var etatIA = { moteur: 'claude', configuree: false };  // qui transcrit les manuscrits (Réglages), lu au démarrage
   var vue = document.getElementById('vue');
   var titre = document.getElementById('titre');
   var retour = document.getElementById('retour');
@@ -430,7 +431,16 @@
   function rendre(md, enLigne) {
     var f = formules(md || '');
     var html = window.marked ? (enLigne ? marked.parseInline(f.md) : marked.parse(f.md)) : '<pre>' + esc(f.md) + '</pre>';
-    return f.remettre(html);
+    return f.remettre(annotations(html));
+  }
+  // Marques des transcriptions (consigne de Claude et de Gemini) : {rouge}…{/rouge}, {entoure}…, {souligne}…, {coeur}, {fleche: texte}.
+  // Appliquées au HTML déjà produit (texte échappé, formules mises de côté) : rien d'autre ne peut s'y glisser.
+  function annotations(html) {
+    return html
+      .replace(/\n?\{fleche(?::\s*([^{}]*?))?\}\n?/g, function (_, t) { return '<span class="ann-fleche"><span aria-hidden="true">↓</span>' + (t ? ' <em>' + t + '</em>' : '') + '</span>'; })
+      .replace(/\{(rouge|entoure|souligne)\}/g, '<span class="ann-$1">')
+      .replace(/\{\/(rouge|entoure|souligne)\}/g, '</span>')
+      .replace(/\{coeur\}/g, '<span class="ann-coeur" title="À apprendre par cœur">♥</span>');
   }
   function diagrammes(racine) {
     var blocs = racine.querySelectorAll('code.language-mermaid');
@@ -1188,7 +1198,7 @@
       if (zt) zt.hidden = true;
       lab.hidden = true; form.hidden = false;
       // Page OneNote : seulement « transcrire » ou « garder tel quel » (c'est ton cours, écrit à la main).
-      var types = src && src.source === 'onenote' ? [[1, 'Transcrire l’écriture (Claude la recopie à côté du manuscrit)'], [2, 'Garder tel quel (le PDF de la page, sans transcription)']]
+      var types = src && src.source === 'onenote' ? [[1, 'Transcrire l’écriture (' + (etatIA.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' la recopie à côté du manuscrit)'], [2, 'Garder tel quel (le PDF de la page, sans transcription)']]
         : TYPES_AJOUT.map(function (t, i) { return [i, t[1]]; });
       form.innerHTML = '<h3>' + esc(src ? src.titre : f.name) + (src ? ' <span class="meta">(' + esc(SOURCES[src.source]) + ')</span>' : '') + '</h3>' +
         '<fieldset class="champ types"><legend>' + (src && src.source === 'onenote' ? 'Que faire de cette page ?' : 'C’est…') + '</legend>' + types.map(function (t) {
@@ -1251,7 +1261,7 @@
           if (src) trouves.quand = 0;  // la liste des trouvés change
           if (!j.ok) throw new Error(j.erreur);
           form.innerHTML = '<div class="bandeau ok"><strong>Ajouté : ' + esc(j.fichier) + '</strong>' +
-            (j.tache ? '<br>Claude transcrit ton manuscrit. Tu peux fermer cette fenêtre : la transcription apparaîtra à côté du manuscrit quand elle sera finie.<ul class="pc-outils" id="aj-avancement"></ul>' : '') +
+            (j.tache ? '<br>' + (j.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' transcrit ton manuscrit. Tu peux fermer cette fenêtre : la transcription apparaîtra à côté du manuscrit quand elle sera finie.<ul class="pc-outils" id="aj-avancement"></ul>' : '') +
             '</div><div class="boutons"><button class="bouton second" id="aj-autre">Ajouter un autre fichier</button></div>';
           if (j.tache) suivreTache(j.tache, function (ev) {
             var ul = document.getElementById('aj-avancement'), ligne = ev.type === 'fin' ? (ev.etat === 'fini' ? 'Transcription finie. ' + texteCout(ev.cout || 0) : 'Arrêté.') : ev.texte;
@@ -1320,7 +1330,7 @@
       chaps.forEach(function (c) {
         if (c.id !== 'autres' && c.id !== 'sans-chapitre' && c[CLE_CHAP_DOC[g]].some(function (it) { return it.g === g && it.k === k; })) actuel = c.id;
       });
-      html += '<label class="champ-ligne">Chapitre <select data-chap-doc="' + esc(d.chemin) + '">' +
+      html += '<label class="champ-ligne">Ranger dans <select data-chap-doc="' + esc(d.chemin) + '">' +
         chaps.filter(function (c) { return c.id !== 'autres' && c.id !== 'sans-chapitre'; }).map(function (c) {
           return '<option value="' + esc(c.id) + '"' + (c.id === actuel ? ' selected' : '') + '>' + esc(c.titre) + '</option>';
         }).join('') + '<option value="sans-chapitre"' + (actuel === 'sans-chapitre' ? ' selected' : '') + '>Sans chapitre</option><option value="nouveau">Nouveau chapitre…</option></select></label>';
@@ -1386,10 +1396,19 @@
       })
       .catch(function (err) { c.checked = !c.checked; alert('Pas changé : ' + err.message); });
   });
-  function boutonCorbeille(fichiers, nom) {
+  function boutonCorbeille(fichiers, nom, avecTexte) {
     if (!APPLI_PC || !fichiers.length) return '';
-    return '<button class="bouton danger poubelle" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) + '" aria-label="Supprimer ce document" title="Supprimer ce document">' + icone('corbeille') + '</button>';
+    return '<button class="bouton danger poubelle" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) + '" aria-label="Supprimer ce document" title="Supprimer ce document">' + icone('corbeille') + (avecTexte ? ' Supprimer' : '') + '</button>';
   }
+  // Menu « ⋯ » d'un document : les actions rangées dans un seul bouton (les clics gardent leurs gestionnaires habituels).
+  function menuDoc(items) {
+    items = items.filter(Boolean);
+    if (!items.length) return '';
+    return '<details class="menu-doc"><summary class="icone" aria-label="Actions sur ce document" title="Actions">⋯</summary><div class="menu-corps">' + items.join('') + '</div></details>';
+  }
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('details.menu-doc[open]').forEach(function (x) { if (!x.contains(e.target) || e.target.closest('.menu-corps a')) x.open = false; });
+  });
   // Une tuile de liste + sa corbeille à droite (PC) : supprimer un seul document.
   function avecSuppr(tuile, fichiers, nom) {
     if (!APPLI_PC || !tuile || !fichiers.length) return tuile;
@@ -1437,8 +1456,8 @@
         (d.corrige ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
-      vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + outilsDoc(m, genre, i) +
-        boutonCorbeille(fichiersDoc(genre, d), d.titre) + '</div>' +
+      vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') +
+        menuDoc([outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
         (genre === 'corrections' ? feuillesCorrigees(m, i) : ''));
       brancherCorrection(m);
       diagrammes(vue);
@@ -1454,7 +1473,7 @@
     vue.innerHTML = '<div class="colonne">' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + boutonCorbeille(fichiersDoc(genre, d), d.titre) + outilsDoc(m, genre, i) + '</div>' +
+      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + menuDoc([outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
       (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, d.fichier, d.fichier);
@@ -1777,28 +1796,30 @@
     entete(d.titre, true);
     boutonClaude(m, null, d.titre);
     var chaps = chapitresDe(m), c = chaps.filter(function (x) { return x.id === d.chapitre; })[0];
-    var liensHaut = [];
-    if (c && c.cours >= 0) liensHaut.push('<a href="#" class="ref bouton-lien" data-g="cours" data-c="' + c.cours + '" data-p="' + (c.seul ? 1 : c.debut) + '">Cours du prof</a>');
+    // Un seul menu « ⋯ » : aller au cours, transcrire, masquer, ranger, privé, archiver, supprimer.
+    var menu = [];
+    if (c && c.cours >= 0) menu.push('<a href="#" class="ref" data-g="cours" data-c="' + c.cours + '" data-p="' + (c.seul ? 1 : c.debut) + '">Aller au cours du prof</a>');
     (d.exercices || []).forEach(function (chemin) {
-      m.exercices.forEach(function (e, j) { if (e.chemin === chemin) liensHaut.push('<a href="#" class="ref bouton-lien" data-g="exercices" data-c="' + j + '" data-p="1">' + esc(e.titre) + '</a>'); });
+      m.exercices.forEach(function (e, j) { if (e.chemin === chemin) menu.push('<a href="#" class="ref" data-g="exercices" data-c="' + j + '" data-p="1">Exercices : ' + esc(e.titre) + '</a>'); });
     });
-    if (c) liensHaut.push('<a class="bouton-lien" href="#/m/' + m.id + '/tout">Tout le chapitre</a>');
-    liensHaut.push(outilsDoc(m, 'mesCours', k));
-    liensHaut.push(boutonCorbeille(fichiersDoc('mesCours', d), d.titre));
-    // Transcriptions : celle de Claude et, à comparer, l'essai de Gemini (Mes cours/_essais).
+    if (c) menu.push('<a href="#/m/' + m.id + '/tout">Tout le chapitre</a>');
+    // Transcriptions : la principale (Claude, ou Gemini s'il l'a faite) et l'essai de Gemini à comparer (Mes cours/_essais).
     var versions = [];
-    if (d.md) versions.push(['claude', 'Claude', d.md]);
-    if (d.essai) versions.push(['gemini', 'Gemini', d.essai]);
-    var v = versions.filter(function (x) { return x[0] === vueTranscription; })[0] || versions[0];
+    if (d.md) versions.push(['principale', /Gemini \(/.test(d.md.slice(0, 400)) ? 'Gemini' : 'Claude', d.md]);
+    if (d.essai) versions.push(['essai', 'Essai Gemini', d.essai]);
+    var v = masquerTranscription ? null : versions.filter(function (x) { return x[0] === vueTranscription; })[0] || versions[0];
     if (APPLI_PC && d.manuscrit && d.original) {
-      if (versions.length > 1) liensHaut.push('<span class="segment mini">' + versions.map(function (x) {
-        return '<button data-version="' + x[0] + '"' + (x === v ? ' class="actif"' : '') + '>' + x[1] + '</button>';
-      }).join('') + '</span>');
-      liensHaut.push('<button class="bouton second" id="essai-gemini" title="Transcription gratuite par Gemini, rangée à part pour comparer">' + (d.essai ? 'Refaire avec Gemini' : 'Transcrire avec Gemini') + '</button>');
+      if (!d.md) menu.push('<button id="transcrire" data-moteur="">Transcrire avec ' + (etatIA.moteur === 'gemini' ? 'Gemini' : 'Claude') + '</button>');
+      else if (etatIA.configuree) menu.push('<button id="transcrire" data-moteur="gemini">' + (d.essai ? 'Refaire l’essai Gemini' : 'Essayer avec Gemini (à comparer)') + '</button>');
     }
-    var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + liensHaut.join('') + '</div><div id="gemini-suivi"></div>';
+    if (versions.length) menu.push('<button id="masquer-trans">' + (masquerTranscription ? 'Afficher la transcription' : 'Masquer la transcription') + '</button>');
+    menu.push(outilsDoc(m, 'mesCours', k), boutonCorbeille(fichiersDoc('mesCours', d), d.titre, true));
+    var choixVersion = v && versions.length > 1 ? '<span class="segment mini">' + versions.map(function (x) {
+      return '<button data-version="' + x[0] + '"' + (x === v ? ' class="actif"' : '') + '>' + x[1] + '</button>';
+    }).join('') + '</span>' : '';
+    var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + choixVersion + menuDoc(menu) + '</div><div id="gemini-suivi"></div>';
     if (!d.manuscrit || !v) {
-      vue.innerHTML = '<div class="colonne">' + barre + (d.manuscrit ? '<div class="bandeau">Transcription pas encore faite : elle apparaîtra ici, à côté du manuscrit.</div>' : '') +
+      vue.innerHTML = '<div class="colonne">' + barre + (d.manuscrit && !versions.length ? '<div class="bandeau">Transcription pas encore faite : elle apparaîtra ici, à côté du manuscrit.</div>' : '') +
         '<div id="doc" class="pdf"></div></div>';
       brancherGemini(m, d, k);
       if (d.original) afficherPdf(document.getElementById('doc'), d.original, d.original);
@@ -1815,34 +1836,40 @@
     synchroniser(gauche, droite);
     brancherGemini(m, d, k);
   }
-  var vueTranscription = 'claude';
+  var vueTranscription = 'principale', masquerTranscription = false;
   function brancherGemini(m, d, k) {
     vue.querySelectorAll('[data-version]').forEach(function (b) { b.onclick = function () { vueTranscription = b.dataset.version; pageMoi(m, k); }; });
-    var b = document.getElementById('essai-gemini'), z = document.getElementById('gemini-suivi');
+    var bm = document.getElementById('masquer-trans');
+    if (bm) bm.onclick = function () { masquerTranscription = !masquerTranscription; pageMoi(m, k); };
+    var b = document.getElementById('transcrire'), z = document.getElementById('gemini-suivi');
     if (!b) return;
     b.onclick = function () {
+      var gem = (b.dataset.moteur || etatIA.moteur) === 'gemini';
+      b.closest('details').open = false;
       b.disabled = true;
-      z.innerHTML = '<div class="bandeau">Gemini transcrit ton manuscrit (gratuit, ça ne touche pas à ta limite Claude). La transcription de Claude n’est pas modifiée. <span id="gemini-etape"></span></div>';
-      fetch('/api/gemini/transcrire', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ m: m.chemin, fichier: d.chemin }) })
+      z.innerHTML = '<div class="bandeau">' + (gem ? 'Gemini transcrit ton manuscrit (gratuit, ça ne touche pas à ta limite Claude).' + (d.md ? ' La transcription actuelle n’est pas modifiée.' : '')
+        : 'Claude transcrit ton manuscrit.') + ' <span id="gemini-etape"></span></div>';
+      fetch('/api/transcrire', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ m: m.chemin, fichier: d.chemin, moteur: b.dataset.moteur }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           if (!j.ok) throw new Error(j.erreur);
           var erreur = '';
           return suivreTache(j.tache, function (ev) {
             var e = document.getElementById('gemini-etape');
-            if (ev.type === 'texte' && e) e.textContent = ev.texte;
+            if ((ev.type === 'texte' || ev.type === 'outil') && e) e.textContent = String(ev.texte).slice(0, 160);
             if (ev.type === 'erreur') erreur = ev.texte;
           }).then(function (etat) {
             if (etat !== 'fini') throw new Error(erreur || 'arrêté');
-            vueTranscription = 'gemini';
-            bandeauClaude('<strong>Transcription Gemini finie</strong><br>' + esc(d.titre) + ' : choisis Claude ou Gemini en haut pour comparer.', 10000);
+            vueTranscription = d.md ? 'essai' : 'principale';
+            bandeauClaude('<strong>Transcription finie</strong><br>' + esc(d.titre) + (d.md ? ' : choisis la version en haut pour comparer.' : ''), 10000);
             return rechargerDonnees();
           });
         })
         .catch(function (err) {
           if (!document.body.contains(z)) return;
-          b.disabled = false; b.textContent = 'Réessayer avec Gemini';
-          z.innerHTML = '<div class="bandeau urgent"><strong>Pas transcrit.</strong> ' + esc(err.message) + '</div>';
+          b.disabled = false;
+          z.innerHTML = '<div class="bandeau urgent"><strong>Pas transcrit.</strong> ' + esc(err.message) + ' <button class="bouton second" id="transcrire-encore">Réessayer</button></div>';
+          document.getElementById('transcrire-encore').onclick = function () { b.click(); };
         });
     };
   }
@@ -2134,6 +2161,7 @@
       nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
       (APPLI_PC ? '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
+        '<h2 class="rubrique">Claude</h2><div class="contenu bilan" id="reg-claude"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Gemini (Google AI Studio)</h2><div class="contenu bilan" id="reg-gemini"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Appli</h2><div class="contenu bilan" id="reg-appli"><p class="info">Chargement…</p></div>' +
         '<p class="info">Ta progression (cartes, scores des QCM) est dans tes dossiers de cours, comme pour le mod.</p>' :
@@ -2161,7 +2189,7 @@
       inp.oninput = function () { changerReglage(inp.dataset.libre, inp.value); };
       inp.onchange = function () { pageReglages(); };
     });
-    if (APPLI_PC) { reglageSite(); reglageGemini(); reglageAppli(); }
+    if (APPLI_PC) { reglageSite(); reglageClaude(); reglageGemini(); reglageAppli(); }
     var bj = document.getElementById('reg-jeton-ok');
     if (bj) bj.onclick = function () {
       ecrire(CLE_JETON, document.getElementById('reg-jeton').value.trim());
@@ -2203,7 +2231,11 @@
         .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.erreur); return j; });
     }
     function afficher(g, msg) {
-      z.innerHTML = '<p class="info">Sert à transcrire tes manuscrits gratuitement, sans toucher à ta limite Claude. ' +
+      etatIA = g;
+      z.innerHTML = '<p>Qui transcrit tes manuscrits :</p><div class="segment">' + [['claude', 'Claude'], ['gemini', 'Gemini']].map(function (x) {
+        return '<button data-moteur-reg="' + x[0] + '"' + (g.moteur === x[0] ? ' class="actif"' : '') + (x[0] === 'gemini' && !g.configuree ? ' disabled title="Ajoute d’abord ta clé ci-dessous"' : '') + '>' + x[1] + '</button>';
+      }).join('') + '</div>' +
+        '<p class="info">Sert à transcrire tes manuscrits gratuitement, sans toucher à ta limite Claude. ' +
         'Sur l’offre gratuite, Google peut se servir de ce que tu envoies pour améliorer ses produits.</p>' +
         (g.configuree ? '<p>Clé enregistrée (…' + esc(g.fin) + ').</p><label class="champ">Modèle<select id="gm-modele">' + g.modeles.map(function (x) {
           return '<option' + (x === g.modele ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label>' : '') +
@@ -2211,6 +2243,9 @@
         '<input type="password" id="gm-cle" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>' +
         '<div class="boutons"><button class="bouton second" id="gm-ok">Enregistrer et tester</button>' + (g.configuree ? '<button class="bouton second" id="gm-effacer">Effacer la clé</button>' : '') + '</div>' +
         '<p class="info" id="gm-msg">' + esc(msg || '') + '</p>';
+      z.querySelectorAll('[data-moteur-reg]').forEach(function (b) {
+        b.onclick = function () { poster({ moteur: b.dataset.moteurReg }).then(function (j) { afficher(j, b.dataset.moteurReg === 'gemini' ? 'Gemini transcrira tes prochains manuscrits.' : 'Claude transcrira tes prochains manuscrits.'); }).catch(function (e) { afficher(g, e.message); }); };
+      });
       var sel = document.getElementById('gm-modele');
       if (sel) sel.onchange = function () { poster({ modele: sel.value }).then(function (j) { afficher(j, 'Modèle choisi.'); }).catch(function (e) { afficher(g, e.message); }); };
       document.getElementById('gm-ok').onclick = function () {
@@ -2223,6 +2258,20 @@
       if (bx) bx.onclick = function () { if (confirm('Effacer la clé Gemini de ce PC ?')) poster({ effacer: true }).then(function (j) { afficher(j, 'Clé effacée.'); }); };
     }
     fetch('/api/gemini').then(function (r) { return r.json(); }).then(function (g) { afficher(g); });
+  }
+  // Connexion au compte Claude (utile pour un nouvel utilisateur : la fenêtre de connexion de Claude Code s'ouvre).
+  function reglageClaude() {
+    var z = document.getElementById('reg-claude');
+    if (!z) return;
+    fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) {
+      z.innerHTML = '<p>' + (k.connecte ? 'Claude est connecté à ton compte (chat, fiches, QCM, transcriptions si tu le choisis).' : 'Claude n’est pas connecté.') + '</p>' +
+        '<div class="boutons"><button class="bouton second" id="reg-claude-co">' + (k.connecte ? 'Changer de compte' : 'Me connecter à Claude') + '</button></div><p class="info" id="reg-claude-msg"></p>';
+      document.getElementById('reg-claude-co').onclick = function () {
+        fetch('/api/claude/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function () {
+          document.getElementById('reg-claude-msg').textContent = 'Une fenêtre s’ouvre : connecte-toi dans le navigateur, puis reviens ici et rouvre Réglages.';
+        });
+      };
+    });
   }
   function reglageAppli() {
     var z = document.getElementById('reg-appli');
@@ -2535,6 +2584,7 @@
       route();
       suivreLesFichiers();
       fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) { pc.estimations = k.estimations || {}; }).catch(function () {});
+      fetch('/api/gemini').then(function (r) { return r.json(); }).then(function (g) { etatIA = g; if (morceaux()[2] === 'moi') route(); }).catch(function () {});
     }).catch(function (e) {
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
         '<br>Vérifie que Claude_Modes est bien dans OneDrive\\Documents, puis recharge la page (F5).</div>';

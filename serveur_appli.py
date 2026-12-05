@@ -245,6 +245,9 @@ def ranger(racine: Path, m: str, params: dict, nom: str, donnees: bytes):
             ecrire_liens(d, liens)
     if params.get("preparer") in ("1", True) and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : la transcription s'en charge
         subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if genre == "onenote" and gemini_appli.moteur() == "gemini" and ext == ".pdf":  # Gemini (gratuit), choisi dans Réglages
+        code, rep = transcrire_manuscrit(racine, {"m": m, "fichier": relatif})
+        return 200, {"ok": True, "fichier": relatif, "tache": rep.get("tache"), "moteur": "gemini"}
     if genre == "onenote":  # Claude transcrit le manuscrit, dans l'appli (avancement visible)
         return 200, {"ok": True, "fichier": relatif, "tache": transcrire(d, m, relatif, chap, exos)}
     return 200, {"ok": True, "fichier": relatif}
@@ -288,26 +291,52 @@ def gemini(h, chemin: str, racine: Path):
         if h.command == "GET":
             return 200, {"ok": True, **gemini_appli.etat()}
         c = lire_json(h, 5000)
-        if chemin == "/api/gemini/transcrire":
-            m, relatif = str(c.get("m") or ""), str(c.get("fichier") or "")
-            d = dossier_matiere(racine, m)
-            pdf = (d / relatif).resolve() if d else None
-            if not (pdf and pdf.is_relative_to((d / "Mes cours" / "_originaux").resolve()) and pdf.suffix.lower() == ".pdf" and pdf.is_file()):
-                return 400, {"ok": False, "erreur": "manuscrit introuvable"}
-            chap = ((lire_liens(d) or {}).get("documents", {}).get(relatif) or {}).get("chapitre", "")
-            parties = parties_du_chapitre(m, chap)
-            contexte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
-            return 200, {"ok": True, "tache": gemini_appli.lancer(pdf, essai_gemini(m, d, relatif), contexte)}
+        if chemin == "/api/transcrire":
+            return transcrire_manuscrit(racine, c)
         if c.get("effacer"):
             gemini_appli.CONFIG.unlink(missing_ok=True)
             return 200, {"ok": True, **gemini_appli.etat()}
         if c.get("cle"):
             return 200, {"ok": True, **gemini_appli.enregistrer_cle(str(c["cle"]))}
+        if c.get("moteur"):
+            return 200, {"ok": True, **gemini_appli.choisir_moteur(str(c["moteur"]))}
         return 200, {"ok": True, **gemini_appli.choisir_modele(str(c.get("modele") or ""))}
     except gemini_appli.ErreurGemini as e:
         return 400, {"ok": False, "erreur": str(e)}
     except (ValueError, TypeError):
         return 400, {"ok": False, "erreur": "demande illisible"}
+
+
+def apres_transcription(md: Path):
+    """Comme la consigne de Claude : la transcription est mise en PDF puis indexée comme un cours (0 token)."""
+    sans = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.run([sys.executable, str(IMPORTER.with_name("exporter.py")), str(md)], creationflags=sans, timeout=600)
+    if md.with_suffix(".pdf").exists():
+        subprocess.run([sys.executable, str(IMPORTER), "extraire", str(md.with_suffix(".pdf"))], creationflags=sans, timeout=600)
+
+
+def transcrire_manuscrit(racine: Path, c: dict):
+    """Transcrire un manuscrit de Mes cours/_originaux. Gemini : s'il y a déjà une transcription, la sienne va à part (à comparer)."""
+    m, relatif = str(c.get("m") or ""), str(c.get("fichier") or "")
+    moteur = str(c.get("moteur") or gemini_appli.moteur())
+    d = dossier_matiere(racine, m)
+    pdf = (d / relatif).resolve() if d else None
+    if not (pdf and pdf.is_relative_to((d / "Mes cours" / "_originaux").resolve()) and pdf.suffix.lower() == ".pdf" and pdf.is_file()):
+        return 400, {"ok": False, "erreur": "manuscrit introuvable"}
+    relatif = pdf.relative_to(d.resolve()).as_posix()
+    principal = d / "Mes cours" / (pdf.stem + ".md")
+    doc = (lire_liens(d) or {}).get("documents", {}).get(relatif) or {}
+    if moteur == "claude":
+        if principal.exists():
+            return 400, {"ok": False, "erreur": "déjà transcrit : pour comparer, essaie avec Gemini"}
+        return 200, {"ok": True, "tache": transcrire(d, m, relatif, doc.get("chapitre", ""), doc.get("exercices", []))}
+    if moteur != "gemini":
+        return 400, {"ok": False, "erreur": "moteur inconnu"}
+    parties = parties_du_chapitre(m, doc.get("chapitre", ""))
+    contexte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
+    sortie = essai_gemini(m, d, relatif) if principal.exists() else principal
+    return 200, {"ok": True, "essai": sortie != principal,
+                 "tache": gemini_appli.lancer(pdf, sortie, contexte, None if sortie != principal else lambda: apres_transcription(principal))}
 
 
 def lire_json(h, limite=100_000):
@@ -805,7 +834,7 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/suggestions", "/api/importer", "/api/matiere"):
         code, rep = sources(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/gemini", "/api/gemini/transcrire"):
+    elif chemin in ("/api/gemini", "/api/transcrire"):
         code, rep = gemini(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/site", "/api/appli", "/api/publier", "/api/mise-a-jour", "/api/prive"):

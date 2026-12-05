@@ -89,9 +89,35 @@ class Tests(unittest.TestCase):
         self.assertNotIn(b"AIzaFAUSSE", h.wfile.getvalue())
         for fichier in ("secret.pdf", "Mes cours/_originaux/../../secret.pdf", "Mes cours/_originaux/absent.pdf"):
             corps = json.dumps({"m": "P2/Maths/Algo", "fichier": fichier}).encode()
-            h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/gemini/transcrire", corps=corps)
-            serveur_appli.traiter(h, "/api/gemini/transcrire", racine)
+            h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/transcrire", corps=corps)
+            serveur_appli.traiter(h, "/api/transcrire", racine)
             self.assertEqual(h.code, 400, fichier)
+        # Gemini : sans transcription, il écrit la principale ; s'il y en a une, la sienne va à part (essai)
+        pdf(1, d / "Mes cours" / "_originaux" / "EV.pdf")
+        lances = []
+        vrai = g.lancer
+        g.lancer = lambda p, sortie, ctx, apres=None: lances.append((sortie.relative_to(d).as_posix(), apres is not None)) or "t"
+        try:
+            for _ in range(2):
+                c, r = serveur_appli.transcrire_manuscrit(racine, {"m": "P2/Maths/Algo", "fichier": "Mes cours/_originaux/EV.pdf"})
+                self.assertEqual(c, 200)
+                (d / "Mes cours" / "EV.md").write_text("# EV", encoding="utf-8")
+            c, r = serveur_appli.transcrire_manuscrit(racine, {"m": "P2/Maths/Algo", "fichier": "Mes cours/_originaux/EV.pdf", "moteur": "claude"})
+            self.assertEqual(c, 400)  # Claude ne réécrit pas une transcription existante
+        finally:
+            g.lancer = vrai
+        self.assertEqual(lances, [("Mes cours/EV.md", True), ("Mes cours/_essais/EV (Gemini).md", False)])
+
+    def test_moteur(self):
+        self.assertEqual(g.moteur(), "claude")  # pas de clé : Claude
+        g.ecrire_config({"cle": "AIzaFAUSSECLE_pour_les_tests_9999", "modele": "m", "modeles": ["m"]})
+        self.assertEqual(g.moteur(), "gemini")  # une clé : Gemini par défaut
+        self.assertEqual(g.choisir_moteur("claude")["moteur"], "claude")
+        with self.assertRaises(g.ErreurGemini):
+            g.choisir_moteur("autre")
+        g.CONFIG.unlink()
+        with self.assertRaises(g.ErreurGemini):
+            g.choisir_moteur("gemini")
 
 
 if __name__ == "__main__":

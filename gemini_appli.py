@@ -23,11 +23,19 @@ CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" /
 API = "https://generativelanguage.googleapis.com/v1beta"
 PAGES_PAR_LOT = 4
 
-CONSIGNE = """Tu transcris un cours MANUSCRIT (notes d'étudiant écrites à la main, exportées de OneNote en PDF) en Markdown.
+CONSIGNE = r"""Tu transcris un cours MANUSCRIT (notes d'étudiant écrites à la main, exportées de OneNote en PDF) en Markdown.
 Règles strictes :
 - Recopie fidèlement ce qui est écrit, dans le même ordre, avec les mêmes titres, définitions, théorèmes, exemples et exercices. N'invente rien, ne résume pas, ne corrige pas le fond.
 - Formules en LaTeX : $…$ dans le texte, $$…$$ seules sur leur ligne. Garde exactement les notations de l'auteur.
 - Titres → titres Markdown ; listes → listes ; tableaux → tableaux Markdown ; schémas → refaits simplement (bloc ```mermaid, ou tableau / dessin texte).
+- Mises en évidence de l'auteur (à ne JAMAIS ignorer, elles signalent ce qui est important), notées ainsi, sans sauter de ligne à l'intérieur :
+  {rouge}…{/rouge} pour ce qui est écrit dans une autre couleur que le reste (rouge, bleu, vert…) ;
+  {entoure}…{/entoure} pour ce qui est entouré ou encadré ;
+  {souligne}…{/souligne} pour ce qui est souligné ou surligné ;
+  {coeur} devant ce qui est marqué d'un cœur, d'une étoile ou de « par cœur » (à apprendre) ;
+  une ligne seule {fleche} (ou {fleche: texte écrit sur la flèche}) quand une flèche relie la ligne du dessus à celle du dessous ;
+  dans une ligne, une flèche entre deux éléments s'écrit → (ou $\Rightarrow$ dans une formule). Une flèche vers une note dans la marge : → suivi de la note, en italique.
+  Ces marques entourent aussi les formules : {rouge}$x^2${/rouge}. Ne mets jamais une marque À L'INTÉRIEUR d'une formule.
 - Un passage que tu ne peux pas lire avec certitude : *[illisible]*. Un mot deviné : *[mot ?]*. Ne comble jamais un trou avec ce qui « devrait » être écrit.
 - Pas de phrase d'introduction ni de conclusion à toi : seulement la transcription."""
 
@@ -53,7 +61,23 @@ def ecrire_config(c: dict):
 def etat() -> dict:
     """Ce que l'interface peut voir : jamais la clé, seulement ses 4 derniers caractères."""
     c = lire_config()
-    return {"configuree": bool(c.get("cle")), "fin": (c.get("cle") or "")[-4:], "modele": c.get("modele", ""), "modeles": c.get("modeles", [])}
+    return {"configuree": bool(c.get("cle")), "fin": (c.get("cle") or "")[-4:], "modele": c.get("modele", ""), "modeles": c.get("modeles", []),
+            "moteur": moteur()}
+
+
+def moteur() -> str:
+    """Qui transcrit les manuscrits : Gemini dès qu'une clé est enregistrée (sauf si Réglages dit Claude), sinon Claude."""
+    c = lire_config()
+    return "gemini" if c.get("cle") and c.get("moteur", "gemini") == "gemini" else "claude"
+
+
+def choisir_moteur(m: str) -> dict:
+    c = lire_config()
+    if m not in ("claude", "gemini") or (m == "gemini" and not c.get("cle")):
+        raise ErreurGemini("ajoute d'abord ta clé Google AI Studio")
+    c["moteur"] = m
+    ecrire_config(c)
+    return etat()
 
 
 def appel(chemin: str, cle: str, corps: dict | None = None, timeout: int = 300) -> dict:
@@ -172,7 +196,7 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
     return "\n\n".join(morceaux)
 
 
-def lancer(pdf: Path, sortie: Path, contexte: str) -> str:
+def lancer(pdf: Path, sortie: Path, contexte: str, apres=None) -> str:
     """Transcrit en arrière-plan (même suivi que les tâches Claude : GET /api/taches/<id>). N'écrit `sortie` qu'à la fin."""
     c = lire_config()
     if not c.get("cle"):
@@ -189,6 +213,9 @@ def lancer(pdf: Path, sortie: Path, contexte: str) -> str:
                       f"Source : {pdf.name}. Date : {time.strftime('%d/%m/%Y')}.*\n\n")
             sortie.parent.mkdir(parents=True, exist_ok=True)
             sortie.write_text(entete + md + "\n", encoding="utf-8")
+            if apres:
+                ev({"type": "texte", "texte": "Mise en PDF et indexation…"})
+                apres()
             t["etat"] = "fini"
         except Exception as e:  # noqa: BLE001 — l'erreur est montrée dans l'appli (sans la clé : elle n'est jamais dans un message)
             ev({"type": "erreur", "texte": f"Gemini : {e}"[:400]})
