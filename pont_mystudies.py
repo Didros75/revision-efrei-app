@@ -1,5 +1,5 @@
 """Serveur local de MyStudies (127.0.0.1 seulement, invisible depuis internet) : sert l'appli et ses /api/.
-Lancé par l'icône (lancer.pyw) ou au démarrage de Windows (pythonw, sans fenêtre). Remplace le pont du mod.
+Lancé par l'icône (lancer.pyw) ou au démarrage de Windows (pythonw, sans fenêtre).
 """
 
 import os
@@ -19,7 +19,7 @@ PORT = serveur_appli.PORT
 
 def sans_fenetre():
     """Le pont tourne sans console : sans ça, Windows ouvre une fenêtre de terminal vide pour chaque programme qu'il lance
-    (Claude, ses commandes, les scripts du mod). Un lancement qui choisit lui-même sa fenêtre (connexion à Claude) n'est pas touché."""
+    (Claude, ses commandes, les scripts). Un lancement qui choisit lui-même sa fenêtre (connexion à Claude) n'est pas touché."""
     if sys.platform != "win32":
         return
     avant = subprocess.Popen.__init__

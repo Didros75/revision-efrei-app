@@ -233,7 +233,6 @@ body.en-scinde main { max-width: none; padding: 0; }
 
 hr.trait { border: 0; border-top: 1px solid var(--trait); margin: 22px 0 6px; }
 .bloc-chap .rubrique { margin-top: 10px; }
-.depot-zone { margin: 12px 0; }
 .formulaire { background: var(--feuille); border: 1px solid var(--trait); border-radius: 10px; padding: 14px 16px; }
 .formulaire h3 { margin: 0 0 10px; font-size: 1em; word-break: break-all; }
 .champ { display: block; margin: 0 0 12px; font-weight: 600; font-size: .94em; }

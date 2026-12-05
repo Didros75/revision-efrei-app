@@ -33,7 +33,7 @@
   function lire(cle, def) { try { return JSON.parse(localStorage.getItem(cle) || 'null') || def; } catch (e) { return def; } }
   function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
   function jourMs(iso) { var p = String(iso).split('-'); return new Date(+p[0], p[1] - 1, +p[2]).getTime(); }
-  // Progression des cartes : _flashcards.json (comme le mod). Sur le téléphone (site public), ce qu'on y a révisé passe devant.
+  // Progression des cartes : _flashcards.json. Sur le téléphone (site public), ce qu'on y a révisé passe devant.
   function lireSuivi() {
     var s = {}, local = APPLI_PC ? {} : lire(CLE, {});
     (D.matieres || []).forEach(function (m) {
@@ -236,9 +236,8 @@
     if (m) scinder(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
   });
 
-  // ---------- bouton « Demander à Claude » (ordinateur) ----------
+  // ---------- bouton « Demander à Claude » (appli PC seulement) ----------
   var bClaude = document.getElementById('claude');
-  var surPC = window.matchMedia && window.matchMedia('(pointer: fine)').matches && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
   function copier(texte) {
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(texte).catch(function () { copierVieux(texte); });
     copierVieux(texte);
@@ -258,37 +257,11 @@
     clearTimeout(b.minuterie);
     b.minuterie = setTimeout(function () { b.remove(); }, duree);
   }
-  // Le bouton appelle le « pont » installé sur ce PC (127.0.0.1) ; s'il ne répond pas, on copie la commande à coller dans Claude.
-  if (bClaude) bClaude.addEventListener('click', function (e) {
-    e.preventDefault();
-    if (APPLI_PC) return ouvrirClaude();
-    var cmd = bClaude.dataset.cmd || '';
-    var ctrl = window.AbortController ? new AbortController() : null;
-    var minuterie = setTimeout(function () { if (ctrl) ctrl.abort(); }, 30000); // laisse le temps de répondre à la demande d’accès de Chrome
-    bandeauClaude('<strong>Ouverture de Claude…</strong>', 4000);
-    fetch('http://127.0.0.1:47321/ouvrir' + bClaude.dataset.q, { signal: ctrl ? ctrl.signal : undefined, targetAddressSpace: 'loopback' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        clearTimeout(minuterie);
-        if (!j.ok) throw new Error('refus');
-        bandeauClaude('<strong>Claude s’ouvre sur ce cours</strong><br>Mode Cours, matière et chapitres réglés. Claude écrit « Prêt sur … » dans ta session : pose ta question.', 9000);
-      })
-      .catch(function () {
-        clearTimeout(minuterie);
-        copier(cmd);
-        bandeauClaude('<strong>Commande copiée</strong><br><code>' + esc(cmd) + '</code><br>Colle-la dans Claude (Ctrl+V) puis Entrée.' +
-          '', 20000);
-      });
-  });
+  if (bClaude) bClaude.addEventListener('click', function (e) { e.preventDefault(); if (APPLI_PC) ouvrirClaude(); });
   var contexteClaude = { m: null, cours: null, pages: [] };
   function boutonClaude(m, cours, quoi, pages) {
-    if (APPLI_PC) { contexteClaude = { m: m, cours: cours, pages: pages || [] }; bClaude.hidden = false; return; }
-    if (!surPC || !m || !m.chemin) return;
-    bClaude.href = '#';
-    var p = (pages || []).join(',');
-    bClaude.dataset.q = '?m=' + encodeURIComponent(m.chemin) + (cours ? '&f=' + encodeURIComponent(cours.nom) : '') + (quoi ? '&d=' + encodeURIComponent(quoi) : '') + (p ? '&p=' + p : '');
-    bClaude.dataset.cmd = '/reviser ' + m.chemin + (cours ? ' | ' + cours.nom + (p ? ' | ' + p : '') : '');
-    bClaude.hidden = false;
+    if (!APPLI_PC) return;
+    contexteClaude = { m: m, cours: cours, pages: pages || [] }; bClaude.hidden = false;
   }
 
   function charger(url) {
@@ -325,19 +298,6 @@
   function ajouterFichiers(m, fichiers, fin) {
     var ok = Array.prototype.filter.call(fichiers, function (f) { return /\.(pdf|docx)$/i.test(f.name); });
     if (!ok.length) { alert('Dépose un fichier PDF ou Word (.docx).'); return; }
-    // Sur ton PC : la fiche va dans le dossier Fiches de la matière, puis le site se met à jour (visible partout).
-    if (surPC) {
-      Promise.all(ok.map(function (f) {
-        return f.arrayBuffer().then(function (buf) {
-          return fetch('http://127.0.0.1:47321/deposer?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(f.name) + '&type=fiche',
-            { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' }, targetAddressSpace: 'loopback' }).then(function (r) { return r.json(); });
-        });
-      })).then(function (rs) {
-        if (rs.some(function (j) { return !j.ok; })) throw new Error('refus');
-        bandeauClaude('<strong>Fiche envoyée sur ton PC</strong><br>Rangée dans Fiches. Le site se met à jour tout seul (environ une minute) : elle sera visible partout, téléphone compris.', 9000);
-      }).catch(function () { ajouterLocal(m, ok, fin); });
-      return;
-    }
     ajouterLocal(m, ok, fin);
   }
   function ajouterLocal(m, ok, fin) {
@@ -1050,7 +1010,7 @@
   function accueil() {
     entete(NOM, false);
     if (!D.matieres.length) {
-      vue.innerHTML = '<p class="vide">Rien pour l\'instant. Crée des fiches ou des flashcards dans le mode Cours, puis clique « Mettre à jour le site ».</p>';
+      vue.innerHTML = '<p class="vide">Rien pour l\'instant.</p>';
       return;
     }
     var s = lireSuivi(), jour = isoJour(), controles = [], lignes = [];
@@ -1708,7 +1668,7 @@
     if (/fiche/i.test(nom)) return 4;
     return 0;
   }
-  // Même règle que le mod (site_revision.explicite) : sigles en majuscules, mots en toutes lettres.
+  // Même règle que site_revision.explicite : sigles en majuscules, mots en toutes lettres.
   function explicite(nom) {
     var n = nom.replace(/\.[^.]+$/, '');
     return /(^|[^A-Za-z])(DE|DS|DST|CE|TD|TP)([^A-Za-z]|$)/.test(n) || /devoir|examen|exam([^a-z]|$)|mock|mid ?term|partiel|annale|contr[ôo]le|interro|exercices?|exercises?|(^|[^a-z])exos?([^a-z]|$)/i.test(n);
@@ -1762,7 +1722,7 @@
         (m.exercices.filter(function (e) { return e.chemin; }).map(function (e) {
           return '<label><input type="checkbox" class="aj-corrige" value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' checked' : '') + '> ' + esc(e.titre) + '</label>';
         }).join('') || '<p class="info">Aucune feuille d’exercices.</p>') + '</fieldset>' +
-        '<label class="case"><input type="checkbox" id="aj-preparer" checked> Préparer pour le mode Cours (découpage en chapitres par script, sans IA)</label>' +
+        '<label class="case"><input type="checkbox" id="aj-preparer" checked> Découper en chapitres (sans IA)</label>' +
         '<p class="info" id="aj-info"></p>' +
         '<div class="boutons"><button class="bouton" id="aj-ok">Ajouter</button><button class="bouton second" id="aj-non">Choisir un autre fichier</button></div>';
       var selChap = form.querySelector('#aj-chap');
@@ -2417,10 +2377,6 @@
       bloc('reviser', 'Réviser', rev, 'Pas encore de fiche, de cartes ou de QCM pour ce chapitre.'),
     ].filter(Boolean);
     vue.innerHTML = html + blocs.join('<hr class="trait">');
-    if ((section === 'tout' || section === 'mes') && pontPossible()) {
-      var sec = vue.querySelectorAll('.bloc-chap')[section === 'tout' ? 1 : 0];
-      if (sec) sec.appendChild(zoneMesCours(m, c.id === 'autres' ? '' : c.id));
-    }
     vue.querySelectorAll('.onglets button').forEach(function (b) {
       b.onclick = function () { location.replace('#/m/' + m.id + '/chap/' + i + '/' + b.dataset.s); };
     });
@@ -2435,16 +2391,9 @@
     if (APPLI_PC) {
       corps.insertAdjacentHTML('afterbegin', '<div class="outils-chap"><button class="bouton second" id="ajout-mes">Ajouter un cours à moi</button></div>');
       document.getElementById('ajout-mes').onclick = function () { bAjout.click(); };
-    } else if (pontPossible()) corps.insertBefore(zoneMesCours(m, ''), corps.firstChild);
+    }
   }
 
-  // ---------- déposer un cours à moi (PC, via le pont) : on demande à quel chapitre et à quel TP il correspond ----------
-  var pontOk = null;
-  function testerPont() {
-    if (!surPC) { pontOk = false; return Promise.resolve(false); }
-    return fetch('http://127.0.0.1:47321/ping', { targetAddressSpace: 'loopback' }).then(function (r) { pontOk = r.ok; return r.ok; }).catch(function () { pontOk = false; return false; });
-  }
-  function pontPossible() { return surPC; }
   function suggestion(m, nom) {
     var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; }), n = cleNom(nom), chap = '', exo = '';
     var r = /(?:chap(?:itre)?s?|ch|cours|lecture)\s*(\d+)/i.exec(nom) || /^(\d+)(?:[.\s_-]|$)/.exec(nom);
@@ -2461,58 +2410,6 @@
     }
     return { chap: chap, exo: exo, manuscrit: /onenote|manuscrit|notes?|correction|corrig/i.test(nom) || /\.pdf$/i.test(nom) };
   }
-  function zoneMesCours(m, chapDefaut) {
-    var z = document.createElement('div');
-    z.className = 'depot-zone';
-    z.innerHTML = '<label class="depot"><strong>Ajouter un cours à moi</strong><br>Dépose ici ton export OneNote (PDF) ou un document à toi (PDF, Word), ou clique pour choisir' +
-      '<input type="file" accept=".pdf,.docx" hidden></label><div class="formulaire" hidden></div>';
-    var lab = z.querySelector('.depot'), inp = z.querySelector('input'), form = z.querySelector('.formulaire');
-    function choisi(f) {
-      if (!f || !/\.(pdf|docx)$/i.test(f.name)) { alert('Dépose un PDF ou un Word (.docx).'); return; }
-      var sug = suggestion(m, f.name), chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
-      var chap = chapDefaut || sug.chap;
-      form.hidden = false;
-      lab.hidden = true;
-      form.innerHTML = '<h3>' + esc(f.name) + '</h3>' +
-        '<label class="champ">C’est…<select id="mc-type"><option value="onenote"' + (sug.manuscrit ? ' selected' : '') + '>un cours manuscrit (OneNote) : Claude le transcrit</option>' +
-        '<option value="perso"' + (sug.manuscrit ? '' : ' selected') + '>un document à moi déjà tapé : on le met tel quel</option></select></label>' +
-        '<label class="champ">Il correspond au chapitre<select id="mc-chap"><option value="">Aucun pour l’instant</option>' +
-        chaps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === chap ? ' selected' : '') + '>' + esc(c.titre) + '</option>'; }).join('') +
-        '<option value="__nouveau__">+ Nouveau chapitre…</option></select></label>' +
-        '<label class="champ" id="mc-nouveau-l" hidden>Nom du nouveau chapitre<input id="mc-nouveau" class="chercher" placeholder="ex. Chapitre 2.1 : Régression linéaire"></label>' +
-        '<label class="champ">Feuille d’exercices, TP ou DE corrigé dedans<select id="mc-exo"><option value="">Aucune</option>' +
-        m.exercices.filter(function (e) { return e.chemin; }).map(function (e) { return '<option value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' selected' : '') + '>' + esc(e.titre) + '</option>'; }).join('') +
-        '</select></label>' +
-        '<div class="boutons"><button class="bouton" id="mc-ok">Ajouter</button><button class="bouton second" id="mc-non">Annuler</button></div>';
-      var selChap = form.querySelector('#mc-chap');
-      selChap.onchange = function () { form.querySelector('#mc-nouveau-l').hidden = selChap.value !== '__nouveau__'; };
-      form.querySelector('#mc-non').onclick = function () { form.hidden = true; lab.hidden = false; inp.value = ''; };
-      form.querySelector('#mc-ok').onclick = function () {
-        var type = form.querySelector('#mc-type').value, nouveau = selChap.value === '__nouveau__' ? form.querySelector('#mc-nouveau').value.trim() : '';
-        if (selChap.value === '__nouveau__' && !nouveau) { form.querySelector('#mc-nouveau').focus(); return; }
-        var q = '?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(f.name) + '&type=' + type +
-          '&chap=' + encodeURIComponent(nouveau ? '' : selChap.value) + '&chapNouveau=' + encodeURIComponent(nouveau) +
-          (form.querySelector('#mc-exo').value ? '&x=' + encodeURIComponent(form.querySelector('#mc-exo').value) : '');
-        form.innerHTML = '<p class="info">Envoi vers ton PC…</p>';
-        f.arrayBuffer().then(function (buf) {
-          return fetch('http://127.0.0.1:47321/deposer' + q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' }, targetAddressSpace: 'loopback' });
-        }).then(function (r) { return r.json(); }).then(function (j) {
-          if (!j.ok) throw new Error(j.message || 'refus');
-          form.innerHTML = '<div class="bandeau ok"><strong>Reçu sur ton PC !</strong><br>' + (type === 'onenote'
-            ? 'Claude s’ouvre et transcrit ton cours. Le site se mettra à jour tout seul quand ce sera fini (quelques minutes) : la note apparaîtra ici, à côté de sa transcription.'
-            : 'Le site se met à jour tout seul (environ une minute) : ton document apparaîtra ici.') + '</div>';
-        }).catch(function () {
-          form.innerHTML = '<div class="bandeau urgent"><strong>Ton PC n’a pas répondu.</strong><br>Ouvre l’appli MyStudies sur ton PC, autorise Chrome à accéder aux applications de cet appareil, puis réessaie.</div>';
-        });
-      };
-    }
-    inp.onchange = function () { choisi(inp.files[0]); };
-    lab.addEventListener('dragover', function (e) { e.preventDefault(); lab.classList.add('survol'); });
-    lab.addEventListener('dragleave', function () { lab.classList.remove('survol'); });
-    lab.addEventListener('drop', function (e) { e.preventDefault(); lab.classList.remove('survol'); choisi(e.dataTransfer.files[0]); });
-    return z;
-  }
-
   // ---------- un cours à moi : manuscrit et transcription côte à côte, défilement synchronisé ----------
   function reperes(md) {
     return (md || '').replace(/^\s*\[\[\s*page\s+(\d+)\s*\]\]\s*$/gim, function (_, n) { return '\n<div class="repere" data-page="' + n + '">Page ' + n + '</div>\n'; });
@@ -2840,7 +2737,7 @@
       document.getElementById('non').onclick = function () { noter(c, false); file.push(file.shift()); suivante(); };
     }
     function noter(c, ok) {
-      if (APPLI_PC) {  // même règle que le mod (boîtes 0 à 5), écrite dans _flashcards.json
+      if (APPLI_PC) {  // boîtes 0 à 5, écrite dans _flashcards.json
         var et = (m.etatsCartes = m.etatsCartes || {}), b = ok ? Math.min(((et[c.idMod] || {}).boite || 0) + 1, 5) : 1;
         var j = new Date(aujourdhui() + [0, 1, 3, 7, 14, 30][b] * 86400000);
         et[c.idMod] = { boite: b, prochaine: j.getFullYear() + '-' + ('0' + (j.getMonth() + 1)).slice(-2) + '-' + ('0' + j.getDate()).slice(-2) };
@@ -3135,7 +3032,7 @@
     });
   }
 
-  // ---------- Claude dans l'appli : un panneau à droite (mode Cours, chapitres cochés, conversations gardées) ----------
+  // ---------- Claude dans l'appli : un panneau à droite (chapitres cochés, conversations gardées) ----------
   var panneau = document.getElementById('panneau-claude');
   var pcMessages = document.getElementById('pc-messages'), pcConv = document.getElementById('pc-conv'), pcMatiere = document.getElementById('pc-matiere');
   var pcChap = document.getElementById('pc-chapitres'), pcResume = document.getElementById('pc-resume'), pcTexte = document.getElementById('pc-texte'), pcInfo = document.getElementById('pc-info');
@@ -3171,7 +3068,7 @@
       pcConv.innerHTML = '<option value="">Nouvelle conversation</option>' + (j.conversations || []).map(function (c) {
         return '<option value="' + esc(c.id) + '">' + esc(c.titre || c.id) + '</option>';
       }).join('');
-      // Ouvert depuis un cours : ses chapitres (aux pages vues) ; sinon ce qui est coché dans le Menu du mod.
+      // Ouvert depuis un cours : ses chapitres (aux pages vues) ; sinon ce qui était coché la dernière fois (_selection.json).
       var chaps = chapitresDe(m);
       pc.cles = ctx && ctx.cours ? [].concat.apply([], chaps.map(function (c) {
         return c.parties.filter(function (p) {
@@ -3296,7 +3193,7 @@
       });
   };
   // Révisions et Entraînements : Claude crée une fiche, des cartes, un résumé, un QCM ou un DE blanc sur les chapitres cochés.
-  // Mode Prof : mêmes règles que dans le mod (register.tsx, lancerProf) ; c'est une conversation, le coût est celui d'un long échange.
+  // Mode Prof : c'est une conversation, le coût est celui d'un long échange.
   var REGLES_PROF = ['Règles du prof (à respecter à chaque message) :',
     '- Phrases simples et courtes. Chaque terme technique ou symbole est défini clairement la première fois, sans exception.',
     '- Ne saute AUCUNE notion du périmètre choisi, et ne passe à la suivante qu’après une question de vérification réussie.',

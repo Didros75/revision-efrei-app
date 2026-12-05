@@ -564,7 +564,7 @@ def route_claude(h, chemin: str, racine: Path):
     if not d:
         return 400, {"ok": False, "erreur": "matière inconnue"}
     if chemin == "/api/claude/conversations":
-        try:  # chapitres cochés dans le Menu du mod (même fichier) : le périmètre de départ du chat
+        try:  # chapitres cochés la dernière fois (_selection.json) : le périmètre de départ du chat
             sel = json.loads((d / "_selection.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             sel = []
@@ -592,7 +592,7 @@ def route_claude(h, chemin: str, racine: Path):
         chaps = [{"cle": c, "titre": titres.get(c, c.split("|")[-1]), "texte": claude_appli.texte_du_chapitre(d, c)} for c in cles]
         chaps = [c for c in chaps if c["texte"]]
         if not chaps and typ != "ressource":  # un schéma : Claude cherche lui-même la notion dans la matière
-            return 400, {"ok": False, "erreur": "ces chapitres n'ont pas de texte extrait (« Préparer pour le mode »)"}
+            return 400, {"ok": False, "erreur": "ces chapitres n'ont pas de texte extrait (« Découper en chapitres »)"}
         mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
         exos = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and not e.get("genere")][:8]
         consigne = claude_appli.consigne_generer(typ, d, m, chaps, exos, n=n, niveau=niveau, minutes=minutes, demande=str(corps.get("demande") or "").strip()[:1000])
@@ -609,7 +609,7 @@ def route_claude(h, chemin: str, racine: Path):
         conv["messages"].append({"role": "moi", "texte": texte, "quand": int(time.time())})
         conv["maj"] = int(time.time())
         claude_appli.ecrire_conversation(d, conv)
-        with _verrou:  # le périmètre suit dans le Menu du mod (même fichier)
+        with _verrou:  # gardé pour la prochaine fois
             (d / "_selection.json").write_text(json.dumps(cles, ensure_ascii=False), encoding="utf-8")
 
         def fin(t):
@@ -810,7 +810,7 @@ def uuid_court() -> str:
 
 
 # ---------- événements (contrôles, rendus, examens) ----------
-# Ceux d'une matière dans <matière>/_echeances.json (lu aussi par le mod), les autres dans Cours/_echeances.json.
+# Ceux d'une matière dans <matière>/_echeances.json , les autres dans <dossier des cours>/_echeances.json.
 # GET /api/evenements : la liste. POST {id?, supprimer?, titre, type, date, heure, matiere, cours} : ajouter, modifier, supprimer.
 # Un autre programme du PC (domotique…) peut l'appeler en envoyant l'en-tête Origin: http://127.0.0.1:47321.
 TYPES_EVENEMENT = ("TP", "Contrôle de cours", "CE", "DE", "Présentation", "Autre")
@@ -894,8 +894,8 @@ def enregistrer_evenement(racine: Path, c) -> tuple[int, dict]:
     return 200, {"ok": True, "id": eid}
 
 
-# ---------- progression partagée avec le mod : _flashcards.json (cartes) et _scores.json (QCM) ----------
-INTERVALLES = [0, 1, 3, 7, 14, 30]  # comme le mod (hooks/flash.ts)
+# ---------- progression : _flashcards.json (cartes) et _scores.json (QCM) ----------
+INTERVALLES = [0, 1, 3, 7, 14, 30]  # jours avant de revoir une carte, selon sa boîte
 
 
 def apres(e: dict | None, savait: bool, aujourdhui=None) -> dict:
@@ -934,7 +934,7 @@ def progression(h, chemin: str, racine: Path):
             ecrire_json(f, etats)
             # La nouvelle version (avec cette carte) : l'appli la garde, pour ne pas se recharger sur sa propre écriture.
             return 200, {"ok": True, "etat": etats[cid], "v": version(racine)}
-        try:  # /api/score : même forme que le mod
+        try:  # /api/score
             score = {"date": time.strftime("%Y-%m-%d %Hh%M"), "chapitres": [str(x)[:200] for x in corps.get("chapitres") or []][:20],
                      "difficulte": str(corps.get("difficulte") or "QCM")[:30], "score": int(corps["score"]), "total": int(corps["total"])}
             f = d / "_scores.json"
@@ -951,7 +951,7 @@ _publication = {"etat": "", "message": ""}
 
 
 def python_console() -> str:
-    """python.exe (pas pythonw, qui n'a pas de sortie) pour lancer les scripts du mod et lire leur réponse."""
+    """python.exe (pas pythonw, qui n'a pas de sortie) pour lancer les scripts et lire leur réponse."""
     p = Path(sys.executable).with_name("python.exe")
     return str(p if p.exists() else sys.executable)
 
@@ -1006,7 +1006,7 @@ def _publier_site(racine: Path):
         res = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         res = {"ok": False, "message": f"{type(e).__name__}: {e}"[:300]}
-    if res.get("ok"):  # même fichier et même forme que le mod : les deux montrent la même date
+    if res.get("ok"):
         conf = {"depot": depot, "url": res.get("url") or conf.get("url", ""), "maj": time.strftime("%d/%m/%Y à %Hh%M")}
         ecrire_json(racine / "_site-config.json", conf)
         _publication.update(etat="fini", message=res.get("message", ""))

@@ -1,4 +1,4 @@
-"""Claude dans l'appli : chat mode Cours et tâches (transcription…), sans fenêtre, avec le compte Claude de Melvin.
+"""Claude dans l'appli : chat sur les cours et tâches (transcription…), sans fenêtre, avec le compte Claude de l'utilisateur.
 
 Une tâche tourne dans un fil à part ; l'interface lit son avancement (GET /api/taches/<id>?depuis=N).
 Règles (CLAUDE.md) : Claude lit et écrit seulement dans le dossier des cours (CoursMyStudies), ne lance que les scripts de l'appli.
@@ -133,13 +133,13 @@ def estimation(action: str) -> float | None:
     return estimer(lire_mesures(), action)
 
 
-# ---------- contexte mode Cours ----------
+# ---------- contexte du chat ----------
 def nom_extrait(stem: str) -> str:
     return stem.strip().rstrip(". ") or "document"
 
 
 def texte_du_chapitre(dossier_matiere: Path, cle: str) -> str:
-    """« dossier|document|n » → chemin du texte extrait de ce chapitre (comme le mod)."""
+    """« dossier|document|n » → chemin du texte extrait de ce chapitre."""
     d, stem, n = (cle.split("|") + ["", "", ""])[:3]
     base = (dossier_matiere / d if d else dossier_matiere) / "_extraits" / nom_extrait(stem)
     try:
@@ -168,7 +168,7 @@ def contexte_cours(matiere: str, dossier_matiere: Path, cles: list[str], titres:
 
 
 def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: str, chapitre_texte: str, exos: list[str], sortie: Path | None = None) -> str:
-    """Mêmes règles que le mod (register.tsx, transcrireManuscrit), sans la publication du site (étape 9).
+    """Transcription d'un manuscrit, sans la publication du site (étape 9).
     `sortie` : une autre place que la transcription principale (version de Claude à côté de celle de Gemini) : ni PDF ni index."""
     pdf = dossier_matiere / relatif
     principal = dossier_matiere / "Mes cours" / (Path(relatif).stem + ".md")
@@ -337,7 +337,7 @@ def etat_tache(tid: str, depuis: int) -> dict | None:
     return {"etat": t["etat"], "evenements": t["evenements"][depuis:], "n": len(t["evenements"])}
 
 
-# ---------- Révisions et Entraînements : mêmes consignes et mêmes fichiers que le mod (register.tsx) ----------
+# ---------- Révisions et Entraînements ----------
 REGLES_FICHE = "\n".join([
     "Règles de la fiche (toutes obligatoires) :",
     "- Phrases simples, sans tournures compliquées. Ne suppose pas que je sais déjà : chaque terme technique est expliqué à sa première apparition.",

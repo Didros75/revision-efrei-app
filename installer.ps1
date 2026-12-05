@@ -53,7 +53,7 @@ foreach ($dossier in [Environment]::GetFolderPath('Desktop'), [Environment]::Get
     $l.Save()
 }
 
-# Le serveur de l'appli tourne en fond des le demarrage de Windows (remplace l'ancien pont du mod)
+# Le serveur de l'appli tourne en fond des le demarrage de Windows 
 $startup = [Environment]::GetFolderPath('Startup')
 Remove-Item -LiteralPath (Join-Path $startup 'Pont Revision Efrei - Claude.lnk') -ErrorAction SilentlyContinue
 $l = $w.CreateShortcut((Join-Path $startup 'MyStudies (serveur).lnk'))
@@ -63,7 +63,7 @@ $l.WorkingDirectory = $dest
 $l.Description = 'Serveur local de MyStudies (127.0.0.1 seulement)'
 $l.Save()
 
-# Le serveur garde l'ancien code en memoire : on le redemarre (et l'ancien pont du mod), puis on ouvre l'appli.
+# Le serveur garde l'ancien code en memoire : on le redemarre , puis on ouvre l'appli.
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*pont_claude*' -or $_.CommandLine -like '*pont_mystudies*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 if ($env:REVISION_SANS_FENETRE) {
