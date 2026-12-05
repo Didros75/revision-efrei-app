@@ -22,6 +22,8 @@ class Numeros(unittest.TestCase):
     def test_noms_reels(self):
         cas = {
             "LAC Chapter 2-sept 2026": (2, ""),
+            "000. Introduction and Motivation.pdf": (0, "Introduction and Motivation.pdf"),
+            "001. Introduction.pdf": (1, "Introduction.pdf"),
             "Sept 26LAC chapter 3-Contemporary and traditional Music": (3, "Contemporary and traditional Music"),
             "LAC-Chapter 5(1)": (5, ""),
             "EFREI -CHAPTER 6 NATIONAL Attitude": (6, "NATIONAL Attitude"),

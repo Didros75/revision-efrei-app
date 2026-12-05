@@ -386,7 +386,7 @@ def convertir(sortie: Path):
 # ---------- chapitres de la matière : regroupés tout seuls, puis rangés à la main (_liens.json → "chapitres") ----------
 RE_NUM_MOT = re.compile(r"(?<![a-z])(?:chap(?:itre|ter)?s?|chp|ch|cours|lecture|lec|s[ée]ance|session|module|unit[ée]?)\s*[-_.]?\s*(\d{1,2})(?:[._](\d{1,2}))?(?!\d)", re.I)
 RE_NUM_TIRETS = re.compile(r"\s[-–]\s*(\d{1,2})(?:[._](\d{1,2}))?\s*[-–]\s")
-RE_NUM_DEBUT = re.compile(r"^(\d{1,2})(?:[._](\d{1,2}))?(?=[\s._-]|$)")
+RE_NUM_DEBUT = re.compile(r"^0*(\d{1,2})(?:[._](\d{1,2}))?(?=[\s._-]|$)")
 RE_DATE = re.compile(r"\b(?:janv?|f[ée]vr?|mars|avr|mai|juin|juil|ao[uû]t|sept?|oct|nov|d[ée]c|jan|feb|apr|may|jun|jul|aug|dec)[a-zé]*\.?(?=\W|$)|\b(?:19|20)\d{2}\b|\(\d+\)", re.I)
 
 

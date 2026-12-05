@@ -1843,7 +1843,7 @@
   // « Chp2 », « Chapitre 3.1 », « 2 - Intro » : un numéro de chapitre dans le nom (même idée que site_revision.numero_chapitre).
   function numeroDansNom(nom) {
     var n = nom.replace(/\.[^.]+$/, '');
-    var r = /(?:^|[^a-z])(?:chap(?:itre|ter)?s?|chp|ch|cours|lecture|lec|s[ée]ance|session|module|unit[ée]?)\s*[-_.]?\s*(\d{1,2})/i.exec(n) || /^(\d{1,2})(?=[\s._-]|$)/.exec(n);
+    var r = /(?:^|[^a-z])(?:chap(?:itre|ter)?s?|chp|ch|cours|lecture|lec|s[ée]ance|session|module|unit[ée]?)\s*[-_.]?\s*(\d{1,2})/i.exec(n) || /^0*(\d{1,2})(?=[\s._-]|$)/.exec(n);  // « 001. Intro » = 1
     return r ? +r[1] : null;
   }
   function ajoutMultiple(m, corps, form, fichiers, dossierProf) {
@@ -1859,6 +1859,7 @@
     }
     var typesMulti = TYPES_AJOUT.map(function (t, i) { return [i, t]; }).filter(function (x) { return x[1][0] !== 'onenote' && x[1][0] !== 'correction'; });
     form.innerHTML = '<h3>' + fichiers.length + ' fichiers</h3>' +
+      '<div class="boutons"><button type="button" class="bouton second" id="aj-ordre">Numéroter dans l’ordre (Chapitre 1, 2, 3…)</button></div>' +
       '<div class="aj-multi">' + fichiers.map(function (f, k) {
         var t0 = typeProbable(f.name);
         if (TYPES_AJOUT[t0][0] === 'onenote') t0 = 2;  // les manuscrits à transcrire passent un par un
@@ -1888,6 +1889,18 @@
     }
     form.addEventListener('change', maj);
     form.addEventListener('input', maj);
+    // Dans l'ordre affiché (fiches de révision à part) : le chapitre N existant s'il y en a un, sinon un nouveau « Chapitre N ».
+    form.querySelector('#aj-ordre').onclick = function () {
+      var n = 0;
+      lignes.forEach(function (l) {
+        if (TYPES_AJOUT[+l.querySelector('.aj-t').value][0] === 'fiche') return;
+        n++;
+        var c = l.querySelector('.aj-c'), ex = chaps.filter(function (x) { return new RegExp('^Chapitre ' + n + '(\\D|$)').test(x.titre); })[0];
+        c.value = ex ? ex.id : '__nouveau__';
+        l.querySelector('.aj-n').value = ex ? '' : 'Chapitre ' + n;
+      });
+      maj();
+    };
     maj();
     form.querySelector('#aj-non').onclick = function () { formulaireAjout(m, corps); };
     form.querySelector('#aj-ok').onclick = function () {
@@ -2517,7 +2530,7 @@
 
   function suggestion(m, nom) {
     var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; }), n = cleNom(nom), chap = '', exo = '';
-    var r = /(?:chap(?:itre)?s?|chp|ch|cours|lecture)\s*(\d+)/i.exec(nom) || /^(\d+)(?:[.\s_-]|$)/.exec(nom);
+    var r = /(?:chap(?:itre)?s?|chp|ch|cours|lecture)\s*(\d+)/i.exec(nom) || /^0*(\d+)(?:[.\s_-]|$)/.exec(nom);
     if (r) {
       chaps.forEach(function (c) { if (!chap && (new RegExp('Chapitre ' + r[1] + '( |\\.|$)').test(c.titre) || new RegExp('(^|\\D)' + r[1] + '\\s*[-–:]').test(c.titre))) chap = c.id; });
       if (!chap && chaps[+r[1] - 1]) chap = chaps[+r[1] - 1].id;
