@@ -207,7 +207,7 @@ textarea.chercher { resize: vertical; }
 
 /* Dépôts, PDF */
 .depot {
-  display: block; text-align: center; border: 1.5px dashed var(--trait); border-radius: 10px; padding: 16px 14px; margin: 0 0 14px;
+  display: block; text-align: center; border: 1.5px dashed var(--trait); border-radius: 10px; padding: 16px 14px; margin: 14px 0;
   background: var(--feuille); color: var(--doux); cursor: pointer;
 }
 .depot:hover, .depot.survol { border-color: var(--accent); background: var(--accent-doux); }

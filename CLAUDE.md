@@ -37,3 +37,5 @@ Réponses en français, phrases simples. Commits avec le compte Git de Melvin, *
 
 Plugins actifs dans ce dossier seulement (scope local) : frontend-design, playwright, ponytail.
 Pour couper ponytail : `claude plugin disable ponytail@ponytail --scope local`.
+
+Suite du travail : voir `ROADMAP.md` (ordre et décisions récentes).
