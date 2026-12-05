@@ -495,3 +495,5 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 #accueil:hover { color: var(--accent-texte); }
 #accueil::after { content: " ›"; }
 @media (max-width: 899px) { #accueil { display: none; } }
+/* Téléphone : le livre « Mes cours » est dans la barre du bas, pas en haut. */
+@media (max-width: 899px) { #livre { display: none; } }

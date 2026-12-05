@@ -2404,8 +2404,8 @@
     bas.querySelector('[data-bas="claude"]').hidden = !APPLI_PC;
     bas.querySelectorAll('a').forEach(function (a) {
       var k = a.dataset.bas;
-      if (k === 'revisions' || k === 'entrainements') a.href = cible ? '#/m/' + cible.id + '/' + k : '#/';
-      a.classList.toggle('actif', k === 'accueil' ? p[0] !== 'm' : !!mc && p[2] === k);
+      if (k === 'entrainements') a.href = cible ? '#/m/' + cible.id + '/' + k : '#/';
+      a.classList.toggle('actif', k === 'accueil' ? !p[0] : k === 'cours' ? p[0] === 'cours' || p[0] === 'archives' : !!mc && p[2] === k);
     });
   }
   // Zoom (Ctrl + molette, Ctrl +/-/0) gardé d'une fois sur l'autre : celui de la fenêtre revient à 100 % à chaque lancement.
