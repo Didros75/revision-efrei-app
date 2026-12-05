@@ -1663,7 +1663,7 @@
   document.getElementById('ajout-fermer').onclick = function () { fenetreAjout.close(); };
   var TYPES_AJOUT = [
     ['prof', 'Cours du prof', '.pdf,.docx,.pptx'],
-    ['onenote', 'Mon cours manuscrit (export OneNote en PDF) : Claude le transcrit', '.pdf'],
+    ['onenote', 'Mon cours manuscrit (export OneNote en PDF)', '.pdf'],
     ['perso', 'Mon cours tapé', '.pdf,.docx,.pptx'],
     ['exos', 'Exercices, TP, TD ou DE du prof', '.pdf,.docx,.pptx'],
     ['fiche', 'Fiche de révision', '.pdf,.docx'],
@@ -1719,9 +1719,9 @@
       var types = src && src.source === 'onenote' ? [[1, 'Transcrire l’écriture (' + (etatIA.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' la recopie à côté du manuscrit)'], [2, 'Garder tel quel (le PDF de la page, sans transcription)']]
         : TYPES_AJOUT.map(function (t, i) { return [i, t[1]]; });
       form.innerHTML = '<h3>' + esc(src ? src.titre : f.name) + (src ? ' <span class="meta">(' + esc(SOURCES[src.source]) + ')</span>' : '') + '</h3>' +
-        '<fieldset class="champ types"><legend>' + (src && src.source === 'onenote' ? 'Que faire de cette page ?' : 'C’est…') + '</legend>' + types.map(function (t) {
-          return '<label><input type="radio" name="aj-type" value="' + t[0] + '"' + (t[0] === t0 ? ' checked' : '') + '> ' + t[1] + '</label>';
-        }).join('') + '</fieldset>' +
+        '<label class="champ">' + (src && src.source === 'onenote' ? 'Que faire de cette page ?' : 'Type de document') + '<select id="aj-type">' + types.map(function (t) {
+          return '<option value="' + t[0] + '"' + (t[0] === t0 ? ' selected' : '') + '>' + t[1] + '</option>';
+        }).join('') + '</select></label>' +
         '<label class="champ" id="aj-dossier-l">Dossier des cours du prof<select id="aj-dossier">' + dossiers.map(function (d) { return '<option>' + esc(d) + '</option>'; }).join('') + '</select></label>' +
         '<label class="champ" id="aj-chap-l">Chapitre<select id="aj-chap"><option value="">Le ranger tout seul (d’après le nom)</option>' +
         chaps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === sug.chap ? ' selected' : '') + '>' + esc(c.titre) + '</option>'; }).join('') +
@@ -1739,8 +1739,8 @@
         '<div class="boutons"><button class="bouton" id="aj-ok">Ajouter</button><button class="bouton second" id="aj-non">Choisir un autre fichier</button></div>';
       var selChap = form.querySelector('#aj-chap');
       function majType() {
-        var i = +form.querySelector('[name="aj-type"]:checked').value, t = TYPES_AJOUT[i][0];
-        form.querySelector('#aj-dossier-l').hidden = t !== 'prof';
+        var i = +form.querySelector('#aj-type').value, t = TYPES_AJOUT[i][0];
+        form.querySelector('#aj-dossier-l').hidden = t !== 'prof' || dossiers.length < 2;  // un seul dossier : rien à choisir
         form.querySelector('#aj-chap-l').hidden = t === 'fiche';
         form.querySelector('#aj-exo-l').hidden = t === 'fiche' || t === 'exos' || t === 'correction';
         form.querySelector('#aj-corrige-l').hidden = t !== 'correction';
@@ -1749,12 +1749,12 @@
           : '';
         form.querySelector('#aj-ok').disabled = !ok;
       }
-      form.querySelectorAll('[name="aj-type"]').forEach(function (r) { r.onchange = majType; });
+      form.querySelector('#aj-type').onchange = majType;
       majType();
       selChap.onchange = function () { form.querySelector('#aj-nouveau-l').hidden = selChap.value !== '__nouveau__'; };
       form.querySelector('#aj-non').onclick = function () { formulaireAjout(m, corps); };
       form.querySelector('#aj-ok').onclick = function () {
-        var t = TYPES_AJOUT[+form.querySelector('[name="aj-type"]:checked').value][0];
+        var t = TYPES_AJOUT[+form.querySelector('#aj-type').value][0];
         var nouveau = selChap.value === '__nouveau__' ? form.querySelector('#aj-nouveau').value.trim() : '';
         var liees = t === 'correction' ? [].map.call(form.querySelectorAll('.aj-corrige:checked'), function (c) { return c.value; })
           : t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? [form.querySelector('#aj-exo').value] : [];
@@ -1964,7 +1964,7 @@
     if (ajoutMatiere) pour(ajoutMatiere);
     else {
       titreF.textContent = 'Ajouter un document';
-      choisirOuAjouter(corps, function (m) { titreF.textContent = 'Ajouter à ' + m.nom; });
+      choisirOuAjouter(corps, function (m) { titreF.textContent = m ? 'Ajouter à ' + m.nom : 'Ajouter un document'; });
     }
     fenetreAjout.showModal();
   };
@@ -2045,11 +2045,16 @@
           '<span>' + esc([m.cours.length ? m.cours.length + ' cours' : '', m.mesCours.length ? pluriel(m.mesCours.length, 'note') : '', m.exercices.length ? pluriel(m.exercices.length, 'exercice') : ''].filter(Boolean).join(' · ') || 'vide') + '</span></button>';
       }).join('') + tuileNouvelleMatiere(a, mod, 'aj-nouvelle', sem);
     }
+    // Matière choisie : le choix (année, module, matière) se cache, une flèche retour le rouvre.
+    var zChoix = corps.querySelector('.aj-choix');
     function prendre(m) {
       choisie = m;
       quandChoisie(m);
-      formulaireAjout(m, zF);
-      zF.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      zChoix.hidden = true;
+      zF.innerHTML = '<button type="button" class="aj-retour" aria-label="Changer de matière">← Changer de matière</button><div></div>';
+      zF.firstChild.onclick = function () { zF.innerHTML = ''; zChoix.hidden = false; quandChoisie(null); };
+      formulaireAjout(m, zF.lastChild);
+      (corps.closest('dialog') || corps).scrollTop = 0;
     }
     brancherNouvelleMatiere(zMat, function (chemin) {
       return rechargerDonnees(true).then(function () {
