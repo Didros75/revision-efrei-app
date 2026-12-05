@@ -1926,12 +1926,21 @@
       envois.reduce(function (p, e, i) {
         return p.then(function () {
           form.querySelector('#aj-avance').textContent = 'Ajout ' + (i + 1) + ' sur ' + envois.length + ' : « ' + e.f.name + ' »…';
-          return e.f.arrayBuffer().then(function (buf) {
-            return fetch('/api/ajouter' + e.q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
-          }).then(function (r) { return r.json(); }).then(function (j) {
-            if (!j.ok) throw new Error(j.erreur);
-            faits.push(e.f.name);
-          }).catch(function (err) { rates.push(e.f.name + ' : ' + (err instanceof TypeError ? 'le pont ne répond pas' : err.message)); });
+          // Pont injoignable (il redémarre, fichier OneDrive pas encore là…) : 3 nouveaux essais espacés.
+          // Sans risque de doublon : si l'essai d'avant était passé, le serveur répond « existe » et c'est compté comme ajouté.
+          function essai(n) {
+            return e.f.arrayBuffer().then(function (buf) {
+              return fetch('/api/ajouter' + e.q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
+            }).then(function (r) { return r.json(); }).then(function (j) {
+              if (!j.ok && !(n > 0 && j.existe)) throw new Error(j.erreur);
+            }).catch(function (err) {
+              if (!(err instanceof TypeError) || n >= 3) throw err;
+              form.querySelector('#aj-avance').textContent = 'Le pont ne répond pas, nouvel essai ' + (n + 1) + ' sur 3 pour « ' + e.f.name + ' »…';
+              return new Promise(function (ok) { setTimeout(ok, 4000 * (n + 1)); }).then(function () { return essai(n + 1); });
+            });
+          }
+          return essai(0).then(function () { faits.push(e.f.name); })
+            .catch(function (err) { rates.push(e.f.name + ' : ' + (err instanceof TypeError ? 'le pont ne répond pas (après 3 nouveaux essais)' : err.message)); });
         });
       }, Promise.resolve()).then(function () {
         form.innerHTML = (faits.length ? '<div class="bandeau ok"><strong>' + pluriel(faits.length, 'fichier') + ' ajouté' + (faits.length > 1 ? 's' : '') + '</strong></div>' : '') +

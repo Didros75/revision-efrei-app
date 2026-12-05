@@ -46,8 +46,10 @@ def envoyer(h, code: int, corps: bytes, type_: str = "text/plain; charset=utf-8"
 
 
 def fichier(h, racine: Path, rel: str):
-    racine = racine.resolve()
-    p = (racine / rel).resolve()
+    # abspath et pas resolve() : lancé depuis l'appli Claude (paquet MSIX), resolve() donne parfois le chemin redirigé
+    # (Packages\Claude_…\LocalCache) pour le fichier mais pas pour le dossier, et tout finissait en 404.
+    racine = Path(os.path.normcase(os.path.abspath(racine)))
+    p = Path(os.path.normcase(os.path.abspath(racine / rel)))
     if p.is_dir():
         p = p / "index.html"
     if not p.is_relative_to(racine) or not p.is_file():

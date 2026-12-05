@@ -25,7 +25,7 @@ NOM_EXPLICITE = re.compile(
 )
 DOCS = {".pdf", ".docx", ".pptx", ".doc", ".ppt"}
 A_CONVERTIR = []  # (source Word/PowerPoint, pdf de sortie) : convertis en une fois à la fin
-UTILISES = set()  # fichiers de files/ encore utiles (les autres sont supprimés)
+UTILISES = set()  # fichiers de files/ encore utiles (les autres sont supprimés)  — chemins en abspath, jamais resolve() (redirection MSIX)
 
 
 def id_carte(recto: str) -> str:
@@ -68,7 +68,7 @@ def copier(src: Path, dest_dir: Path, sortie: Path) -> str:
     cible = dest_dir / src.name
     if not cible.exists() or cible.stat().st_size != src.stat().st_size:
         shutil.copy2(src, cible)
-    UTILISES.add(cible.resolve())
+    UTILISES.add(os.path.normcase(os.path.abspath(cible)))
     return cible.relative_to(sortie).as_posix()
 
 
@@ -86,10 +86,10 @@ def en_pdf(src: Path, dest_dir: Path, sortie: Path) -> str:
         # shortcut: une conversion ratée n'est retentée que si le document change (ou si on efface le .echec).
         echec = cible.with_suffix(".echec")
         if echec.exists() and echec.stat().st_mtime >= src.stat().st_mtime:
-            UTILISES.add(echec.resolve())
+            UTILISES.add(os.path.normcase(os.path.abspath(echec)))
         else:
             A_CONVERTIR.append((src, cible))
-    UTILISES.add(cible.resolve())
+    UTILISES.add(os.path.normcase(os.path.abspath(cible)))
     return cible.relative_to(sortie).as_posix()
 
 
@@ -380,7 +380,7 @@ def convertir(sortie: Path):
     for _, cible in A_CONVERTIR:
         if not cible.exists():
             cible.with_suffix(".echec").touch()
-            UTILISES.add(cible.with_suffix(".echec").resolve())
+            UTILISES.add(os.path.normcase(os.path.abspath(cible.with_suffix(".echec"))))
 
 
 # ---------- chapitres de la matière : regroupés tout seuls, puis rangés à la main (_liens.json → "chapitres") ----------
@@ -498,7 +498,7 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
         m["groupes"] = grouper(m, m.pop("_organisation", []))
     if (sortie / "files").is_dir():
         for f in (sortie / "files").rglob("*"):
-            if f.is_file() and f.resolve() not in UTILISES:
+            if f.is_file() and os.path.normcase(os.path.abspath(f)) not in UTILISES:
                 f.unlink()
     version = datetime.now().strftime("%Y%m%d%H%M%S")
     try:  # années, modules, matières ou documents rangés dans « Mes cours archivés » (chemins depuis le dossier des cours)
