@@ -1,6 +1,6 @@
 /* Hors connexion : garde une copie de l'appli et de tout ce qui a été ouvert. Version : __VERSION__ */
 var CACHE = 'revisions-__VERSION__';
-var BASE = ['./', 'index.html', 'app.js', 'style.css', 'data.js', 'manifest.webmanifest', 'icone.svg', 'icone.png',
+var BASE = ['./', 'index.html', 'app.js', 'style.css', 'data.js', 'manifest.webmanifest', 'icone.png', 'icon-192.png', 'apple-touch-icon.png',
   'vendor/marked.min.js', 'vendor/katex/katex.min.js', 'vendor/katex/katex.min.css', 'vendor/mermaid.min.js',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/mammoth.browser.min.js'];
 

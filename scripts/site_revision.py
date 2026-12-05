@@ -383,26 +383,6 @@ def convertir(sortie: Path):
             UTILISES.add(cible.with_suffix(".echec").resolve())
 
 
-ICON_SVG_COULEURS = ("#2558a8", "#cbdff3")
-
-
-def icones(sortie: Path):
-    from PIL import Image, ImageDraw
-
-    for taille in (192, 512, 180):
-        im = Image.new("RGB", (taille, taille), ICON_SVG_COULEURS[1])
-        d = ImageDraw.Draw(im)
-        r = taille * 0.18
-        d.rounded_rectangle([taille * 0.18, taille * 0.22, taille * 0.82, taille * 0.78], radius=r * 0.35, fill=ICON_SVG_COULEURS[0])
-        d.rectangle([taille * 0.49, taille * 0.24, taille * 0.51, taille * 0.76], fill=ICON_SVG_COULEURS[1])
-        for k in range(3):
-            y = taille * (0.36 + 0.12 * k)
-            d.rectangle([taille * 0.26, y, taille * 0.44, y + taille * 0.025], fill=ICON_SVG_COULEURS[1])
-            d.rectangle([taille * 0.56, y, taille * 0.74, y + taille * 0.025], fill=ICON_SVG_COULEURS[1])
-        nom = "apple-touch-icon.png" if taille == 180 else f"icon-{taille}.png"
-        im.save(sortie / nom)
-
-
 # ---------- chapitres de la matière : regroupés tout seuls, puis rangés à la main (_liens.json → "chapitres") ----------
 RE_NUM_MOT = re.compile(r"(?<![a-z])(?:chap(?:itre|ter)?s?|chp|ch|cours|lecture|lec|s[ée]ance|session|module|unit[ée]?)\s*[-_.]?\s*(\d{1,2})(?:[._](\d{1,2}))?(?!\d)", re.I)
 RE_NUM_TIRETS = re.compile(r"\s[-–]\s*(\d{1,2})(?:[._](\d{1,2}))?\s*[-–]\s")
@@ -566,7 +546,6 @@ def main():
         (sortie / "sw.js").write_text(sw, encoding="utf-8")
         (sortie / ".nojekyll").write_text("", encoding="utf-8")
         (sortie / ".gitignore").write_text("*.echec\n", encoding="utf-8")  # marqueurs de conversion ratée : jamais publiés
-        icones(sortie)
         print(json.dumps({
             "ok": True, "matieres": len(matieres),
             "fiches": sum(len(m["fiches"]) for m in matieres), "cartes": sum(len(m["cartes"]) for m in matieres), "qcm": sum(len(m["qcm"]) for m in matieres),
