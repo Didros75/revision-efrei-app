@@ -267,6 +267,18 @@ def titres_chapitres(m: str) -> dict:
         t[g["id"]] = g["titre"]
         for p in g["parties"]:
             t[p] = g["titre"] + ("" if t.get(p) in (None, "Document entier", g["titre"]) else f" — {t[p]}")
+    # Mes notes : « chapitre — note » (et la partie si la note en a plusieurs), jamais deux fois le même titre (une fiche par titre).
+    pris = set(t.values())
+    for doc in mat.get("mesCours", []):
+        cles = doc.get("cles") or []
+        for c in cles:
+            base = " — ".join(x for x in (t.get(doc.get("chapitre"), ""), doc["titre"]) if x)
+            titre = base + (f" — {c['titre']}" if len(cles) > 1 and c["titre"] and c["titre"] != "Document entier" else "")
+            n, unique = 2, titre
+            while unique in pris:
+                unique, n = f"{titre} ({n})", n + 1
+            t[c["cle"]] = unique
+            pris.add(unique)
     return t
 
 

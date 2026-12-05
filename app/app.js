@@ -1190,7 +1190,7 @@
     corps.querySelectorAll('[data-creer]').forEach(function (b) { b.onclick = function () { preparerAction(b.dataset.creer); }; });
   }
   function ongletRevisions(m, corps) {
-    corps.innerHTML = barreCreer([['fiche', 'Créer une fiche'], ['cartes', 'Créer des cartes'], ['resume', 'Créer un résumé']]) +
+    corps.innerHTML = barreCreer([['prof', 'Mode Prof'], ['fiche', 'Créer une fiche'], ['cartes', 'Créer des cartes'], ['resume', 'Créer un résumé'], ['ressource', 'Créer un schéma ou un graphe']]) +
       '<h2 class="rubrique">Fiches</h2><div id="r-fiches"></div>' +
       (m.cartes.length ? '<h2 class="rubrique">Cartes</h2><div id="r-cartes"></div>' : '') +
       (m.resumes.length ? '<h2 class="rubrique">Résumés</h2>' + liste(m.resumes.map(function (r, k) { return tuileDoc(m, { g: 'resumes', k: k }); }), '') : '');
@@ -1661,6 +1661,11 @@
     });
     var tout = chaps.slice();
     if (['cm', 'mes', 'exos', 'fiches', 'cartes', 'qcm'].some(function (c) { return autres[c].length; })) tout.push(autres);
+    // Ce que Claude lit pour un chapitre : les parties du cours du prof, puis le texte de mes notes (transcriptions).
+    tout.forEach(function (c) {
+      c.cles = c.parties.map(function (p) { return p.id; });
+      c.mes.forEach(function (it) { (m.mesCours[it.k].cles || []).forEach(function (x) { c.cles.push(x.cle); }); });
+    });
     cacheChap[m.id] = tout;
     return tout;
   }
@@ -2512,19 +2517,21 @@
     });
   }
   function dessinerChapitres() {
-    var chaps = chapitresDe(pc.m).filter(function (c) { return c.parties.length; });
+    // Un chapitre sans cours du prof compte aussi : Claude lit alors mes notes transcrites.
+    var chaps = chapitresDe(pc.m).filter(function (c) { return c.cles.length || c.mes.length; });
     pcChap.innerHTML = chaps.map(function (c, i) {
-      var coche = c.parties.some(function (p) { return pc.cles.indexOf(p.id) >= 0; });
-      return '<label class="case"><input type="checkbox" data-i="' + i + '"' + (coche ? ' checked' : '') + '> ' + esc(c.titre) + '</label>';
+      var coche = c.cles.some(function (k) { return pc.cles.indexOf(k) >= 0; });
+      return '<label class="case"><input type="checkbox" data-i="' + i + '"' + (coche ? ' checked' : '') + (c.cles.length ? '' : ' disabled') + '> ' + esc(c.titre) +
+        (c.cles.length ? '' : ' <span class="meta">(transcris d’abord tes notes)</span>') + '</label>';
     }).join('') || '<p class="info">Pas encore de chapitre dans cette matière.</p>';
     pcChap.querySelectorAll('input').forEach(function (inp) {
       inp.onchange = function () {
-        var ids = chaps[+inp.dataset.i].parties.map(function (p) { return p.id; });
+        var ids = chaps[+inp.dataset.i].cles;
         pc.cles = pc.cles.filter(function (k) { return ids.indexOf(k) < 0; }).concat(inp.checked ? ids : []);
         dessinerChapitres();
       };
     });
-    var n = chaps.filter(function (c) { return c.parties.some(function (p) { return pc.cles.indexOf(p.id) >= 0; }); }).length;
+    var n = chaps.filter(function (c) { return c.cles.some(function (k) { return pc.cles.indexOf(k) >= 0; }); }).length;
     pcResume.textContent = n ? 'Chapitres : ' + n + ' coché' + (n > 1 ? 's' : '') : 'Aucun chapitre coché (tout le cours)';
   }
   pcConv.onchange = function () { afficherConversation(pcConv.value); };
@@ -2533,6 +2540,7 @@
     d.className = 'pc-msg ' + role;
     d.innerHTML = role === 'moi' ? esc(texte).replace(/\n/g, '<br>') : '<div class="contenu-claude">' + lierRefs(rendre(texte), pc.m) + '</div>' + (cout ? '<p class="pc-cout">' + texteCout(cout) + '</p>' : '');
     pcMessages.appendChild(d);
+    if (role !== 'moi') diagrammes(d);
     pcMessages.scrollTop = pcMessages.scrollHeight;
     return d;
   }
@@ -2602,7 +2610,7 @@
           pcConv.value = j.conversation;
         }
         return suivreTache(j.tache, function (ev) {
-          if (ev.type === 'texte') { accumule += (accumule ? '\n\n' : '') + ev.texte; corps.innerHTML = lierRefs(rendre(accumule), pc.m); }
+          if (ev.type === 'texte') { accumule += (accumule ? '\n\n' : '') + ev.texte; corps.innerHTML = lierRefs(rendre(accumule), pc.m); diagrammes(corps); }
           else if (ev.type === 'outil' || ev.type === 'refus') outils.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(ev.texte) + '</li>');
           else if (ev.type === 'erreur') corps.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
           else if (ev.type === 'fin' && ev.cout && pc.messages >= 12) rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + texteCout(ev.cout) + '</p>');
@@ -2619,7 +2627,29 @@
       });
   };
   // Révisions et Entraînements : Claude crée une fiche, des cartes, un résumé, un QCM ou un DE blanc sur les chapitres cochés.
-  var ACTIONS = { fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
+  // Mode Prof : mêmes règles que dans le mod (register.tsx, lancerProf) ; c'est une conversation, le coût est celui d'un long échange.
+  var REGLES_PROF = ['Règles du prof (à respecter à chaque message) :',
+    '- Phrases simples et courtes. Chaque terme technique ou symbole est défini clairement la première fois, sans exception.',
+    '- Ne saute AUCUNE notion du périmètre choisi, et ne passe à la suivante qu’après une question de vérification réussie.',
+    '- Pour chaque notion : un exemple concret, une analogie ou image mentale, et un schéma (bloc ```mermaid, simple) quand ça aide vraiment à comprendre (processus, étapes, relations).',
+    '- Ne donne pas toutes les réponses : quand je pose une question ou me trompe, guide-moi d’abord (indice, question intermédiaire, rappel d’une définition) pour que je trouve moi-même ; donne la réponse complète seulement si je bloque après deux essais ou si je la demande.',
+    '- Si je me trompe, réexplique AUTREMENT (autre exemple, autre analogie), jamais la même explication répétée.',
+    '- Appuie-toi sur le cours de référence et cite [fichier, p. N] ; « complément hors cours » pour le reste.'].join('\n');
+  function lancerProf(per, partie) {
+    if (!pc.cles.length) { document.getElementById('pa-erreur').textContent = 'Coche au moins un chapitre.'; return; }
+    if (per === 'partie' && !partie) { document.getElementById('pa-erreur').textContent = 'Écris la partie à travailler.'; return; }
+    var perimetre = per === 'essentiel' ? 'seulement les éléments les plus importants (ceux qui tombent en contrôle), mais sans en sauter aucun.'
+      : per === 'partie' ? 'uniquement la partie « ' + partie + ' » (avec juste ce qu’il faut des notions voisines pour la comprendre).'
+      : 'tout le chapitre, en suivant la trame du cours dans l’ordre.';
+    pcAction.hidden = true;
+    pcTexte.value = 'Mode Prof sur les chapitres cochés.\nPérimètre : ' + perimetre + '\n' +
+      'Déroulé : donne d’abord en une ligne le plan (liste des notions), puis explique UNE notion à la fois, et termine chaque explication par UNE question courte pour vérifier que j’ai compris ; attends ma réponse avant de continuer. ' +
+      'Je pourrai te poser mes propres questions à tout moment, ou te dire « pause ».\n' + REGLES_PROF + '\n' +
+      'Sers-toi des exercices de la matière (TD, DE) pour tes exemples et tes questions de vérification. ' +
+      'Quand je dis « pause » ou à la fin : bilan (ce que je maîtrise, ce qu’il faut revoir), et ajoute ce qui reste à revoir au fichier a-revoir.md du dossier de la matière.';
+    document.getElementById('pc-form').requestSubmit();
+  }
+  var ACTIONS = { prof: 'Mode Prof', fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
   var pcAction = document.getElementById('pc-action');
   function selectOptions(id, valeurs, choisie) {
     return '<select id="' + id + '">' + valeurs.map(function (v) { return '<option' + (String(v[0]) === String(choisie) ? ' selected' : '') + ' value="' + v[0] + '">' + v[1] + '</option>'; }).join('') + '</select>';
@@ -2633,8 +2663,10 @@
       }
       var opts = type === 'qcm' ? selectOptions('pa-n', [[5, '5 questions'], [10, '10 questions'], [20, '20 questions']], 10) + selectOptions('pa-niveau', [['Facile', 'Facile'], ['Moyen', 'Moyen'], ['Difficile', 'Difficile']], 'Moyen')
         : type === 'cartes' ? selectOptions('pa-n', [[10, '≈ 10 cartes par chapitre'], [20, '≈ 20 cartes par chapitre'], [30, '≈ 30 cartes par chapitre']], 20)
-        : type === 'de' ? selectOptions('pa-minutes', [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']], 60) : '';
-      var e = pc.estimations[type];
+        : type === 'de' ? selectOptions('pa-minutes', [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']], 60)
+        : type === 'prof' ? selectOptions('pa-perimetre', [['tout', 'Apprendre tout le chapitre'], ['essentiel', 'Réviser l’essentiel'], ['partie', 'Une partie précise']], 'tout') +
+          '<input id="pa-partie" placeholder="Laquelle ? (ex. base d’un espace vectoriel)" hidden>' : '';
+      var e = pc.estimations[type === 'prof' ? 'chat-long' : type];
       pcAction.hidden = false;
       pcAction.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong> sur les chapitres cochés ci-dessus.</p>' + (opts ? '<div class="pa-options">' + opts + '</div>' : '') +
         '<div class="pc-envoi"><span class="meta">' + (e ? texteCout(e) : 'Coût mesuré la première fois') + '</span>' +
@@ -2642,11 +2674,14 @@
       document.querySelector('.pc-perimetre').open = true;
       document.getElementById('pa-annuler').onclick = function () { pcAction.hidden = true; };
       document.getElementById('pa-lancer').onclick = function () { lancerAction(type); };
+      var per = document.getElementById('pa-perimetre');
+      if (per) per.onchange = function () { document.getElementById('pa-partie').hidden = per.value !== 'partie'; };
     });
   }
   function lancerAction(type) {
     if (!pc.cles.length) { document.getElementById('pa-erreur').textContent = 'Coche au moins un chapitre.'; return; }
     var val = function (id) { var x = document.getElementById(id); return x ? x.value : undefined; };
+    if (type === 'prof') return lancerProf(val('pa-perimetre'), (val('pa-partie') || '').trim());
     var corps = { type: type, chapitres: pc.cles, n: +val('pa-n') || 0, niveau: val('pa-niveau'), minutes: +val('pa-minutes') || 0 };
     pcAction.hidden = true;
     if (!pc.messages) pcMessages.innerHTML = '';
@@ -2658,7 +2693,7 @@
       .then(function (j) {
         if (!j.ok) throw new Error(j.erreur);
         return suivreTache(j.tache, function (ev) {
-          if (ev.type === 'texte') { texte += (texte ? '\n\n' : '') + ev.texte; zoneTexte.innerHTML = lierRefs(rendre(texte), pc.m); }
+          if (ev.type === 'texte') { texte += (texte ? '\n\n' : '') + ev.texte; zoneTexte.innerHTML = lierRefs(rendre(texte), pc.m); diagrammes(zoneTexte); }
           else if (ev.type === 'outil' || ev.type === 'refus') outils.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(ev.texte) + '</li>');
           else if (ev.type === 'erreur') zoneTexte.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
           else if (ev.type === 'fin') {

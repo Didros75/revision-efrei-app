@@ -279,6 +279,14 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
             res["chapitres"].append({"id": c["id"], "titre": c["titre"], "cours": -1, "debut": 0, "fin": 0, "seul": True, "perso": True})
     # Mes cours : notes manuscrites (Mes cours/_originaux) + leur transcription, et documents à moi.
     mc = dossier / "Mes cours"
+
+    def cles_note(stem: str) -> list:
+        """Chapitres du texte indexé d'une note (clés « Mes cours|note|n », comme le mod) : ce que Claude lit pour elle."""
+        try:
+            j = json.loads((mc / "_extraits" / nom_extrait(stem) / "chapitres.json").read_text(encoding="utf-8"))
+            return [{"cle": f"Mes cours|{stem}|{c['n']}", "titre": str(c.get("titre") or "")} for c in j.get("chapitres", []) if "n" in c]
+        except (OSError, ValueError, TypeError, AttributeError):
+            return []
     transcrits = set()
     for f in sorted((mc / "_originaux").glob("*")) if (mc / "_originaux").is_dir() else []:
         if f.is_file() and f.suffix.lower() in DOCS and not f.name.startswith(("~$", ".")):
@@ -294,6 +302,7 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                 # la transcription de l'autre IA (appli PC seulement), à comparer avec la principale
                 "essais": {} if public else {ia: t for ia in ("Claude", "Gemini") if (t := lire(mc / "_essais" / f"{f.stem} ({ia}).md"))},
                 "chapitre": (res["liens"].get(rel) or {}).get("chapitre", ""), "exercices": (res["liens"].get(rel) or {}).get("exercices", []),
+                "cles": cles_note(f.stem) if md.exists() and not public else [],
             })
     for f in sorted(mc.glob("*")) if mc.is_dir() else []:
         if f.is_file() and f.suffix.lower() in DOCS and f.stem not in transcrits and not f.name.startswith(("~$", ".")):
@@ -304,6 +313,7 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                 "titre": f.stem, "chemin": rel, "manuscrit": False,
                 "original": en_pdf(f, sortie / "files" / m_slug / "mes-cours", sortie), "md": "",
                 "chapitre": (res["liens"].get(rel) or {}).get("chapitre", ""), "exercices": (res["liens"].get(rel) or {}).get("exercices", []),
+                "cles": [] if public else cles_note(f.stem),
             })
     return res
 
