@@ -602,6 +602,7 @@ def route_claude(h, chemin: str, racine: Path):
         mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
         exos = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and not e.get("genere")][:8]
         consigne = claude_appli.consigne_generer(typ, d, m, chaps, exos, n=n, niveau=niveau, minutes=minutes, demande=str(corps.get("demande") or "").strip()[:1000])
+        consigne += claude_appli.regle_sources(chaps)
         return 200, {"ok": True, "tache": claude_appli.lancer(typ, consigne, claude_appli.contexte_cours(m, d, cles, titres), d, None)}
     if chemin == "/api/claude/message" and h.command == "POST":
         try:

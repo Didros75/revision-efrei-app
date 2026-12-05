@@ -806,6 +806,8 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .mc-sem-a-choisir button { font: inherit; cursor: pointer; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); }
 .mc-sem-a-choisir button:hover { border-color: var(--accent); color: var(--accent); }
 .aj-sems { display: flex; flex-wrap: wrap; gap: 6px; }
+.aj-sem-choix { font: inherit; font-weight: 600; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); cursor: pointer; min-width: 170px; }
+.aj-sem-choix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .aj-sems:empty { display: none; }
 .aj-sem { padding: 4px 14px; font-size: .9em; }
 .mc-carte:has(.mc-archiver) .mc-sem-a-choisir { margin-bottom: 26px; }

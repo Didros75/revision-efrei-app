@@ -146,6 +146,8 @@
     return -1;
   }
   function trouverDoc(m, nom) {
+    var x = /_extraits[\\\/]([^\\\/]+)[\\\/]/.exec(nom);  // « …/_extraits/008. File…/chapitres/ch01.md » → le document
+    if (x) nom = x[1];
     var k = trouverCours(m, nom);
     if (k >= 0) return { g: 'cours', k: k };
     var n = cleNom(nom);
@@ -2022,6 +2024,8 @@
     var liste = ANNEES.concat(Object.keys(annees).filter(function (x) { return ANNEES.indexOf(x) < 0; })).sort(function (x, y) { return rangAnnee(x) - rangAnnee(y) || x.localeCompare(y, 'fr'); });
     var avec = liste.filter(function (x) { return annees[x]; }), vu = lire(CLE_VUE_COURS, {});
     var a = annees[vu.annee] ? vu.annee : avec[avec.length - 1], sem = semestreChoisi(a), mod = null, choisie = null;
+    var memo = lire('mystudies-ajout-semestre', null);  // le dernier semestre choisi ici (il change rarement)
+    if (memo && semestresDe(memo.a).indexOf(memo.sem) >= 0) { a = memo.a; sem = memo.sem; }
     corps.innerHTML = '<div class="aj-choix"><div class="aj-etape">Semestre</div><div class="aj-sems" role="radiogroup" aria-label="Semestre"></div><div class="aj-annees" role="radiogroup" aria-label="Autre année"></div>' +
       '<div class="aj-etape">Module</div><div class="aj-modules" role="radiogroup" aria-label="Module"></div>' +
       '<div class="aj-etape">Matière</div><div class="aj-matieres"></div></div><div class="aj-form"></div>';
@@ -2033,10 +2037,12 @@
       var parMod = filtrerSemestre(annees[a], sem), mods = modulesDe(a, annees[a]);
       if (mods.indexOf(mod) < 0) mod = ((vu.modules || {})[a] && (parMod[vu.modules[a]] || []).length) ? vu.modules[a] : mods.filter(function (d) { return (parMod[d] || []).length; })[0];
       if (!mod) mod = mods[0];
-      // Le semestre suffit : S5 → Ingé 1. Les années sans semestre (dossier à toi) gardent leur puce.
-      zS.innerHTML = [].concat.apply([], ANNEES.map(function (x) {
-        return semestresDe(x).map(function (y) { return puce('aj-puce aj-sem', 'data-aj-sem', y, y, x === a && y === sem, ' data-aj-annee-sem="' + esc(x) + '" title="' + esc(x) + '"'); });
-      })).join('');
+      // Le semestre suffit : S5 → Ingé 1, dans un menu déroulant. Les années sans semestre (dossier à toi) gardent leur puce.
+      var dansListe = semestresDe(a).indexOf(sem) >= 0;
+      zS.innerHTML = '<select class="aj-sem-choix" aria-label="Semestre">' + (dansListe ? '' : '<option value="" selected hidden>Choisir…</option>') +
+        [].concat.apply([], ANNEES.map(function (x) {
+          return semestresDe(x).map(function (y) { return '<option value="' + esc(x + '|' + y) + '"' + (x === a && y === sem ? ' selected' : '') + '>' + y + ' · ' + esc(x) + '</option>'; });
+        })).join('') + '</select>';
       var autres = liste.filter(function (x) { return !semestresDe(x).length; });
       zA.hidden = !autres.length;
       zA.innerHTML = autres.map(function (x) { return puce('aj-puce', 'data-aj-annee', x, esc(x), x === a); }).join('');
@@ -2073,10 +2079,16 @@
       var b = e.target.closest('button');
       if (!b || b.disabled) return;
       if (b.dataset.ajAnnee) { a = b.dataset.ajAnnee; sem = semestreChoisi(a); mod = null; }
-      else if (b.dataset.ajSem) { if (b.dataset.ajAnneeSem !== a) mod = null; a = b.dataset.ajAnneeSem; sem = b.dataset.ajSem; }
       else if (b.dataset.ajMod) mod = b.dataset.ajMod;
       else if (b.dataset.ajMat) prendre(matiere(b.dataset.ajMat));
       else return;
+      dessiner();
+    });
+    zS.addEventListener('change', function (e) {
+      var v = e.target.value.split('|');
+      if (v[0] !== a) mod = null;
+      a = v[0]; sem = v[1];
+      ecrire('mystudies-ajout-semestre', { a: a, sem: sem });
       dessiner();
     });
     dessiner();

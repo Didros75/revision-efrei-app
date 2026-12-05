@@ -372,6 +372,14 @@ def propre(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|]', "-", s.strip()))
 
 
+def regle_sources(chaps: list[dict]) -> str:
+    """Les sources doivent nommer le document du cours (l'appli en fait un lien), jamais le texte extrait (ch01.md…)."""
+    docs = sorted({(c["cle"].split("|") + ["", ""])[1] for c in chaps} - {""})
+    return ("\nSources : dans [fichier, p. N], « fichier » est le nom du document du cours"
+            + (f" ({' ; '.join('« ' + x + ' »' for x in docs)})" if docs else "")
+            + ", jamais le nom d'un fichier texte extrait (ch01.md, p001-015.md, sommaire.md).")
+
+
 def liste_chaps(chaps: list[dict], avant: str) -> str:
     return ", ".join(f"« {c['titre']} » ({avant}{c['texte']})" for c in chaps)
 
