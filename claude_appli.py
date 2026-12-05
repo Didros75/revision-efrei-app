@@ -383,6 +383,7 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
                 "Ne lis jamais de PDF. Si la demande correspond à plusieurs notions, fais une ressource par notion (au plus 3). Si rien dans le cours ne correspond, dis-le et ne crée rien.\n"
                 f"Une ressource = un fichier .md dans {dossier_r} (nom : « <notion> - <type>.md » ; s'il existe déjà, ajoute « 2 », « 3 »…), exactement de cette forme :\n"
                 "---\nnotion: <la notion, écrite EXACTEMENT comme dans la fiche ou le cours (mêmes mots, même orthographe) : c'est ce mot qui devient un lien dans la fiche>\n"
+                "anglais: <la même notion en anglais, telle qu'on la trouve dans un cours en anglais (ex. trapdoor function)>\n"
                 "chapitre: <titre du chapitre où elle est>\nsource: [<fichier>, p. N] (où la retrouver dans le cours ; plusieurs séparées par « ; »)\n"
                 "type: schéma | graphe | dessin\n---\n# <titre court>\n<2 ou 3 phrases simples qui expliquent ce que montre le visuel>\n<UN bloc visuel>\n"
                 "Le bloc visuel est l'un de ces trois :\n"

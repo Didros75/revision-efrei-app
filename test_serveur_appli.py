@@ -352,11 +352,12 @@ class Tests(unittest.TestCase):
             ex.mkdir(parents=True)
             (d / "Cours1.pdf").write_bytes(b"%PDF base")
             (ex / "c1.md").write_text("Une BASE de l'espace", encoding="utf-8")
-            (ex / "c2.md").write_text("Rien ici", encoding="utf-8")
+            (ex / "c2.md").write_text("The kernel of f", encoding="utf-8")  # cours en anglais : trouvé par le nom anglais
+            (d / "Ressources" / "z.md").write_text("---\nnotion: Noyau\nanglais: kernel\n---\n# N", encoding="utf-8")
             (ex / "chapitres.json").write_text('{"chapitres": [{"n": 1, "titre": "Un", "debut": 1, "fin": 2, "fichier": "c1.md"},'
                                                ' {"n": 2, "titre": "Deux", "debut": 3, "fin": 4, "fichier": "c2.md"}]}', encoding="utf-8")
             ch = {c["titre"]: c.get("notions") for c in site_revision.matiere(d, racine / "sortie")["chapitres"] if c["cours"] >= 0}
-            self.assertEqual(ch, {"Un": ["Base"], "Deux": []})
+            self.assertEqual(ch, {"Un": ["Base"], "Deux": ["Noyau"]})
         finally:
             shutil.rmtree(racine, ignore_errors=True)
 

@@ -60,7 +60,7 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ QCM, DE blancs, transcriptions : les exercices modèles sont aussi lus dans `_extraits`, plus en PDF.
 - ✅ Panneau Claude : un chapitre qui n'a que mes notes (sans cours du prof) se coche ; Claude lit alors mes transcriptions (clés `Mes cours|note|n`, comme le mod). Titre « chapitre — note », jamais deux fois le même.
 - ✅ Mode Prof (Révisions et panneau Claude) : mêmes règles que le mod ; tout le chapitre, l'essentiel ou une partie précise. Les schémas Mermaid s'affichent dans le chat.
-- ✅ Ressources : « Créer un schéma ou un graphe ». Claude écrit `Ressources/<notion> - <type>.md` (en-tête notion / chapitre / type). Schémas en Mermaid, graphes de fonctions tracés par l'appli (bloc `graphe` en JSON, expressions lues sans eval), dessins en SVG affichés comme image. Rubrique « Ressources » dans Révisions ; dans une fiche ou un résumé, la notion devient un lien (à chaque fois qu'elle apparaît) qui ouvre une fenêtre avec toutes ses ressources (← →). Sur un cours du prof, une barre en haut liste les notions du chapitre lu (cherchées dans son texte `.md`, pas le PDF) qui ont des ressources ; elle suit la page lue.
+- ✅ Ressources : « Créer un schéma ou un graphe ». Claude écrit `Ressources/<notion> - <type>.md` (en-tête notion / chapitre / type). Schémas en Mermaid, graphes de fonctions tracés par l'appli (bloc `graphe` en JSON, expressions lues sans eval), dessins en SVG affichés comme image. Rubrique « Ressources » dans Révisions ; dans une fiche ou un résumé, la notion devient un lien (à chaque fois qu'elle apparaît) qui ouvre une fenêtre avec toutes ses ressources (← →). Sur un cours du prof, une barre en haut liste les notions du chapitre lu (cherchées dans son texte `.md`, pas le PDF) qui ont des ressources ; elle suit la page lue. Chaque notion a aussi son nom anglais (`anglais:` dans l'en-tête) pour les cours en anglais.
 - ✅ « Générer des exercices » (onglet Exercices) : 4, 6 ou 10 exercices sur les chapitres cochés, indications libres. Inspirés des anciens DE, CE, TD (lus dans `_extraits`), valeurs changées, ligne « inspiré de : … », corrigé joint. Rangés dans `Exercices générés/`, affichés dans Exercices avec l'étiquette « Exercices générés ».
 - ✅ Format : `.md` affiché dans l'appli (formules rendues), « Imprimer en PDF » pour les corrections générées.
 - À faire : « Imprimer en PDF » aussi pour les exercices générés et les fiches ; essai réel avec Claude (coût mesuré à la première fois).
@@ -69,6 +69,8 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ Réglages : 4 thèmes clairs de plus (Pêche, Ciel, Rose, Sable) ; « Ambiance du fond » Uni | Pastel | Dégradé | Aurore (d'après la couleur de l'appli ; haut de page flouté) ; « Style des cartes » Plat | Arrondi | Contour | Verre ; « Effets légers » Activés | Désactivés (fondu en changeant de page, cartes et boutons qui bougent un peu au survol), toujours coupés si Windows demande de réduire les animations.
 - Pas de maquettes à part : les réglages se voient tout de suite dans l'appli. À ajuster selon ce que tu en penses.
 - ✅ Panneau Claude : boutons « Mode Prof » et « Générer un schéma » au début d'une conversation.
+- ✅ Clic droit sur un texte sélectionné : « Demander à l'IA » (le texte est mis entre « » dans la question), « Générer un schéma » (le texte devient la demande), « Copier ».
+- ✅ Plus de phrase « Touche une référence… » en haut des fiches.
 
 ## 9. Tests et guide
 - Tests Playwright PC + téléphone, guide d'une page.

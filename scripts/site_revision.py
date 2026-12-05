@@ -120,7 +120,7 @@ def lire_ressource(texte: str) -> dict:
     if haut:
         for ligne in haut.group(1).splitlines():
             k, _, v = ligne.partition(":")
-            if v.strip() and k.strip().lower() in ("notion", "chapitre", "type", "titre", "source"):
+            if v.strip() and k.strip().lower() in ("notion", "anglais", "chapitre", "type", "titre", "source"):
                 r[k.strip().lower()] = v.strip().strip('"')
         corps = corps[haut.end():]
     t = re.match(r"^\s*#\s+(.+?)\s*$", corps, re.M)
@@ -299,14 +299,18 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
         if rel in cache:
             continue
         r = lire_ressource(lire(p))
-        res["ressources"].append({"titre": r.get("titre") or p.stem, "chemin": rel, "notion": r.get("notion") or r.get("titre") or p.stem,
+        res["ressources"].append({"titre": r.get("titre") or p.stem, "chemin": rel, "notion": r.get("notion") or r.get("titre") or p.stem, "anglais": r.get("anglais", ""),
                                   "chapitre": r.get("chapitre", ""), "type": r.get("type", ""), "source": r.get("source", ""), "md": r["md"]})
     # Notions qui ont des ressources, trouvées dans le texte .md de chaque chapitre d'un cours du prof (pas dans le PDF).
-    notions = list(dict.fromkeys(r["notion"] for r in res["ressources"] if len(r["notion"].strip()) > 2))
+    # Une notion est aussi cherchée sous son nom anglais (cours en anglais).
+    notions = {}
+    for r in res["ressources"]:
+        if len(r["notion"].strip()) > 2:
+            notions.setdefault(r["notion"], set()).update(t.strip().lower() for t in (r["notion"], r["anglais"]) if len(t.strip()) > 2)
     for c in res["chapitres"]:
         chemin = c.pop("_texte", None)
         texte = lire(chemin).lower() if chemin and notions else ""
-        c["notions"] = [n for n in notions if n.strip().lower() in texte]
+        c["notions"] = [n for n, termes in notions.items() if any(t in texte for t in termes)]
     # Liens (chapitre, exercices) choisis au dépôt, et chapitres créés à la main.
     res["liens"] = liens.get("documents", {}) if isinstance(liens.get("documents"), dict) else {}
     if cache:  # site public : aucun chemin de document privé, ni comme document lié, ni comme exercice lié

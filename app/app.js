@@ -690,18 +690,22 @@
   // Dans une fiche : chaque notion qui a une ressource devient un lien (première fois qu'elle apparaît, hors formules et titres de page).
   function lierNotions(racine, m) {
     if (!racine || !(m.ressources || []).length) return;
-    var notions = [], vues = {};
-    m.ressources.forEach(function (r) { var k = (r.notion || '').trim().toLowerCase(); if (k.length > 2 && !vues[k]) { vues[k] = 1; notions.push(r.notion.trim()); } });
-    notions.sort(function (a, b) { return b.length - a.length; });
-    notions.forEach(function (notion) {
+    var termes = [], vues = {};
+    m.ressources.forEach(function (r) {
+      var n = (r.notion || '').trim();
+      [n, (r.anglais || '').trim()].forEach(function (t) { var k = t.toLowerCase(); if (n.length > 2 && k.length > 2 && !vues[k]) { vues[k] = 1; termes.push([t, n]); } });
+    });
+    termes.sort(function (a, b) { return b[0].length - a[0].length; });
+    termes.forEach(function (tn) {
+      var terme = tn[0], notion = tn[1];
       // toutes les fois où elle apparaît : les textes sont relevés d'abord, puis découpés (le parcours ne bouge pas pendant)
-      var bas = notion.toLowerCase(), w = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT), nd, textes = [];
+      var bas = terme.toLowerCase(), w = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT), nd, textes = [];
       while ((nd = w.nextNode())) if (!nd.parentElement.closest('.katex, a, code, pre, .mermaid, svg, h1, .visuel')) textes.push(nd);
       textes.forEach(function (reste) {
         var pos;
         while (reste && (pos = reste.data.toLowerCase().indexOf(bas)) >= 0) {
           var mot = reste.splitText(pos);
-          reste = mot.splitText(notion.length);
+          reste = mot.splitText(terme.length);
           var a = document.createElement('a');
           a.href = '#';
           a.className = 'notion-ress';
@@ -1733,7 +1737,7 @@
     var aRefs = aTexte && (m.cours || []).length && premierCoursCite(m, d.md);
     if (!d.fichier || aRefs || d.blanc || d.genere) {
       // Une fiche qui cite le cours s'ouvre en texte : ses références « [cours, p. N] » ouvrent le cours à côté.
-      vue.innerHTML = aTexte ? (aRefs ? '<p class="info">Touche une référence [cours, p. N] pour ouvrir le cours à la page, à côté de la fiche.</p>' : '') +
+      vue.innerHTML = aTexte ? 
         '<article class="contenu">' + lierRefs(rendre(d.md), m) + '</article>' +
         (d.corrige ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
@@ -2903,7 +2907,7 @@
   function selectOptions(id, valeurs, choisie) {
     return '<select id="' + id + '">' + valeurs.map(function (v) { return '<option' + (String(v[0]) === String(choisie) ? ' selected' : '') + ' value="' + v[0] + '">' + v[1] + '</option>'; }).join('') + '</select>';
   }
-  function preparerAction(type) {
+  function preparerAction(type, texte) {
     ouvrirClaude().then(function () {
       if (type === 'question') {
         pcTexte.value = 'Pose-moi UNE question ouverte sur les chapitres cochés, comme dans un vrai DE, sans la réponse. Attends ma réponse. ' +
@@ -2928,9 +2932,39 @@
       var per = document.getElementById('pa-perimetre');
       if (per) per.onchange = function () { document.getElementById('pa-partie').hidden = per.value !== 'partie'; };
       var dem = document.getElementById('pa-demande');
+      if (dem && texte) dem.value = texte;
       if (dem && type === 'ressource') { dem.focus(); dem.onkeydown = function (ev) { if (ev.key === 'Enter') lancerAction(type); }; }
     });
   }
+  // Clic droit sur un texte sélectionné : demander à l'IA ou générer un schéma (appli PC seulement).
+  var menuIA = document.createElement('div');
+  menuIA.className = 'menu-ia';
+  menuIA.hidden = true;
+  menuIA.setAttribute('role', 'menu');
+  menuIA.innerHTML = '<button role="menuitem" data-ia="question">Demander à l’IA</button><button role="menuitem" data-ia="ressource">Générer un schéma</button><button role="menuitem" data-ia="copier">Copier</button>';
+  document.body.appendChild(menuIA);
+  function fermerMenuIA() { menuIA.hidden = true; }
+  document.addEventListener('contextmenu', function (e) {
+    var sel = window.getSelection(), texte = sel ? sel.toString().trim() : '';
+    if (!APPLI_PC || !texte || !D.matieres.length || e.target.closest('input, textarea, .menu-ia')) return fermerMenuIA();
+    e.preventDefault();
+    menuIA.dataset.texte = texte.slice(0, 1500);
+    menuIA.hidden = false;
+    menuIA.style.left = Math.min(e.clientX, window.innerWidth - menuIA.offsetWidth - 8) + 'px';
+    menuIA.style.top = Math.min(e.clientY, window.innerHeight - menuIA.offsetHeight - 8) + 'px';
+    menuIA.querySelector('button').focus();
+  });
+  menuIA.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-ia]'), texte = menuIA.dataset.texte;
+    if (!b) return;
+    fermerMenuIA();
+    if (b.dataset.ia === 'copier') return copier(texte);
+    if (b.dataset.ia === 'ressource') return preparerAction('ressource', texte);
+    ouvrirClaude().then(function () { pcTexte.value = '« ' + texte + ' »\n\n'; pcTexte.focus(); pcTexte.setSelectionRange(pcTexte.value.length, pcTexte.value.length); });
+  });
+  document.addEventListener('mousedown', function (e) { if (!menuIA.hidden && !menuIA.contains(e.target)) fermerMenuIA(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') fermerMenuIA(); });
+  window.addEventListener('scroll', fermerMenuIA, true);
   function lancerAction(type) {
     if (type === 'ressource' && !(document.getElementById('pa-demande').value || '').trim()) { document.getElementById('pa-erreur').textContent = 'Écris de quoi tu veux un schéma.'; return; }
     if (!pc.cles.length && type !== 'ressource') { document.getElementById('pa-erreur').textContent = 'Coche au moins un chapitre.'; return; }
