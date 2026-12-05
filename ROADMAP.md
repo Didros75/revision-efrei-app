@@ -58,6 +58,9 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 ## 7. Génération (en cours)
 - ✅ « Générer une correction » sur une feuille d'exercices ou un DE sans correction (appli PC). Claude lit les textes `_extraits` (jamais les PDF) : corrections fournies, puis TD/TP du même chapitre, puis le cours du chapitre. Il écrit `Corrections/<feuille> - correction générée.md` ; le serveur la relie à la feuille (`_liens.json`, `genere: true`). Affichée à côté de la feuille, étiquette « générée », bouton ⎙ « Imprimer en PDF ». Coût « ≈ N % » affiché dès la première mesure.
 - ✅ QCM, DE blancs, transcriptions : les exercices modèles sont aussi lus dans `_extraits`, plus en PDF.
+- ✅ Panneau Claude : un chapitre qui n'a que mes notes (sans cours du prof) se coche ; Claude lit alors mes transcriptions (clés `Mes cours|note|n`, comme le mod). Titre « chapitre — note », jamais deux fois le même.
+- ✅ Mode Prof (Révisions et panneau Claude) : mêmes règles que le mod ; tout le chapitre, l'essentiel ou une partie précise. Les schémas Mermaid s'affichent dans le chat.
+- ✅ Ressources : « Créer un schéma ou un graphe ». Claude écrit `Ressources/<notion> - <type>.md` (en-tête notion / chapitre / type). Schémas en Mermaid, graphes de fonctions tracés par l'appli (bloc `graphe` en JSON, expressions lues sans eval), dessins en SVG affichés comme image. Rubrique « Ressources » dans Révisions ; dans une fiche ou un résumé, la notion devient un lien qui ouvre une fenêtre avec toutes ses ressources (← →).
 - Fiches d'exercices d'entraînement par chapitre, avec indications libres. S'inspirent d'anciens DE, CE et exercices, valeurs changées, correction jointe, lien vers l'exercice source. Rangées dans Exercices avec l'étiquette « généré ».
 - Format : `.md` affiché dans l'appli (formules rendues), bouton « Imprimer en PDF ».
 

@@ -313,6 +313,43 @@ class Tests(unittest.TestCase):
             self.assertEqual([(x["chemin"], x["fichier"], x["genere"], x["corrige"], x["md"][:12]) for x in c],
                              [("Corrections/TD1 - correction générée.md", "", True, ["DE/TD1.pdf"], "# Correction")])
 
+    def test_notes_et_ressources(self):
+        import shutil
+        import site_revision
+        import importer
+        racine = Path(__file__).parent / "_essai_notes"
+        shutil.rmtree(racine, ignore_errors=True)
+        try:
+            d = racine / "Cours" / "P2" / "Maths" / "Algo"
+            (d / "Mes cours" / "_originaux").mkdir(parents=True)
+            (d / "Ressources").mkdir()
+            for n in ("A", "B"):
+                (d / "Mes cours" / "_originaux" / f"{n}.pdf").write_bytes(b"%PDF")
+                (d / "Mes cours" / f"{n}.md").write_text("# Note\n\n[[page 1]]\n\n## Base\ntexte\n\n## Rang\ntexte", encoding="utf-8")
+                importer.extraire(d / "Mes cours" / f"{n}.md")
+            (d / "_liens.json").write_text('{"chapitresPerso": [{"id": "perso:ev", "titre": "EV"}], "documents": {'
+                                           '"Mes cours/_originaux/A.pdf": {"chapitre": "perso:ev"}, "Mes cours/_originaux/B.pdf": {"chapitre": "perso:ev"}}}', encoding="utf-8")
+            (d / "Ressources" / "x.md").write_text("---\nnotion: Base\ntype: graphe\n---\n# Courbe\n\n```graphe\n{}\n```", encoding="utf-8")
+            (d / "Ressources" / "y.md").write_text("# Sans en-tête\ntexte", encoding="utf-8")
+            mat = site_revision.matiere(d, racine / "sortie")
+            mat["chemin"] = "P2/Maths/Algo"
+            cles = [c["cle"] for doc in mat["mesCours"] for c in doc["cles"]]
+            self.assertTrue(cles and all(c.startswith("Mes cours|") for c in cles))  # même forme que le mod
+            vrai = serveur_appli._etat["donnees"]
+            serveur_appli._etat["donnees"] = {"matieres": [mat]}
+            try:
+                t = serveur_appli.titres_chapitres("P2/Maths/Algo")
+            finally:
+                serveur_appli._etat["donnees"] = vrai
+            titres = [t[c] for c in cles]
+            self.assertEqual(len(set(titres)), len(titres))  # jamais deux fiches au même nom
+            self.assertTrue(all(x.startswith("EV — ") for x in titres))
+            self.assertTrue(all(serveur_appli.claude_appli.texte_du_chapitre(d, c) for c in cles))
+            r = {x["chemin"]: (x["notion"], x["type"], x["titre"]) for x in mat["ressources"]}
+            self.assertEqual(r, {"Ressources/x.md": ("Base", "graphe", "Courbe"), "Ressources/y.md": ("Sans en-tête", "", "Sans en-tête")})
+        finally:
+            shutil.rmtree(racine, ignore_errors=True)
+
     def test_corbeille_fiche_sans_extension(self):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:

@@ -17,7 +17,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections"}
+OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Ressources"}
 NOM_EXPLICITE_MAJ = re.compile(r"(^|[^A-Za-z])(DE|DS|DST|CE|TD|TP)([^A-Za-z]|$)")
 NOM_EXPLICITE = re.compile(
     r"(devoir|examen|exam([^a-z]|$)|mock|mid ?term|partiel|annale|contr[ôo]le|interro|exercices?|exercises?|^exos?([^a-z]|$)|[^a-z]exos?([^a-z]|$))",
@@ -113,6 +113,23 @@ def type_fiche(nom: str) -> str:
     return "Fiche"
 
 
+def lire_ressource(texte: str) -> dict:
+    """En-tête simple (lignes « clé: valeur » entre deux ---), puis le contenu ; le premier titre # devient le titre."""
+    r, corps = {}, texte.lstrip("\ufeff")
+    haut = re.match(r"^---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", corps, re.S)
+    if haut:
+        for ligne in haut.group(1).splitlines():
+            k, _, v = ligne.partition(":")
+            if v.strip() and k.strip().lower() in ("notion", "chapitre", "type", "titre"):
+                r[k.strip().lower()] = v.strip().strip('"')
+        corps = corps[haut.end():]
+    t = re.match(r"^\s*#\s+(.+?)\s*$", corps, re.M)
+    if t and "titre" not in r:
+        r["titre"] = t.group(1)
+    r["md"] = corps.strip()
+    return r
+
+
 def texte_extrait(fichier: Path) -> str:
     j = fichier.parent / "_extraits" / nom_extrait(fichier.stem) / "chapitres.json"
     try:
@@ -124,7 +141,7 @@ def texte_extrait(fichier: Path) -> str:
 
 def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", public: bool = False) -> dict:
     m_slug = slug(dossier.name)
-    res = {"nom": dossier.name, "id": m_slug, "annee": annee, "domaine": domaine, "chemin": f"{annee}/{domaine}/{dossier.name}", "cours": [], "chapitres": [], "mesCours": [], "liens": {}, "fiches": [], "cartes": [], "resumes": [], "exercices": [], "copies": [], "qcm": [], "echeances": [], "planning": [], "corrections": []}
+    res = {"nom": dossier.name, "id": m_slug, "annee": annee, "domaine": domaine, "chemin": f"{annee}/{domaine}/{dossier.name}", "cours": [], "chapitres": [], "mesCours": [], "liens": {}, "fiches": [], "cartes": [], "resumes": [], "exercices": [], "copies": [], "qcm": [], "echeances": [], "planning": [], "corrections": [], "ressources": []}
     try:
         liens = json.loads(lire(dossier / "_liens.json") or "{}")
         liens = liens if isinstance(liens, dict) else {}
@@ -268,6 +285,14 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
         res["corrections"].append({"titre": p.stem.strip().rstrip(". "), "chemin": rel, "fichier": "" if texte else en_pdf(p, sortie / "files" / m_slug / "corrections", sortie),
                                    "md": lire(p) if texte else texte_extrait(p), "genere": bool(lien.get("genere")),
                                    "corrige": [x for x in lien.get("corrige") or [] if isinstance(x, str) and x not in cache]})
+    # Ressources (schémas, graphes, dessins) faites par Claude : Ressources/*.md, en-tête « --- notion / chapitre / type --- » facultatif.
+    for p in sorted((dossier / "Ressources").glob("*.md")) if (dossier / "Ressources").is_dir() else []:
+        rel = p.relative_to(dossier).as_posix()
+        if rel in cache:
+            continue
+        r = lire_ressource(lire(p))
+        res["ressources"].append({"titre": r.get("titre") or p.stem, "chemin": rel, "notion": r.get("notion") or r.get("titre") or p.stem,
+                                  "chapitre": r.get("chapitre", ""), "type": r.get("type", ""), "md": r["md"]})
     # Liens (chapitre, exercices) choisis au dépôt, et chapitres créés à la main.
     res["liens"] = liens.get("documents", {}) if isinstance(liens.get("documents"), dict) else {}
     if cache:  # site public : aucun chemin de document privé, ni comme document lié, ni comme exercice lié

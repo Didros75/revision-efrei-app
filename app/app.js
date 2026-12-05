@@ -518,7 +518,201 @@
       new ResizeObserver(function () { if (racine.isConnected && racine.clientWidth !== l) { l = racine.clientWidth; trace(); } }).observe(racine);
     }
   }
+  // ---------- ressources : schémas (mermaid), graphes de fonctions (```graphe), dessins (```svg) ----------
+  // Expression d'une courbe → fonction de x. Lecture mot à mot sur une liste fermée (jamais eval ni Function).
+  var FONCS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, ln: Math.log, log: Math.log10, sqrt: Math.sqrt, abs: Math.abs,
+    arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh };
+  function compiler(expr) {
+    var src = String(expr || '').toLowerCase().replace(/\s+/g, '').replace(/\*\*/g, '^');
+    var t = src.match(/\d+(?:\.\d+)?|\.\d+|[a-z]+|[-+*\/^(),]/g) || [];
+    if (!t.length || t.join('') !== src) throw new Error('expression illisible');
+    var i = 0;
+    function voir() { return t[i]; }
+    function prendre(x) { if (t[i] !== x) throw new Error('« ' + x + ' » attendu'); i++; }
+    function somme() {
+      var f = produit();
+      while (voir() === '+' || voir() === '-') {
+        var op = t[i++], a = f, b = produit();
+        f = op === '+' ? function (x) { return a(x) + b(x); } : function (x) { return a(x) - b(x); };
+      }
+      return f;
+    }
+    function produit() {
+      var f = signe();
+      for (;;) {
+        var op = voir();
+        if (op === '*' || op === '/') i++;
+        else if (op === undefined || !/^(\d|\.|[a-z]|\()/.test(op)) break;  // 2x, 3sin(x), (x+1)(x-1)
+        else op = '*';
+        var a = f, b = signe();
+        f = op === '*' ? function (x) { return a(x) * b(x); } : function (x) { return a(x) / b(x); };
+      }
+      return f;
+    }
+    function signe() {
+      if (voir() === '-') { i++; var a = signe(); return function (x) { return -a(x); }; }
+      if (voir() === '+') { i++; return signe(); }
+      return puissance();
+    }
+    function puissance() {
+      var a = atome();
+      if (voir() === '^') { i++; var b = signe(); return function (x) { return Math.pow(a(x), b(x)); }; }
+      return a;
+    }
+    function atome() {
+      var x = t[i++];
+      if (x === undefined) throw new Error('expression incomplète');
+      if (/^(\d|\.)/.test(x)) { var v = parseFloat(x); return function () { return v; }; }
+      if (x === '(') { var f = somme(); prendre(')'); return f; }
+      if (x === 'x') return function (y) { return y; };
+      if (x === 'pi') return function () { return Math.PI; };
+      if (x === 'e') return function () { return Math.E; };
+      if (Object.prototype.hasOwnProperty.call(FONCS, x)) {
+        var g = FONCS[x];
+        prendre('('); var a = somme(); prendre(')');
+        return function (y) { return g(a(y)); };
+      }
+      throw new Error('« ' + x + ' » inconnu');
+    }
+    var f = somme();
+    if (i !== t.length) throw new Error('« ' + t[i] + ' » en trop');
+    return f;
+  }
+  var COUL_COURBES = ['#3e8ed0', '#e5484d', '#30a46c', '#f76b15', '#8e4ec6'];
+  function tracerGraphe(json) {
+    var g = JSON.parse(json), L = 640, H = 400, M = 36;
+    var fs = (g.fonctions || []).slice(0, 5).map(compiler);
+    var x0 = +((g.x || [])[0]), x1 = +((g.x || [])[1]);
+    if (!(x1 > x0)) { x0 = -5; x1 = 5; }
+    var pts = fs.map(function (f) {
+      var l = [];
+      for (var k = 0; k <= 400; k++) { var x = x0 + (x1 - x0) * k / 400, y = f(x); l.push([x, isFinite(y) ? y : NaN]); }
+      return l;
+    });
+    var y0 = +((g.y || [])[0]), y1 = +((g.y || [])[1]);
+    if (!(y1 > y0)) {
+      var ys = [].concat.apply([], pts.map(function (l) { return l.map(function (p) { return p[1]; }); })).filter(isFinite).sort(function (a, b) { return a - b; });
+      y0 = ys.length ? ys[Math.floor(ys.length * 0.02)] : -5; y1 = ys.length ? ys[Math.ceil(ys.length * 0.98) - 1] : 5;
+      if (!(y1 > y0)) { y0 -= 1; y1 += 1; }
+      var marge = (y1 - y0) * 0.08; y0 -= marge; y1 += marge;
+    }
+    function X(x) { return M + (x - x0) / (x1 - x0) * (L - 2 * M); }
+    function Y(y) { return H - M - (y - y0) / (y1 - y0) * (H - 2 * M); }
+    function pas(a, b) { var p = Math.pow(10, Math.floor(Math.log10((b - a) / 6))), r = (b - a) / p; return p * (r > 30 ? 5 : r > 12 ? 2 : 1); }
+    function n(v) { return +v.toFixed(6); }
+    var s = '<svg class="graphe" viewBox="0 0 ' + L + ' ' + H + '" role="img" aria-label="' + esc(g.titre || 'Graphe') + '">';
+    var px = pas(x0, x1), py = pas(y0, y1), v;
+    for (v = Math.ceil(x0 / px) * px; v <= x1; v += px) s += '<line class="grille" x1="' + X(v) + '" x2="' + X(v) + '" y1="' + M + '" y2="' + (H - M) + '"/><text class="grad" x="' + X(v) + '" y="' + (H - M + 16) + '" text-anchor="middle">' + n(v) + '</text>';
+    for (v = Math.ceil(y0 / py) * py; v <= y1; v += py) s += '<line class="grille" y1="' + Y(v) + '" y2="' + Y(v) + '" x1="' + M + '" x2="' + (L - M) + '"/><text class="grad" x="' + (M - 6) + '" y="' + (Y(v) + 4) + '" text-anchor="end">' + n(v) + '</text>';
+    if (x0 <= 0 && x1 >= 0) s += '<line class="axe" x1="' + X(0) + '" x2="' + X(0) + '" y1="' + M + '" y2="' + (H - M) + '"/>';
+    if (y0 <= 0 && y1 >= 0) s += '<line class="axe" y1="' + Y(0) + '" y2="' + Y(0) + '" x1="' + M + '" x2="' + (L - M) + '"/>';
+    s += '<clipPath id="cadre-g"><rect x="' + M + '" y="' + M + '" width="' + (L - 2 * M) + '" height="' + (H - 2 * M) + '"/></clipPath><g clip-path="url(#cadre-g)">';
+    pts.forEach(function (l, j) {
+      var d = '', avant = null;
+      l.forEach(function (p) {
+        var ok = isFinite(p[1]) && Math.abs(p[1] - y0) < 50 * (y1 - y0) && Math.abs(p[1] - y1) < 50 * (y1 - y0);
+        if (ok && avant && Math.abs(Y(p[1]) - Y(avant[1])) < H * 3) d += 'L' + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1);
+        else if (ok) d += 'M' + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1);
+        avant = ok ? p : null;  // asymptote (1/x en 0) : la courbe s'interrompt
+      });
+      s += '<path class="courbe" stroke="' + COUL_COURBES[j] + '" d="' + d + '"/>';
+    });
+    (g.points || []).slice(0, 30).forEach(function (p) {
+      if (!isFinite(+p[0]) || !isFinite(+p[1])) return;
+      s += '<circle class="point" cx="' + X(+p[0]) + '" cy="' + Y(+p[1]) + '" r="4"/>' + (p[2] ? '<text class="etiq" x="' + (X(+p[0]) + 7) + '" y="' + (Y(+p[1]) - 7) + '">' + esc(String(p[2])) + '</text>' : '');
+    });
+    s += '</g>';
+    (g.noms || g.fonctions || []).slice(0, 5).forEach(function (nom, j) {
+      s += '<text class="legende" fill="' + COUL_COURBES[j] + '" x="' + (L - M - 4) + '" y="' + (M + 16 + 18 * j) + '" text-anchor="end">' + esc(String(nom)) + '</text>';
+    });
+    return s + '</svg>';
+  }
+  // ```graphe → courbes tracées ici ; ```svg → affiché comme une image (un SVG en image n'exécute jamais de script).
+  function visuels(racine) {
+    racine.querySelectorAll('code.language-graphe').forEach(function (c) {
+      var div = document.createElement('div');
+      div.className = 'visuel';
+      try { div.innerHTML = tracerGraphe(c.textContent); }
+      catch (e) { div.innerHTML = '<p class="erreur">Graphe illisible : ' + esc(e.message) + '</p>'; }
+      c.parentNode.replaceWith(div);
+    });
+    racine.querySelectorAll('code.language-svg').forEach(function (c) {
+      var t = c.textContent.trim();
+      if (!/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(t)) return;
+      var img = document.createElement('img');
+      img.className = 'visuel dessin';
+      img.alt = 'Dessin';
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t);
+      c.parentNode.replaceWith(img);
+    });
+  }
+  // Fenêtre par-dessus : toutes les ressources d'une notion, ← → pour passer de l'une à l'autre.
+  var fenetreRess = null;
+  function ouvrirRessources(m, liste, i) {
+    if (!fenetreRess) {
+      fenetreRess = document.createElement('dialog');
+      fenetreRess.className = 'fenetre-ress';
+      fenetreRess.setAttribute('aria-label', 'Ressources');
+      document.body.appendChild(fenetreRess);
+      fenetreRess.addEventListener('click', function (e) { if (e.target === fenetreRess) fenetreRess.close(); });
+      fenetreRess.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowRight' && fenetreRess.aller) { e.preventDefault(); fenetreRess.aller(1); }
+        if (e.key === 'ArrowLeft' && fenetreRess.aller) { e.preventDefault(); fenetreRess.aller(-1); }
+      });
+    }
+    function montrer() {
+      var r = liste[i], plusieurs = liste.length > 1;
+      fenetreRess.innerHTML = '<div class="ress-haut"><span class="etiquette">' + esc(r.type || 'Ressource') + ' · ' + esc(r.notion) + '</span>' +
+        (plusieurs ? '<span class="meta">' + (i + 1) + ' / ' + liste.length + '</span>' : '') +
+        '<button class="icone" data-ress-fermer aria-label="Fermer">✕</button></div>' +
+        '<div class="ress-corps">' + (plusieurs ? '<button class="icone ress-nav" data-ress-pas="-1" aria-label="Ressource précédente">‹</button>' : '') +
+        '<article class="contenu">' + lierRefs(rendre(r.md), m) + '</article>' +
+        (plusieurs ? '<button class="icone ress-nav" data-ress-pas="1" aria-label="Ressource suivante">›</button>' : '') + '</div>';
+      diagrammes(fenetreRess);
+      fenetreRess.querySelector('[data-ress-fermer]').onclick = function () { fenetreRess.close(); };
+      fenetreRess.querySelectorAll('[data-ress-pas]').forEach(function (b) { b.onclick = function () { fenetreRess.aller(+b.dataset.ressPas); }; });
+    }
+    fenetreRess.aller = function (pasR) { i = (i + pasR + liste.length) % liste.length; montrer(); };
+    montrer();
+    if (!fenetreRess.open) fenetreRess.showModal();
+  }
+  function ressourcesDe(m, notion) {
+    var n = (notion || '').toLowerCase();
+    return (m.ressources || []).filter(function (r) { return (r.notion || '').toLowerCase() === n; });
+  }
+  // Dans une fiche : chaque notion qui a une ressource devient un lien (première fois qu'elle apparaît, hors formules et titres de page).
+  function lierNotions(racine, m) {
+    if (!racine || !(m.ressources || []).length) return;
+    var notions = [], vues = {};
+    m.ressources.forEach(function (r) { var k = (r.notion || '').trim().toLowerCase(); if (k.length > 2 && !vues[k]) { vues[k] = 1; notions.push(r.notion.trim()); } });
+    notions.sort(function (a, b) { return b.length - a.length; });
+    notions.forEach(function (notion) {
+      var bas = notion.toLowerCase(), w = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT), nd;
+      while ((nd = w.nextNode())) {
+        if (nd.parentElement.closest('.katex, a, code, pre, .mermaid, svg, h1, .visuel')) continue;
+        var pos = nd.data.toLowerCase().indexOf(bas);
+        if (pos < 0) continue;
+        var fin = nd.splitText(pos);
+        fin.splitText(notion.length);
+        var a = document.createElement('a');
+        a.href = '#';
+        a.className = 'notion-ress';
+        a.dataset.notion = notion;
+        a.title = 'Voir les schémas et graphes de cette notion';
+        fin.replaceWith(a);
+        a.appendChild(fin);
+        break;
+      }
+    });
+    racine.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a.notion-ress');
+      if (!a) return;
+      e.preventDefault();
+      ouvrirRessources(m, ressourcesDe(m, a.dataset.notion), 0);
+    });
+  }
   function diagrammes(racine) {
+    visuels(racine);
     var blocs = racine.querySelectorAll('code.language-mermaid');
     if (!blocs.length || !window.mermaid) return;
     blocs.forEach(function (c) {
@@ -1193,7 +1387,13 @@
     corps.innerHTML = barreCreer([['prof', 'Mode Prof'], ['fiche', 'Créer une fiche'], ['cartes', 'Créer des cartes'], ['resume', 'Créer un résumé'], ['ressource', 'Créer un schéma ou un graphe']]) +
       '<h2 class="rubrique">Fiches</h2><div id="r-fiches"></div>' +
       (m.cartes.length ? '<h2 class="rubrique">Cartes</h2><div id="r-cartes"></div>' : '') +
-      (m.resumes.length ? '<h2 class="rubrique">Résumés</h2>' + liste(m.resumes.map(function (r, k) { return tuileDoc(m, { g: 'resumes', k: k }); }), '') : '');
+      (m.resumes.length ? '<h2 class="rubrique">Résumés</h2>' + liste(m.resumes.map(function (r, k) { return tuileDoc(m, { g: 'resumes', k: k }); }), '') : '') +
+      ((m.ressources || []).length ? '<h2 class="rubrique">Ressources</h2>' + liste(m.ressources.map(function (r, k) {
+        return '<button class="tuile" data-ress="' + k + '"><div class="etiquette">' + esc(r.type || 'Ressource') + '</div><h2>' + esc(r.titre) + '</h2><div class="meta">' + esc(r.notion) + '</div></button>';
+      }), '') : '');
+    corps.querySelectorAll('[data-ress]').forEach(function (b) {
+      b.onclick = function () { var r = m.ressources[+b.dataset.ress], l = ressourcesDe(m, r.notion); ouvrirRessources(m, l, Math.max(0, l.indexOf(r))); };
+    });
     var zf = document.getElementById('r-fiches');
     zf.innerHTML = liste(m.fiches.map(function (f, k) { return tuileDoc(m, { g: 'fiches', k: k }); }), 'Pas encore de fiche dans cette matière.');
     zf.appendChild(zoneDepot(m, function () { pageMatiere(m, 'revisions'); }));
@@ -1536,6 +1736,7 @@
       var bi = document.getElementById('imprimer-doc');
       if (bi) bi.onclick = function () { bi.closest('details').open = false; imprimer(vue.querySelector('article.contenu')); };
       diagrammes(vue);
+      if (genre === 'fiches' || genre === 'resumes') lierNotions(vue.querySelector('article.contenu'), m);
       var bc = document.getElementById('voir-corrige');
       if (bc) bc.onclick = function () {
         var art = document.getElementById('corrige');
@@ -2649,7 +2850,7 @@
       'Quand je dis « pause » ou à la fin : bilan (ce que je maîtrise, ce qu’il faut revoir), et ajoute ce qui reste à revoir au fichier a-revoir.md du dossier de la matière.';
     document.getElementById('pc-form').requestSubmit();
   }
-  var ACTIONS = { prof: 'Mode Prof', fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
+  var ACTIONS = { prof: 'Mode Prof', ressource: 'Créer un schéma ou un graphe', fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
   var pcAction = document.getElementById('pc-action');
   function selectOptions(id, valeurs, choisie) {
     return '<select id="' + id + '">' + valeurs.map(function (v) { return '<option' + (String(v[0]) === String(choisie) ? ' selected' : '') + ' value="' + v[0] + '">' + v[1] + '</option>'; }).join('') + '</select>';
@@ -2664,6 +2865,7 @@
       var opts = type === 'qcm' ? selectOptions('pa-n', [[5, '5 questions'], [10, '10 questions'], [20, '20 questions']], 10) + selectOptions('pa-niveau', [['Facile', 'Facile'], ['Moyen', 'Moyen'], ['Difficile', 'Difficile']], 'Moyen')
         : type === 'cartes' ? selectOptions('pa-n', [[10, '≈ 10 cartes par chapitre'], [20, '≈ 20 cartes par chapitre'], [30, '≈ 30 cartes par chapitre']], 20)
         : type === 'de' ? selectOptions('pa-minutes', [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']], 60)
+        : type === 'ressource' ? '<input id="pa-demande" placeholder="Quoi ? (ex. graphe de x² et de sa dérivée, schéma des sous-espaces)">'
         : type === 'prof' ? selectOptions('pa-perimetre', [['tout', 'Apprendre tout le chapitre'], ['essentiel', 'Réviser l’essentiel'], ['partie', 'Une partie précise']], 'tout') +
           '<input id="pa-partie" placeholder="Laquelle ? (ex. base d’un espace vectoriel)" hidden>' : '';
       var e = pc.estimations[type === 'prof' ? 'chat-long' : type];
@@ -2682,7 +2884,7 @@
     if (!pc.cles.length) { document.getElementById('pa-erreur').textContent = 'Coche au moins un chapitre.'; return; }
     var val = function (id) { var x = document.getElementById(id); return x ? x.value : undefined; };
     if (type === 'prof') return lancerProf(val('pa-perimetre'), (val('pa-partie') || '').trim());
-    var corps = { type: type, chapitres: pc.cles, n: +val('pa-n') || 0, niveau: val('pa-niveau'), minutes: +val('pa-minutes') || 0 };
+    var corps = { type: type, chapitres: pc.cles, n: +val('pa-n') || 0, niveau: val('pa-niveau'), minutes: +val('pa-minutes') || 0, demande: val('pa-demande') || '' };
     pcAction.hidden = true;
     if (!pc.messages) pcMessages.innerHTML = '';
     var rep = bulle('claude', '');

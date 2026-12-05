@@ -564,3 +564,23 @@ svg.fleches text { fill: var(--encre); font-size: 13px; font-style: italic; pain
   body.impression .a-imprimer { position: absolute; left: 0; top: 0; width: 100%; border: 0; background: #fff; color: #000; overflow: visible; }
   body.impression .volet, body.impression .scinde, body.impression #page { overflow: visible !important; height: auto !important; }
 }
+/* Ressources : graphes tracés, dessins, liens de notion, fenêtre par-dessus */
+.visuel { display: block; max-width: 100%; margin: 10px auto; }
+img.visuel.dessin { background: #fff; border-radius: 8px; padding: 8px; max-height: 70vh; }
+svg.graphe { width: 100%; height: auto; background: var(--feuille); border: 1px solid var(--trait); border-radius: 8px; }
+svg.graphe .grille { stroke: var(--trait); stroke-width: 1; }
+svg.graphe .axe { stroke: var(--encre); stroke-width: 1.4; opacity: .7; }
+svg.graphe .grad { fill: var(--encre); opacity: .6; font-size: 11px; }
+svg.graphe .courbe { fill: none; stroke-width: 2.2; }
+svg.graphe .point { fill: var(--encre); }
+svg.graphe .etiq { fill: var(--encre); font-size: 13px; font-weight: 600; }
+svg.graphe .legende { font-size: 14px; font-weight: 700; }
+a.notion-ress { color: inherit; text-decoration: underline dotted var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+a.notion-ress:hover { color: var(--accent-texte); }
+.fenetre-ress { width: min(860px, 94vw); max-height: 90vh; padding: 0; border: 1px solid var(--trait); border-radius: 14px; background: var(--papier); color: var(--encre); }
+.fenetre-ress::backdrop { background: rgba(10, 14, 22, .55); }
+.ress-haut { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--trait); }
+.ress-haut [data-ress-fermer] { margin-left: auto; }
+.ress-corps { display: flex; align-items: center; gap: 6px; padding: 12px; overflow: auto; max-height: calc(90vh - 60px); }
+.ress-corps .contenu { flex: 1; min-width: 0; }
+.ress-nav { font-size: 28px; min-width: 40px; height: 64px; flex: none; }

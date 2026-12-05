@@ -340,7 +340,7 @@ NIVEAUX = {
     "Moyen": "compréhension et liens entre notions, distracteurs = confusions classiques entre notions proches",
     "Difficile": "application, calcul ou raisonnement en plusieurs étapes, distracteurs = erreurs typiques d'étudiant (signe, condition oubliée, formule voisine)",
 }
-TYPES_GENERES = ("fiche", "cartes", "resume", "qcm", "de")
+TYPES_GENERES = ("fiche", "cartes", "resume", "qcm", "de", "ressource")
 
 
 def propre(s: str) -> str:
@@ -352,12 +352,27 @@ def liste_chaps(chaps: list[dict], avant: str) -> str:
 
 
 def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[str], n: int = 0, niveau: str = "Moyen",
-                     minutes: int = 60, quand: time.struct_time | None = None) -> str:
+                     minutes: int = 60, quand: time.struct_time | None = None, demande: str = "") -> str:
     """chaps : [{cle, titre, texte}] ; exos : chemins des sujets d'exercices/DE de la matière (modèles, pas du cours)."""
     q = quand or time.localtime()
     exporter = SCRIPTS / "exporter.py"
     ressources = (f"\nRessources à utiliser pour une partie des questions (mêmes types de calculs et de pièges ; ce ne sont pas du cours : ce sont des exercices) — "
                   f"{' ; '.join(str(extraits(d, e)) for e in exos)} (textes extraits : sommaire.md puis parties, jamais les PDF). Ne recopie pas mot pour mot : inspire-toi de leurs types de questions, de leurs pièges et de leur niveau.") if exos else ""
+    if typ == "ressource":
+        dossier_r = d / "Ressources"
+        return (f"Crée une ou plusieurs ressources visuelles (schéma, graphe, dessin) pour aider à comprendre ces chapitres de « {m} » : {liste_chaps(chaps, 'texte : ')}.\n"
+                f"Demande de Melvin : {demande or 'choisis toi-même les notions qui se comprennent mieux avec un visuel (au plus 3 ressources)'}\n"
+                f"Lis d'abord la fiche du chapitre si elle existe (dossier {d / 'Fiches'}), sinon le texte du chapitre. Ne lis jamais de PDF.\n"
+                f"Une ressource = un fichier .md dans {dossier_r} (nom : « <notion> - <type>.md » ; s'il existe déjà, ajoute « 2 », « 3 »…), exactement de cette forme :\n"
+                "---\nnotion: <la notion, écrite EXACTEMENT comme dans la fiche ou le cours (mêmes mots, même orthographe) : c'est ce mot qui devient un lien dans la fiche>\n"
+                "chapitre: <titre du chapitre>\ntype: schéma | graphe | dessin\n---\n# <titre court>\n<2 ou 3 phrases simples qui expliquent ce que montre le visuel>\n<UN bloc visuel>\n"
+                "Le bloc visuel est l'un de ces trois :\n"
+                "- schéma (étapes, liens entre notions, arbre, graphe au sens des sommets et arêtes) : un bloc ```mermaid simple ;\n"
+                "- graphe d'une fonction ou d'une courbe : un bloc ```graphe contenant UNIQUEMENT du JSON, par exemple "
+                '{"fonctions": ["x^2 - 1", "2*x"], "noms": ["f", "f\'"], "x": [-3, 3], "y": [-2, 8], "points": [[1, 0, "racine"]]} '
+                "(expressions : nombres, x, + - * / ^, parenthèses, sin cos tan exp ln log sqrt abs, pi, e ; l'appli trace elle-même les courbes, ne calcule pas les points) ;\n"
+                "- dessin (figure géométrique, vecteurs, repère, montage) : un bloc ```svg avec un SVG complet, viewBox, traits nets, texte lisible, sans script ni image externe.\n"
+                "Formules en $…$ dans le texte. Pour finir : seulement la liste des fichiers créés.")
     if typ == "fiche":
         taches = "\n".join(f"- « {c['titre']} » : texte du chapitre dans {c['texte']} ; fiche à écrire dans {d / 'Fiches' / ('Fiche - ' + propre(c['titre']) + '.md')}" for c in chaps)
         return (f"Fais une fiche de révision pour chacun de ces chapitres de « {m} », et seulement ceux-là :\n{taches}\n\n"
