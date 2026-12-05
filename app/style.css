@@ -738,6 +738,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .aj-choix { display: grid; gap: 8px; margin: 4px 0 16px; }
 .aj-etape { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .82em; font-weight: 650; color: var(--doux); text-transform: none; }
 .aj-annees { display: flex; flex-wrap: wrap; gap: 6px; }
+.aj-annees[hidden] { display: none; }
 .aj-puce { font: inherit; cursor: pointer; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); }
 .aj-puce[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
 .aj-puce:disabled { opacity: .4; cursor: default; }
@@ -804,7 +805,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .mc-sem-a-choisir span { flex: 1; }
 .mc-sem-a-choisir button { font: inherit; cursor: pointer; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); }
 .mc-sem-a-choisir button:hover { border-color: var(--accent); color: var(--accent); }
-.aj-sems { display: flex; gap: 6px; }
+.aj-sems { display: flex; flex-wrap: wrap; gap: 6px; }
 .aj-sems:empty { display: none; }
 .aj-sem { padding: 4px 14px; font-size: .9em; }
 .mc-carte:has(.mc-archiver) .mc-sem-a-choisir { margin-bottom: 26px; }

@@ -2022,7 +2022,7 @@
     var liste = ANNEES.concat(Object.keys(annees).filter(function (x) { return ANNEES.indexOf(x) < 0; })).sort(function (x, y) { return rangAnnee(x) - rangAnnee(y) || x.localeCompare(y, 'fr'); });
     var avec = liste.filter(function (x) { return annees[x]; }), vu = lire(CLE_VUE_COURS, {});
     var a = annees[vu.annee] ? vu.annee : avec[avec.length - 1], sem = semestreChoisi(a), mod = null, choisie = null;
-    corps.innerHTML = '<div class="aj-choix"><div class="aj-etape">Année et semestre</div><div class="aj-annees" role="radiogroup" aria-label="Année"></div><div class="aj-sems" role="radiogroup" aria-label="Semestre"></div>' +
+    corps.innerHTML = '<div class="aj-choix"><div class="aj-etape">Semestre</div><div class="aj-sems" role="radiogroup" aria-label="Semestre"></div><div class="aj-annees" role="radiogroup" aria-label="Autre année"></div>' +
       '<div class="aj-etape">Module</div><div class="aj-modules" role="radiogroup" aria-label="Module"></div>' +
       '<div class="aj-etape">Matière</div><div class="aj-matieres"></div></div><div class="aj-form"></div>';
     var zA = corps.querySelector('.aj-annees'), zS = corps.querySelector('.aj-sems'), zM = corps.querySelector('.aj-modules'), zMat = corps.querySelector('.aj-matieres'), zF = corps.querySelector('.aj-form');
@@ -2033,8 +2033,13 @@
       var parMod = filtrerSemestre(annees[a], sem), mods = modulesDe(a, annees[a]);
       if (mods.indexOf(mod) < 0) mod = ((vu.modules || {})[a] && (parMod[vu.modules[a]] || []).length) ? vu.modules[a] : mods.filter(function (d) { return (parMod[d] || []).length; })[0];
       if (!mod) mod = mods[0];
-      zA.innerHTML = liste.map(function (x) { return puce('aj-puce', 'data-aj-annee', x, esc(x), x === a); }).join('');
-      zS.innerHTML = semestresDe(a).map(function (x) { return puce('aj-puce aj-sem', 'data-aj-sem', x, x, x === sem); }).join('');
+      // Le semestre suffit : S5 → Ingé 1. Les années sans semestre (dossier à toi) gardent leur puce.
+      zS.innerHTML = [].concat.apply([], ANNEES.map(function (x) {
+        return semestresDe(x).map(function (y) { return puce('aj-puce aj-sem', 'data-aj-sem', y, y, x === a && y === sem, ' data-aj-annee-sem="' + esc(x) + '" title="' + esc(x) + '"'); });
+      })).join('');
+      var autres = liste.filter(function (x) { return !semestresDe(x).length; });
+      zA.hidden = !autres.length;
+      zA.innerHTML = autres.map(function (x) { return puce('aj-puce', 'data-aj-annee', x, esc(x), x === a); }).join('');
       zM.innerHTML = mods.map(function (d) {
         var n = (parMod[d] || []).length;
         return puce('aj-mod', 'data-aj-mod', d, '<span>' + esc(d) + '</span><span class="aj-mod-n">' + n + '</span>', d === mod, ' style="--pole:' + couleurPole(d) + '"');
@@ -2068,7 +2073,7 @@
       var b = e.target.closest('button');
       if (!b || b.disabled) return;
       if (b.dataset.ajAnnee) { a = b.dataset.ajAnnee; sem = semestreChoisi(a); mod = null; }
-      else if (b.dataset.ajSem) sem = b.dataset.ajSem;
+      else if (b.dataset.ajSem) { if (b.dataset.ajAnneeSem !== a) mod = null; a = b.dataset.ajAnneeSem; sem = b.dataset.ajSem; }
       else if (b.dataset.ajMod) mod = b.dataset.ajMod;
       else if (b.dataset.ajMat) prendre(matiere(b.dataset.ajMat));
       else return;
