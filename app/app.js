@@ -3056,7 +3056,7 @@
     var b = document.getElementById('reg-desinstaller');
     if (!b) return;
     b.onclick = function () {
-      if (!confirm('Désinstaller MyStudies de ce PC ?\n\nL’appli, ses icônes et son serveur seront enlevés. Tes cours et tes documents restent sur le PC.\n\nPour la remettre : relance la ligne d’installation.')) return;
+      if (!confirm('Désinstaller MyStudies de ce PC ?\n\nL’appli, ses icônes et son serveur seront enlevés. Tes cours et tes documents restent sur le PC.\n\nPour la remettre : relance MyStudies-Setup.exe.')) return;
       b.disabled = true; b.textContent = 'Désinstallation…';
       fetch('/api/desinstaller', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         .then(function (r) { return r.json(); })

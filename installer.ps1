@@ -1,5 +1,6 @@
 # Installe ou met a jour l'appli MyStudies (dossier RevisionEfrei) (relancer = mise a jour).
-# Une ligne : gh api repos/Didros75/revision-efrei-app/contents/installer.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
+# Premiere installation : setup\MyStudies-Setup.exe (assistant), qui lance ce script. Sinon, une ligne :
+# gh api repos/Didros75/revision-efrei-app/contents/installer.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 $ErrorActionPreference = 'Stop'
 # Mise a jour lancee depuis l'appli (sans fenetre) : tout est note dans un journal, pour voir ce qui a rate.
 if ($env:REVISION_SANS_FENETRE) { Start-Transcript -Path "$env:LOCALAPPDATA\RevisionEfrei\mise-a-jour.txt" -Force | Out-Null }
@@ -66,8 +67,8 @@ $l.Save()
 # Le serveur garde l'ancien code en memoire : on le redemarre , puis on ouvre l'appli.
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*pont_claude*' -or $_.CommandLine -like '*pont_mystudies*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-if ($env:REVISION_SANS_FENETRE) {
-    # Mise a jour lancee depuis l'appli : on relance seulement le serveur, la fenetre deja ouverte se recharge toute seule.
+if ($env:REVISION_SANS_FENETRE -or $env:MYSTUDIES_SANS_LANCER) {
+    # Mise a jour lancee depuis l'appli (ou par l'assistant, qui ouvre l'appli lui-meme) : on relance seulement le serveur, la fenetre deja ouverte se recharge toute seule.
     Start-Process $pythonw "`"$dest\pont_mystudies.py`"" -WorkingDirectory $dest -WindowStyle Hidden
 } else {
     Start-Process $pythonw "`"$dest\lancer.pyw`""
