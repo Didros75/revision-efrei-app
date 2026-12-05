@@ -628,8 +628,9 @@
       if (m.resumes.length) bouts.push(pluriel(m.resumes.length, 'résumé'));
       var nbEx = m.exercices.length + m.copies.length;
       if (nbEx) bouts.push(pluriel(nbEx, 'exercice'));
-      return '<a class="carte-mat" href="#/m/' + m.id + '">' + iconePole(m.domaine) + '<span class="carte-mat-txt"><strong>' + esc(m.nom) + '</strong>' +
-        '<span class="meta">' + esc(bouts.join(', ') || 'Vide pour l’instant') + '</span></span>' + (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') + '</a>';
+      // L'étiquette « à revoir » sur la ligne du nom : le texte garde toute la largeur de la carte.
+      return '<a class="carte-mat" href="#/m/' + m.id + '">' + iconePole(m.domaine) + '<span class="carte-mat-txt"><span class="carte-mat-titre"><strong>' + esc(m.nom) + '</strong>' +
+        (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') + '</span><span class="meta">' + esc(bouts.join(', ') || 'Vide pour l’instant') + '</span></span></a>';
     }
     listeAnnees.forEach(function (a, ia) {
       var cleA = 'a:' + a, ouverteA = plis[cleA] === undefined ? ia === 0 : plis[cleA];

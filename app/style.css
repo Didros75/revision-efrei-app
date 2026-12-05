@@ -461,3 +461,4 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .archive-tete .bouton { margin-left: 6px; }
 .archive-bloc .cartes-mat { margin-left: 0; }
 .bouton .ic { margin-right: 6px; vertical-align: -3px; color: currentColor; }
+.carte-mat-titre { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
