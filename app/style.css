@@ -38,15 +38,8 @@ a { color: var(--accent-texte); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-#appli { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+#appli { min-height: 100vh; }
 #page { min-width: 0; max-width: 1480px; width: 100%; margin: 0 auto; }
-/* PC : les matières à gauche (maquette B) */
-#classeur { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 14px 10px; background: var(--feuille); border-right: 1px solid var(--trait); }
-#classeur .marque { display: block; padding: 4px 8px 14px; font-weight: 650; color: var(--encre); text-decoration: none; }
-#classeur h2 { font-size: 12px; font-weight: 500; color: var(--doux); margin: 12px 8px 4px; }
-#classeur a.mat { display: block; padding: 6px 10px; border-radius: 8px; color: var(--encre); text-decoration: none; margin-bottom: 2px; }
-#classeur a.mat:hover { background: var(--accent-doux); }
-#classeur a.mat.actif { background: var(--accent); color: var(--sur-accent); font-weight: 600; }
 /* Téléphone : barre du bas */
 #bas { display: none; }
 header {
@@ -134,7 +127,7 @@ details.tuile[open] > .meta { margin-top: 8px; padding-top: 8px; border-top: 1px
 /* ---------- contenu lu : fiches, transcriptions, résumés ---------- */
 .contenu { background: var(--feuille); border: 1px solid var(--trait); border-radius: 10px; padding: 6px 22px 22px; overflow-x: auto; }
 article.contenu, .volet.fiche .contenu { font-family: var(--lecture); font-size: 1.08em; line-height: 1.68; }
-article.contenu { max-width: 78ch; }
+article.contenu { max-width: 78ch; margin-inline: auto; }
 .contenu h1, .contenu h2, .contenu h3 { font-family: var(--ui); line-height: 1.3; }
 .contenu h1 { font-size: 1.35em; } .contenu h2 { font-size: 1.15em; } .contenu h3 { font-size: 1.02em; }
 .contenu.bilan, .contenu.planning, .contenu.question { padding-top: 12px; margin-bottom: 12px; font-family: var(--ui); }
@@ -213,7 +206,7 @@ textarea.chercher { resize: vertical; }
 .depot:hover, .depot.survol { border-color: var(--accent); background: var(--accent-doux); }
 .depot strong { color: var(--accent); }
 .pdf { display: flex; flex-direction: column; gap: 10px; }
-.colonne { max-width: 900px; }
+.colonne { max-width: 900px; margin-inline: auto; }
 .pagepdf { width: 100%; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(20, 28, 45, .18); overflow: hidden; }
 .pagepdf canvas { display: block; width: 100%; height: 100%; }
 
@@ -255,10 +248,8 @@ dialog { border: 1px solid var(--trait); border-radius: 12px; padding: 18px 20px
 dialog::backdrop { background: rgba(20, 28, 45, .35); }
 dialog h2 { margin: 0 0 12px; font-size: 1.1em; }
 
-/* ---------- téléphone et petites fenêtres : pas de classeur à gauche, l'accueil le remplace ---------- */
+/* ---------- téléphone et petites fenêtres ---------- */
 @media (max-width: 899px) {
-  #appli { display: block; }
-  #classeur { display: none; }
   #bas { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; justify-content: space-around;
          padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); background: var(--feuille); border-top: 1px solid var(--trait); }
   #bas a { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--doux); text-decoration: none; font-size: 11px; min-width: 64px; }
@@ -408,12 +399,6 @@ button.tuile.trouve { color: inherit; }
 @media (max-width: 899px) { .dash-salut { font-size: 1.8em; } .dash-hero { padding: 18px; } .hero-compte { flex: 1; } }
 
 /* Colonne des matières repliable (PC) */
-.classeur-tete { display: flex; align-items: center; justify-content: space-between; }
-.classeur-tete .marque { padding-bottom: 4px !important; }
-#replier { min-width: 30px; height: 30px; font-size: 18px; }
-#appli.replie { grid-template-columns: minmax(0, 1fr); }
-#appli.replie #classeur { display: none; }
-@media (max-width: 899px) { #deplier { display: none !important; } }
 
 /* Réglages : thèmes prêts à l'emploi */
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 0 0 8px; }
@@ -501,3 +486,9 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .cal-jour-detail .dash-frise li { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; }
 .champs-ligne { display: flex; gap: 12px; flex-wrap: wrap; }
 .champs-ligne .champ { flex: 1 1 140px; }
+
+/* Lien « MyStudies » en haut : retour au menu (le téléphone a sa barre du bas). */
+#accueil { font-weight: 650; color: var(--doux); text-decoration: none; white-space: nowrap; }
+#accueil:hover { color: var(--accent-texte); }
+#accueil::after { content: " ›"; }
+@media (max-width: 899px) { #accueil { display: none; } }

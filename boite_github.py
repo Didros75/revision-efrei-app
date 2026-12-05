@@ -1,6 +1,7 @@
 """Boîte aux lettres GitHub : le téléphone y dépose des événements (evenements/<id>.json), même PC éteint.
 Le serveur du PC la relève toutes les 5 minutes avec `gh` (déjà connecté), range chaque événement, puis efface le fichier.
 Un même id remplace au lieu de doubler : si l'effacement rate, le relevé suivant ne crée pas de doublon.
+Dans l'autre sens, le PC dépose la liste de tous les événements (evenements.json) dès qu'elle change : le téléphone la lit.
 """
 
 import base64
@@ -23,8 +24,8 @@ def trouver_gh() -> str | None:
     return gh if Path(gh).exists() else None
 
 
-def gh_api(gh: str, *args) -> tuple[int, str]:
-    r = subprocess.run([gh, "api", *args], capture_output=True, text=True, encoding="utf-8", timeout=60,
+def gh_api(gh: str, *args, entree: str | None = None) -> tuple[int, str]:
+    r = subprocess.run([gh, "api", *args], input=entree, capture_output=True, text=True, encoding="utf-8", timeout=60,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return r.returncode, r.stdout
 
@@ -72,17 +73,44 @@ def relever(racine: Path, api) -> int:
     return ranges
 
 
+def deposer_liste(racine: Path, api, etat: dict) -> bool:
+    """Met evenements.json à jour dans la boîte s'il a changé. Rend True si un envoi a été fait."""
+    contenu = json.dumps(serveur_appli.liste_evenements(racine), ensure_ascii=False, indent=1)
+    if contenu == etat.get("dernier"):
+        return False
+    code, sortie = api(f"repos/{BOITE}/contents/evenements.json")
+    corps = {"message": "Liste des événements (PC)", "content": base64.b64encode(contenu.encode("utf-8")).decode()}
+    if code == 0:
+        f = json.loads(sortie)
+        if base64.b64decode(f.get("content", "")).decode("utf-8") == contenu:
+            etat["dernier"] = contenu
+            return False
+        corps["sha"] = f["sha"]
+    code, _ = api("-X", "PUT", f"repos/{BOITE}/contents/evenements.json", "--input", "-", entree=json.dumps(corps))
+    if code == 0:
+        etat["dernier"] = contenu
+    return code == 0
+
+
+reveil = threading.Event()  # mis par le serveur après un changement d'événement : envoi tout de suite
+
+
 def demarrer(racine: Path):
     gh = trouver_gh()
     if not gh:
         return
+    serveur_appli.apres_evenement = reveil.set
 
     def boucle():
+        etat = {}
         while True:
             try:
-                relever(racine, lambda *a: gh_api(gh, *a))
+                api = lambda *a, entree=None: gh_api(gh, *a, entree=entree)  # noqa: E731
+                relever(racine, api)
+                deposer_liste(racine, api, etat)
             except Exception as e:  # noqa: BLE001 — le relevé ne doit jamais s'arrêter pour de bon
                 noter(racine, f"{type(e).__name__}: {e}")
-            time.sleep(PAUSE)
+            reveil.wait(PAUSE)
+            reveil.clear()
 
     threading.Thread(target=boucle, daemon=True, name="boite-github").start()

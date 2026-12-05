@@ -530,14 +530,38 @@
   // Téléphone : les événements partent dans un repo GitHub privé (la « boîte »), que le PC relève toutes les 5 minutes.
   var BOITE = 'Didros75/mystudies-boite', CLE_JETON = 'mystudies-jeton-boite', CLE_ATTENTE = 'mystudies-evt-attente';
   function peutAjouterEvt() { return APPLI_PC || !!lire(CLE_JETON, ''); }
+  function github(chemin, options) {
+    options = options || {};
+    options.headers = Object.assign({ Authorization: 'Bearer ' + lire(CLE_JETON, ''), Accept: 'application/vnd.github+json' }, options.headers);
+    return fetch('https://api.github.com/repos/' + BOITE + chemin, options).then(function (r) {
+      if (r.ok) return r;
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        var pourquoi = { 401: 'GitHub refuse le jeton : il est mal copié ou expiré. Recopie-le en entier.',
+          403: 'Le jeton n’a pas le droit d’écrire : sur GitHub, mets « Contents » en « Read and write ».',
+          404: 'Le jeton ne voit pas la boîte : dans « Repository access », choisis « Only select repositories » puis mystudies-boite.' }[r.status];
+        throw new Error((pourquoi || 'GitHub a répondu une erreur.') + ' (' + r.status + (j.message ? ' : ' + j.message : '') + ')');
+      });
+    });
+  }
+  // Les événements rangés par le PC : il en dépose la liste dans la boîte à chaque changement (pas besoin de « Publier »).
+  function chargerEvenementsBoite() {
+    if (APPLI_PC || !lire(CLE_JETON, '')) return;
+    github('/contents/evenements.json', { headers: { Accept: 'application/vnd.github.raw+json' } }).then(function (r) { return r.json(); }).then(function (l) {
+      if (!Array.isArray(l)) return;
+      D.evenements = [];
+      D.matieres.forEach(function (m) { m.echeances = []; });
+      l.forEach(function (e) {
+        var m = e.matiere && D.matieres.filter(function (y) { return y.chemin === e.matiere; })[0];
+        (m ? m.echeances : D.evenements).push(e);
+      });
+      if (!morceaux()[0]) route();
+    }).catch(function () { /* hors ligne ou pas encore de liste : on garde celle du site publié */ });
+  }
   function deposerEvenement(c) {
     var id = 't' + Date.now(), corps = JSON.stringify(Object.assign({}, c, { id: id }));
-    return fetch('https://api.github.com/repos/' + BOITE + '/contents/evenements/' + id + '.json', {
-      method: 'PUT', headers: { Authorization: 'Bearer ' + lire(CLE_JETON, ''), Accept: 'application/vnd.github+json' },
-      body: JSON.stringify({ message: 'Événement : ' + c.titre, content: btoa(unescape(encodeURIComponent(corps))) })
-    }).then(function (r) {
-      if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('jeton expiré ou faux, recolle-le dans Réglages');
-      if (!r.ok) throw new Error('GitHub a répondu ' + r.status);
+    return github('/contents/evenements/' + id + '.json', {
+      method: 'PUT', body: JSON.stringify({ message: 'Événement : ' + c.titre, content: btoa(unescape(encodeURIComponent(corps))) })
+    }).then(function () {
       var l = lire(CLE_ATTENTE, []);
       l.push({ matiere: c.matiere, e: { id: id, titre: c.titre, type: c.type, date: c.date, heure: c.heure, cours: c.cours } });
       ecrire(CLE_ATTENTE, l);
@@ -560,7 +584,7 @@
     return l.sort(function (a, b) { return (a.e.date + (a.e.heure || '')) < (b.e.date + (b.e.heure || '')) ? -1 : 1; });
   }
   function lienEvenement(x) {
-    var txt = esc(x.e.titre) + (x.e.heure ? ' <span class="meta">' + esc(x.e.heure) + '</span>' : '') + (x.attente ? ' <span class="meta" title="Le PC le rangera à son prochain allumage">(en attente)</span>' : '');
+    var txt = esc(x.e.titre) + (x.attente ? ' <span class="meta" title="Le PC le rangera à son prochain allumage">(en attente)</span>' : '');
     if (APPLI_PC && x.e.id) return '<button class="lien-evt" data-evt="' + esc(x.e.id) + '" title="Modifier">' + txt + '</button>';
     return x.m ? '<a href="#/m/' + x.m.id + '">' + txt + '</a>' : '<span>' + txt + '</span>';
   }
@@ -624,8 +648,7 @@
         return '<option value="' + esc(m.chemin) + '"' + (mx === m ? ' selected' : '') + '>' + esc(m.nom) + ' (' + esc(m.annee) + ')</option>';
       }).join('') + '</select></label>' +
       '<label class="champ" id="ev-cours-l">Cours lié (facultatif)<select id="ev-cours"></select></label>' +
-      '<div class="champs-ligne"><label class="champ">Date<input type="date" id="ev-date" value="' + esc(e.date || date) + '"></label>' +
-      '<label class="champ">Heure (facultatif)<input type="time" id="ev-heure" value="' + esc(e.heure || '') + '"></label></div>' +
+      '<label class="champ">Date<input type="date" id="ev-date" value="' + esc(e.date || date) + '"></label>' +
       '<p class="erreur" id="ev-erreur"></p><div class="boutons"><button class="bouton" id="ev-ok">Enregistrer</button>' +
       (x ? '<button class="bouton danger poubelle" id="ev-suppr" aria-label="Supprimer l’événement" title="Supprimer l’événement">' + icone('corbeille') + '</button>' : '') + '</div></div>';
     var selT = document.getElementById('ev-type'), selM = document.getElementById('ev-matiere'), nom = document.getElementById('ev-nom');
@@ -657,7 +680,7 @@
       if (!titre) { document.getElementById('ev-erreur').textContent = 'Tape le nom de l’événement.'; nom.focus(); return; }
       if (!document.getElementById('ev-date').value) { document.getElementById('ev-erreur').textContent = 'Choisis la date.'; return; }
       this.disabled = true;
-      envoyer({ id: e.id || '', titre: titre, type: t, date: document.getElementById('ev-date').value, heure: document.getElementById('ev-heure').value,
+      envoyer({ id: e.id || '', titre: titre, type: t, date: document.getElementById('ev-date').value, heure: e.heure || '',
         matiere: selM.value, cours: document.getElementById('ev-cours').value })
         .catch(function (err) { document.getElementById('ev-ok').disabled = false; document.getElementById('ev-erreur').textContent = 'Pas enregistré : ' + err.message; });
     };
@@ -2072,7 +2095,7 @@
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
       '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
       '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu"><p class="info">Colle ton jeton GitHub (accès à la boîte « mystudies-boite » seulement). Il reste sur ce téléphone. Les événements ajoutés arrivent sur le PC à son prochain allumage.</p>' +
-      '<div class="champs-ligne"><input type="password" id="reg-jeton" autocomplete="off" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer</button></div><p class="info" id="reg-jeton-msg"></p></div>' +
+      '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p></div>' +
       '<p class="info centre">Ta progression (cartes, scores des QCM) reste sur ce téléphone.</p>');
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
@@ -2097,7 +2120,13 @@
     var bj = document.getElementById('reg-jeton-ok');
     if (bj) bj.onclick = function () {
       ecrire(CLE_JETON, document.getElementById('reg-jeton').value.trim());
-      document.getElementById('reg-jeton-msg').textContent = lire(CLE_JETON, '') ? 'Enregistré : le + apparaît dans « À venir » à l’accueil.' : 'Jeton retiré.';
+      var msg = document.getElementById('reg-jeton-msg');
+      if (!lire(CLE_JETON, '')) { msg.textContent = 'Jeton retiré.'; return; }
+      msg.textContent = 'Test en cours…';
+      github('').then(function () {
+        msg.textContent = 'Le jeton voit la boîte : le + apparaît dans « À venir » à l’accueil.';
+        chargerEvenementsBoite();
+      }).catch(function (err) { msg.textContent = err.message; });
     };
   }
   // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
@@ -2364,23 +2393,11 @@
 
   // ---------- navigation ----------
   function morceaux() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
-  // Maquette B : les matières à gauche (PC) et une barre en bas (téléphone).
   var CLE_DERNIERE = 'revisions-derniere-matiere';
   function cadre(p) {
     var mc = p[0] === 'm' ? matiere(p[1]) : null;
     if (mc) ecrire(CLE_DERNIERE, mc.id);
-    var nav = document.getElementById('classeur');
-    if (nav) {
-      var annee = '';
-      nav.innerHTML = '<div class="classeur-tete"><a class="marque" href="#/">' + NOM + '</a><button class="icone" id="replier" aria-label="Replier la liste des matières" aria-expanded="true" title="Replier">«</button></div>' + rangees().map(function (m) {
-        var t = m.annee !== annee ? '<h2>' + esc(m.annee || 'Mes cours') + '</h2>' : '';
-        annee = m.annee;
-        return t + '<a class="mat' + (m === mc ? ' actif" aria-current="page' : '') + '" href="#/m/' + m.id + '">' + esc(m.nom) + '</a>';
-      }).join('');
-    }
-    var replie = lire(CLE_REPLIE, false);
-    document.getElementById('appli').classList.toggle('replie', replie);
-    document.getElementById('deplier').hidden = !replie;
+    document.getElementById('accueil').hidden = !p[0];
     var bas = document.getElementById('bas');
     if (!bas) return;
     var cible = mc || matiere(lire(CLE_DERNIERE, '')) || rangees()[0];
@@ -2391,7 +2408,6 @@
       a.classList.toggle('actif', k === 'accueil' ? p[0] !== 'm' : !!mc && p[2] === k);
     });
   }
-  var CLE_REPLIE = 'revisions-classeur-replie';
   // Zoom (Ctrl + molette, Ctrl +/-/0) gardé d'une fois sur l'autre : celui de la fenêtre revient à 100 % à chaque lancement.
   var CLE_ZOOM = 'revisions-zoom';
   function zoomer(z) {
@@ -2412,9 +2428,6 @@
     e.preventDefault();
     zoomer(z);
   });
-  function replier(oui) { ecrire(CLE_REPLIE, oui); cadre(morceaux()); (oui ? document.getElementById('deplier') : document.getElementById('replier')).focus(); }
-  document.getElementById('classeur').addEventListener('click', function (e) { if (e.target.closest('#replier')) replier(true); });
-  document.getElementById('deplier').onclick = function () { replier(false); };
   document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
   function route() {
     var p = morceaux();
@@ -2451,7 +2464,7 @@
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
         '<br>Vérifie que Claude_Modes est bien dans OneDrive\\Documents, puis recharge la page (F5).</div>';
     });
-  } else route();
+  } else { route(); chargerEvenementsBoite(); }
 
   // ---------- installer l'appli (ordinateur : Chrome / Edge ; Android : Chrome) ----------
   var invite = null, bInstaller = document.getElementById('installer');

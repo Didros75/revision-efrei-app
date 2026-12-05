@@ -30,4 +30,5 @@ Le serveur local accepte, depuis le PC seulement :
 Le site du téléphone dépose chaque événement dans le repo privé `Didros75/mystudies-boite` (`evenements/<id>.json`).
 Le serveur du PC relève cette boîte toutes les 5 minutes avec `gh`, range les événements, puis efface les fichiers (`boite_github.py`).
 Sur le téléphone : Réglages → coller un jeton GitHub « fine-grained » limité à ce repo (Contents : lecture et écriture).
+Dans l'autre sens, le PC dépose `evenements.json` (tous les événements) dans la boîte dès qu'ils changent : le téléphone le lit, sans « Publier ».
 Un domotique peut aussi déposer un fichier dans cette boîte, même format que le POST ci-dessus avec un `"id"`.

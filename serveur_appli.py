@@ -515,7 +515,13 @@ def evenements(h, racine: Path):
         c = lire_json(h, 5000)
     except (ValueError, TypeError):
         return 400, {"ok": False, "erreur": "événement refusé (nom, date ou matière)"}
-    return enregistrer_evenement(racine, c)
+    statut, rep = enregistrer_evenement(racine, c)
+    if statut == 200 and apres_evenement:
+        apres_evenement()  # la boîte GitHub envoie la liste au téléphone
+    return statut, rep
+
+
+apres_evenement = None  # branché par boite_github.demarrer
 
 
 def enregistrer_evenement(racine: Path, c) -> tuple[int, dict]:

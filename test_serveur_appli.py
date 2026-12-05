@@ -342,7 +342,7 @@ class Tests(unittest.TestCase):
                      "evenements/b.json": {"titre": "", "date": "2026-12-11"}}
             effaces = []
 
-            def api(*args):
+            def api(*args, entree=None):
                 if args[0] == "-X":
                     effaces.append(args[2].split("contents/")[1])
                     return 0, "{}"
@@ -358,6 +358,20 @@ class Tests(unittest.TestCase):
             self.assertEqual(sorted(effaces), ["evenements/a.json"] * 2 + ["evenements/b.json"] * 2)
             self.assertIn("refusé", (racine / "_journal-appli.txt").read_text(encoding="utf-8"))
             self.assertEqual(boite_github.relever(racine, lambda *a: (1, "")), 0)  # boîte vide ou hors ligne
+            # la liste pour le téléphone : envoyée une fois, puis seulement si elle change
+            envois = []
+
+            def api2(*args, entree=None):
+                if args[0] == "-X":
+                    envois.append(json.loads(entree))
+                    return 0, "{}"
+                return 1, ""  # pas encore de evenements.json
+            etat = {}
+            self.assertTrue(boite_github.deposer_liste(racine, api2, etat))
+            self.assertFalse(boite_github.deposer_liste(racine, api2, etat))
+            liste = json.loads(base64.b64decode(envois[0]["content"]).decode("utf-8"))
+            self.assertEqual([e["titre"] for e in liste], ["Oral d’anglais"])
+            self.assertNotIn("sha", envois[0])
 
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
