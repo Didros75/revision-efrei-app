@@ -1280,6 +1280,7 @@
             route();
             window.scrollTo(0, y);
           } else {
+            majNotionsCours();
             bandeauClaude('<strong>Tes cours ont changé</strong><br><a href="#" id="actualiser">Actualiser</a> (tu restes sur cette page)', 15000);
             var a = document.getElementById('actualiser');
             if (a) a.onclick = function (e) { e.preventDefault(); document.getElementById('bandeau-claude').remove(); route(); };
@@ -1796,15 +1797,18 @@
     notionsDuCours(m, k, boite, page || 1);
   }
   // Notions de ce chapitre (trouvées dans son texte .md) qui ont des schémas ou graphes : un clic ouvre leurs ressources.
-  // Le chapitre suit la page lue.
+  // Le chapitre suit la page lue. majNotionsCours() la remet à jour sans recharger la page (nouveau schéma pendant la lecture).
+  var majNotionsCours = function () {};
   function notionsDuCours(m, k, boite, page) {
-    var z = document.getElementById('notions-cours'), chaps = (m.chapitres || []).filter(function (x) { return x.cours === k && (x.notions || []).length; });
-    if (!z || !chaps.length) return;
-    var actuel = null;
+    var z = document.getElementById('notions-cours');
+    if (!z) return;
+    var vu = null, pageLue = page;
     function montrer(p) {
-      var ch = chaps.filter(function (x) { return p >= x.debut && p <= x.fin; })[0] || null;
-      if (ch === actuel && z.dataset.vu) return;
-      actuel = ch; z.dataset.vu = '1';
+      pageLue = p;
+      var ch = (m.chapitres || []).filter(function (x) { return x.cours === k && (x.notions || []).length && p >= x.debut && p <= x.fin; })[0] || null;
+      var cle = ch ? ch.id + '|' + ch.notions.join('|') : '';
+      if (cle === vu) return;
+      vu = cle;
       z.hidden = !ch;
       if (!ch) return;
       z.innerHTML = '<details><summary>Schémas (' + ch.notions.length + ')</summary><div class="notions-menu"><span class="etiquette">Schémas et graphes' +
@@ -1815,6 +1819,11 @@
       z.querySelectorAll('[data-notion]').forEach(function (b) { b.onclick = function () { menu.open = false; ouvrirRessources(m, ressourcesDe(m, b.dataset.notion), 0); }; });
     }
     montrer(page);
+    majNotionsCours = function () {
+      if (!z.isConnected) return;
+      m = matiere(m.id) || m;
+      montrer(pageLue);
+    };
     var defile = racineDefilement(boite) || window, t;
     function surDefilement() {
       if (!z.isConnected) return defile.removeEventListener('scroll', surDefilement);
@@ -2985,7 +2994,8 @@
     if (!pc.messages) pcMessages.innerHTML = '';
     var rep = bulle('claude', '');
     rep.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong></p><ul class="pc-outils"></ul><div class="contenu-claude"><p class="info">Claude lit le cours…</p></div>';
-    var outils = rep.querySelector('.pc-outils'), zoneTexte = rep.querySelector('.contenu-claude'), texte = '';
+    var outils = rep.querySelector('.pc-outils'), zoneTexte = rep.querySelector('.contenu-claude'), texte = '', mAvant = pc.m;
+    var avant = (mAvant.ressources || []).map(function (r) { return r.chemin; });
     fetch('/api/claude/generer?m=' + encodeURIComponent(pc.m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -2996,12 +3006,28 @@
           else if (ev.type === 'erreur') zoneTexte.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
           else if (ev.type === 'fin') {
             rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + (ev.etat === 'fini' ? 'Prêt : il apparaît dans ' + (type === 'qcm' || type === 'de' ? 'Entraînements' : type === 'exos' ? 'Exercices' : 'Révisions') + '. ' : '') + texteCout(ev.cout || 0) + '</p>');
-            if (ev.etat === 'fini') bandeauClaude('<strong>' + ACTIONS[type].replace('Créer', 'Prêt :') + '</strong>', 8000);
+            if (ev.etat === 'fini' && type === 'ressource') montrerNouvellesRessources(mAvant, avant, rep);
+            else if (ev.etat === 'fini') bandeauClaude('<strong>' + ACTIONS[type].replace('Créer', 'Prêt :') + '</strong>', 8000);
           }
           pcMessages.scrollTop = pcMessages.scrollHeight;
         });
       })
       .catch(function (err) { zoneTexte.innerHTML = '<div class="bandeau urgent">Pas lancé : ' + esc(err.message) + '</div>'; });
+  }
+  function montrerNouvellesRessources(mAvant, avant, rep) {
+    rechargerDonnees(true).then(function () {
+      var m = matiere(mAvant.id) || mAvant;
+      var neuves = (m.ressources || []).filter(function (r) { return avant.indexOf(r.chemin) < 0; });
+      majNotionsCours();
+      if (pageCalme()) { var y = window.scrollY; route(); window.scrollTo(0, y); }
+      if (!neuves.length) return;
+      var b = document.createElement('button');
+      b.className = 'bouton second';
+      b.textContent = neuves.length > 1 ? 'Voir les ' + neuves.length + ' schémas' : 'Voir le schéma';
+      b.onclick = function () { ouvrirRessources(m, neuves, 0); };
+      rep.appendChild(b);
+      ouvrirRessources(m, neuves, 0);
+    });
   }
   pcTexte.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('pc-form').requestSubmit(); } });
   // Une référence « [cours, p. N] » dans une réponse ouvre le cours à côté, comme dans les fiches.
