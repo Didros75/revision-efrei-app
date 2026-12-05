@@ -1861,7 +1861,8 @@
     form.innerHTML = '<h3>' + fichiers.length + ' fichiers</h3>' +
       '<div class="aj-multi">' + fichiers.map(function (f, k) {
         var t0 = typeProbable(f.name);
-        if (TYPES_AJOUT[t0][0] === 'onenote' || TYPES_AJOUT[t0][0] === 'correction') t0 = 0;
+        if (TYPES_AJOUT[t0][0] === 'onenote') t0 = 2;  // les manuscrits à transcrire passent un par un
+        if (TYPES_AJOUT[t0][0] === 'correction') t0 = 0;
         return '<div class="aj-ligne" data-k="' + k + '"><div class="aj-nom" title="' + esc(f.name) + '">' + esc(f.name) + '</div>' +
           '<select class="aj-t" aria-label="Type de ' + esc(f.name) + '">' + typesMulti.map(function (x) {
             return '<option value="' + x[0] + '"' + (x[0] === t0 ? ' selected' : '') + '>' + esc(x[1][1]) + '</option>'; }).join('') + '</select>' +

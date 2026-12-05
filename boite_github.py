@@ -96,26 +96,24 @@ reveil = threading.Event()  # mis par le serveur après un changement d'événem
 
 
 def demarrer(racine: Path):
-    global BOITE
     gh = trouver_gh()
     if not gh:
         return
-    try:
-        code, login = gh_api(gh, "user", "--jq", ".login")
-    except (OSError, subprocess.TimeoutExpired):
-        return
-    if code != 0 or not login.strip():
-        return  # gh pas connecté : pas de boîte
-    BOITE = login.strip() + "/mystudies-boite"
     serveur_appli.apres_evenement = reveil.set
 
     def boucle():
+        global BOITE
         etat = {}
         while True:
             try:
                 api = lambda *a, entree=None: gh_api(gh, *a, entree=entree)  # noqa: E731
-                relever(racine, api)
-                deposer_liste(racine, api, etat)
+                if not BOITE:  # dans la boucle : au démarrage de Windows, le réseau n'est souvent pas encore là
+                    code, login = api("user", "--jq", ".login")
+                    if code == 0 and login.strip():
+                        BOITE = login.strip() + "/mystudies-boite"
+                if BOITE:
+                    relever(racine, api)
+                    deposer_liste(racine, api, etat)
             except Exception as e:  # noqa: BLE001 — le relevé ne doit jamais s'arrêter pour de bon
                 noter(racine, f"{type(e).__name__}: {e}")
             reveil.wait(PAUSE)

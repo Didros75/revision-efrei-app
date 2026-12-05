@@ -127,7 +127,7 @@ class Assistant : Form
         g.DrawImage(logo, (r.Width - t) / 2, 70, t, t);
         using (var f = new Font("Segoe UI", 14f, FontStyle.Bold))
         using (var format = new StringFormat { Alignment = StringAlignment.Center })
-            g.DrawString("MyStudies", f, Brushes.White, new RectangleF(0, 80 + t, r.Width, 30), format);
+            g.DrawString("MyStudies", f, Brushes.White, new RectangleF(0, 80 + t, r.Width, f.GetHeight(g) * 1.5f), format);
     }
 
     // ---------- pages ----------
