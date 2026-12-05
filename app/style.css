@@ -820,3 +820,5 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .aj-ligne .aj-n { grid-column: 2 / 4; }
 @media (max-width: 640px) { .aj-ligne { grid-template-columns: 1fr; } .aj-ligne .aj-n { grid-column: auto; } }
 .depot[hidden] + .info { display: none; }
+.qr { display: inline-block; background: #fff; padding: 8px; border-radius: 8px; width: 240px; max-width: 100%; }
+.qr svg { display: block; width: 100%; height: auto; }

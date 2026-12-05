@@ -1,4 +1,4 @@
-// Assistant d'installation de MyStudies (setup.exe). Compilé par setup\construire.ps1 (csc de .NET Framework 4, déjà dans Windows).
+﻿// Assistant d'installation de MyStudies (setup.exe). Compilé par setup\construire.ps1 (csc de .NET Framework 4, déjà dans Windows).
 // Il vérifie git, gh et Python, connecte GitHub, demande le prénom et le dossier des cours, puis lance installer.ps1 du dépôt.
 // Options : /apercu <dossier> = une image PNG de chaque page ; /essai = parcours complet sans rien installer ; /test-installation (voir Main).
 using System;
@@ -200,7 +200,7 @@ class Assistant : Form
         journal.BackColor = Color.White;
         ouvrir.Text = "Ouvrir MyStudies maintenant";
         ouvrir.Checked = true;
-        ouvrir.SetBounds(22, 170, 300, 24);
+        ouvrir.SetBounds(22, 200, 300, 24);
         contenu.Controls.AddRange(new Control[] { barre, journal, ouvrir });
         foreach (Control c in contenu.Controls) c.Visible = false;
 
@@ -323,7 +323,9 @@ class Assistant : Form
 
     void PageFin()
     {
-        Entete("MyStudies est installé", "Tu le retrouves sur le Bureau et dans le menu Démarrer.\n\nPour utiliser Claude dans l'appli, connecte ton compte Claude depuis l'appli (panneau Claude).");
+        Entete("MyStudies est installé", "Tu le retrouves sur le Bureau et dans le menu Démarrer.\n\nPour utiliser Claude dans l'appli, connecte ton compte Claude depuis l'appli (panneau Claude)." +
+            (boite.Checked ? "\nPour le téléphone : dans l'appli, Réglages → Site public → « Créer le jeton », puis scanne le QR code." : ""));
+        texte.Height = 110;
         Montrer(ouvrir);
         retour.Enabled = false;
         annuler.Enabled = false;

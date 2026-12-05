@@ -792,6 +792,13 @@
   var BOITE = (/^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname) || [])[1];
   BOITE = BOITE ? BOITE + '/mystudies-boite' : '';
   var CLE_JETON = 'mystudies-jeton-boite', CLE_ATTENTE = 'mystudies-evt-attente';
+  // QR code du PC : <site>#jeton=… → on garde le jeton sur ce téléphone et on l'efface de l'adresse.
+  var jetonQr = /^#jeton=([^&]+)/.exec(location.hash);
+  if (jetonQr && !APPLI_PC) {
+    ecrire(CLE_JETON, decodeURIComponent(jetonQr[1]));
+    history.replaceState(null, '', location.pathname + location.search + '#/');
+    setTimeout(function () { bandeauClaude('<strong>Jeton enregistré</strong><br>Le + apparaît dans « À venir ».', 8000); }, 500);
+  }
   function peutAjouterEvt() { return APPLI_PC || !!(BOITE && lire(CLE_JETON, '')); }
   function github(chemin, options) {
     options = options || {};
@@ -3081,6 +3088,20 @@
         .catch(function (err) { b.disabled = false; b.textContent = 'Désinstaller l’appli'; alert(err.message); });
     };
   }
+  // Jeton du téléphone : page GitHub pré-remplie (sans expiration, Contents en écriture) ; le dépôt mystudies-boite se choisit à la main.
+  var LIEN_JETON = 'https://github.com/settings/personal-access-tokens/new?name=MyStudies+telephone&description=' +
+    encodeURIComponent('Boîte mystudies-boite : événements ajoutés depuis le téléphone') + '&expires_in=none&contents=write';
+  // Le jeton passe au téléphone dans le QR code (après #, jamais envoyé à un serveur) ; le PC ne le garde pas.
+  function qrJeton(url, jeton, zone) {
+    if (!/^github_pat_\w{20,}$/.test(jeton)) { zone.innerHTML = '<p class="info">Colle le jeton complet (il commence par github_pat_).</p>'; return; }
+    charger('vendor/qrcode.js').then(function () {
+      var q = qrcode(0, 'M');
+      q.addData(url + '#jeton=' + encodeURIComponent(jeton));
+      q.make();
+      zone.innerHTML = '<div class="qr">' + q.createSvgTag({ cellSize: 4, margin: 4, scalable: true }) + '</div>' +
+        '<p class="info">Scanne-le avec l’appareil photo du téléphone : le site s’ouvre et garde le jeton.</p>';
+    }).catch(function () { zone.innerHTML = '<p class="info">Le générateur de QR code n’a pas pu se charger.</p>'; });
+  }
   // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
   function reglageSite() {
     var z = document.getElementById('reg-site');
@@ -3091,7 +3112,13 @@
         '<p class="info">' + (c.maj ? 'Dernière publication : ' + esc(c.maj) : 'Jamais publié depuis ce PC.') + '</p>' +
         (c.etat === 'fini' ? '<div class="bandeau ok">Site publié (' + esc(c.message) + '). Sur le téléphone, il se met à jour en 1 à 2 minutes.</div>' : '') +
         (c.etat === 'erreur' ? '<div class="bandeau urgent">Pas publié : ' + esc(c.message) + '</div>' : '') +
-        '<div class="boutons"><button class="bouton" id="reg-publier">' + (enCours ? 'Publication en cours… (une minute environ)' : 'Publier') + '</button></div>';
+        '<div class="boutons"><button class="bouton" id="reg-publier">' + (enCours ? 'Publication en cours… (une minute environ)' : 'Publier') + '</button></div>' +
+        (c.url ? '<h3>Ajouter des événements depuis le téléphone</h3>' +
+          '<div class="boutons"><a class="bouton second" href="' + LIEN_JETON + '" target="_blank" rel="noopener">1. Créer le jeton sur GitHub</a></div>' +
+          '<p class="info">Sur GitHub : « Only select repositories » → mystudies-boite, puis « Generate token », et copie-le.</p>' +
+          '<div class="champs-ligne"><input type="password" id="tel-jeton" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Jeton GitHub du téléphone">' +
+          '<button class="bouton second" id="tel-qr">2. Afficher le QR code</button></div><div id="tel-qr-zone"></div>' : '');
+      if (c.url) document.getElementById('tel-qr').onclick = function () { qrJeton(c.url, document.getElementById('tel-jeton').value.trim(), document.getElementById('tel-qr-zone')); };
       var b = document.getElementById('reg-publier');
       b.disabled = enCours;
       if (enCours) setTimeout(reglageSite, 3000);
