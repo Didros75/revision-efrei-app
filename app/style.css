@@ -811,3 +811,12 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .mc-carte:has(.mc-archiver) .mc-sem-a-choisir { margin-bottom: 26px; }
 /* Réglages : chemin du dossier des cours sur toute la largeur */
 #dos-chemin { flex: 1; min-width: 0; }
+
+/* + : plusieurs fichiers d'un coup, une ligne par fichier */
+.aj-multi { display: grid; gap: 8px; margin: 8px 0 12px; max-height: 50vh; overflow: auto; }
+.aj-ligne { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; }
+.aj-ligne.a-choisir { border-color: var(--accent); }
+.aj-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aj-ligne .aj-n { grid-column: 2 / 4; }
+@media (max-width: 640px) { .aj-ligne { grid-template-columns: 1fr; } .aj-ligne .aj-n { grid-column: auto; } }
+.depot[hidden] + .info { display: none; }

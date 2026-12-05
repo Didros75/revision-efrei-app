@@ -1693,7 +1693,9 @@
   }
   function formulaireAjout(m, corps, choixDirect) {
     corps.innerHTML = (APPLI_PC ? '<div id="aj-trouves"><p class="info">Je cherche dans OneNote, À ranger et Téléchargements…</p></div>' : '') +
-      '<label class="depot"><strong>Choisir un fichier</strong><br>Dépose-le ici ou clique (PDF, Word, PowerPoint)<input type="file" hidden></label><div class="formulaire" hidden></div>';
+      '<label class="depot"><strong>Choisir des fichiers</strong><br>Dépose-les ici (fichiers ou dossiers) ou clique (PDF, Word, PowerPoint)<input type="file" multiple accept=".pdf,.docx,.pptx" hidden></label>' +
+      '<p class="info"><a href="#" id="aj-un-dossier">Choisir un dossier entier</a><input type="file" id="aj-dossier-choix" webkitdirectory hidden></p>' +
+      '<div class="formulaire" hidden></div>';
     var lab = corps.querySelector('.depot'), inp = lab.querySelector('input'), form = corps.querySelector('.formulaire');
     var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
     var dossiers = [];
@@ -1787,7 +1789,20 @@
         });
       };
     }
-    inp.onchange = function () { choisi(inp.files[0]); };
+    // Un fichier : le formulaire détaillé ; plusieurs (sélection multiple, dossier ou glisser-déposer) : une ligne par fichier.
+    function recevoir(liste) {
+      var ok = liste.filter(function (f) { return /\.(pdf|docx|pptx)$/i.test(f.name); });
+      if (!ok.length) { alert('Choisis des PDF, Word (.docx) ou PowerPoint (.pptx).'); return; }
+      if (ok.length === 1) return choisi(ok[0]);
+      var zt = document.getElementById('aj-trouves');
+      if (zt) zt.hidden = true;
+      lab.hidden = true; form.hidden = false;
+      ajoutMultiple(m, corps, form, ok, dossiers[0]);
+    }
+    inp.onchange = function () { recevoir([].slice.call(inp.files)); };
+    var inpDos = corps.querySelector('#aj-dossier-choix');
+    corps.querySelector('#aj-un-dossier').onclick = function (e) { e.preventDefault(); inpDos.click(); };
+    inpDos.onchange = function () { recevoir([].slice.call(inpDos.files)); };
     function prendre(t) { choisi({ name: t.source === 'onenote' ? t.titre + '.pdf' : t.id }, t); }
     if (choixDirect) prendre(choixDirect);
     else chargerTrouves().then(function (l) {
@@ -1802,7 +1817,109 @@
     });
     lab.addEventListener('dragover', function (e) { e.preventDefault(); lab.classList.add('survol'); });
     lab.addEventListener('dragleave', function () { lab.classList.remove('survol'); });
-    lab.addEventListener('drop', function (e) { e.preventDefault(); lab.classList.remove('survol'); choisi(e.dataTransfer.files[0]); });
+    lab.addEventListener('drop', function (e) {
+      e.preventDefault(); lab.classList.remove('survol');
+      fichiersDeposes(e.dataTransfer).then(recevoir);
+    });
+  }
+  // Fichiers glissés, dossiers compris (on descend dans les sous-dossiers).
+  function fichiersDeposes(dt) {
+    var entrees = [].map.call(dt.items || [], function (it) { return it.webkitGetAsEntry && it.webkitGetAsEntry(); }).filter(Boolean);
+    if (!entrees.length) return Promise.resolve([].slice.call(dt.files));
+    function lire(en) {
+      if (en.isFile) return new Promise(function (ok) { en.file(function (f) { ok([f]); }, function () { ok([]); }); });
+      var lecteur = en.createReader(), tout = [];
+      return new Promise(function (ok) {
+        (function suite() {  // readEntries rend les entrées par paquets
+          lecteur.readEntries(function (l) {
+            if (!l.length) return Promise.all(tout.map(lire)).then(function (r) { ok([].concat.apply([], r)); });
+            tout = tout.concat(l); suite();
+          }, function () { ok([]); });
+        })();
+      });
+    }
+    return Promise.all(entrees.map(lire)).then(function (r) { return [].concat.apply([], r); });
+  }
+  // « Chp2 », « Chapitre 3.1 », « 2 - Intro » : un numéro de chapitre dans le nom (même idée que site_revision.numero_chapitre).
+  function numeroDansNom(nom) {
+    var n = nom.replace(/\.[^.]+$/, '');
+    var r = /(?:^|[^a-z])(?:chap(?:itre|ter)?s?|chp|ch|cours|lecture|lec|s[ée]ance|session|module|unit[ée]?)\s*[-_.]?\s*(\d{1,2})/i.exec(n) || /^(\d{1,2})(?=[\s._-]|$)/.exec(n);
+    return r ? +r[1] : null;
+  }
+  function ajoutMultiple(m, corps, form, fichiers, dossierProf) {
+    var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
+    fichiers.sort(function (a, b) { return a.name.localeCompare(b.name, 'fr', { numeric: true }); });
+    function options(f) {
+      var sug = suggestion(m, f.name), auto = numeroDansNom(f.name) !== null;
+      var choix = sug.chap || (auto ? '' : '?');  // '' = rangé tout seul d'après le nom, '?' = à choisir
+      return '<option value="?"' + (choix === '?' ? ' selected' : '') + '>À choisir…</option>' +
+        (auto ? '<option value=""' + (choix === '' ? ' selected' : '') + '>Ranger tout seul (Chapitre ' + numeroDansNom(f.name) + ')</option>' : '') +
+        chaps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === choix ? ' selected' : '') + '>' + esc(c.titre) + '</option>'; }).join('') +
+        '<option value="__nouveau__">+ Nouveau chapitre…</option><option value="__aucun__">Sans chapitre</option>';
+    }
+    var typesMulti = TYPES_AJOUT.map(function (t, i) { return [i, t]; }).filter(function (x) { return x[1][0] !== 'onenote' && x[1][0] !== 'correction'; });
+    form.innerHTML = '<h3>' + fichiers.length + ' fichiers</h3>' +
+      '<div class="aj-multi">' + fichiers.map(function (f, k) {
+        var t0 = typeProbable(f.name);
+        if (TYPES_AJOUT[t0][0] === 'onenote' || TYPES_AJOUT[t0][0] === 'correction') t0 = 0;
+        return '<div class="aj-ligne" data-k="' + k + '"><div class="aj-nom" title="' + esc(f.name) + '">' + esc(f.name) + '</div>' +
+          '<select class="aj-t" aria-label="Type de ' + esc(f.name) + '">' + typesMulti.map(function (x) {
+            return '<option value="' + x[0] + '"' + (x[0] === t0 ? ' selected' : '') + '>' + esc(x[1][1]) + '</option>'; }).join('') + '</select>' +
+          '<select class="aj-c" aria-label="Chapitre de ' + esc(f.name) + '">' + options(f) + '</select>' +
+          '<input class="aj-n" maxlength="120" placeholder="Nom du nouveau chapitre" aria-label="Nouveau chapitre pour ' + esc(f.name) + '" hidden></div>';
+      }).join('') + '</div>' +
+      '<label class="case"><input type="checkbox" id="aj-preparer" checked> Découper en chapitres (sans IA)</label>' +
+      '<p class="info" id="aj-info"></p>' +
+      '<div class="boutons"><button class="bouton" id="aj-ok">Ajouter les ' + fichiers.length + ' fichiers</button><button class="bouton second" id="aj-non">Annuler</button></div>';
+    var lignes = [].slice.call(form.querySelectorAll('.aj-ligne')), info = form.querySelector('#aj-info');
+    function maj() {
+      var reste = 0;
+      lignes.forEach(function (l) {
+        var c = l.querySelector('.aj-c'), fiche = TYPES_AJOUT[+l.querySelector('.aj-t').value][0] === 'fiche';
+        c.hidden = fiche;
+        l.querySelector('.aj-n').hidden = fiche || c.value !== '__nouveau__';
+        var manque = !fiche && (c.value === '?' || (c.value === '__nouveau__' && !l.querySelector('.aj-n').value.trim()));
+        l.classList.toggle('a-choisir', manque);
+        if (manque) reste++;
+      });
+      info.textContent = reste ? pluriel(reste, 'fichier') + ' sans chapitre clair : choisis-le.' : '';
+      form.querySelector('#aj-ok').disabled = !!reste;
+    }
+    form.addEventListener('change', maj);
+    form.addEventListener('input', maj);
+    maj();
+    form.querySelector('#aj-non').onclick = function () { formulaireAjout(m, corps); };
+    form.querySelector('#aj-ok').onclick = function () {
+      var preparer = form.querySelector('#aj-preparer').checked;
+      var envois = lignes.map(function (l) {
+        var f = fichiers[+l.dataset.k], t = TYPES_AJOUT[+l.querySelector('.aj-t').value][0], c = l.querySelector('.aj-c').value;
+        var nouveau = c === '__nouveau__' ? l.querySelector('.aj-n').value.trim() : '';
+        var chap = t === 'fiche' || nouveau || c === '__aucun__' ? '' : c;
+        return { f: f, q: '?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(f.name) + '&type=' + t +
+          (t === 'prof' ? '&dossier=' + encodeURIComponent(dossierProf) : '') + '&chap=' + encodeURIComponent(chap) +
+          (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '') + (preparer ? '&preparer=1' : '') };
+      });
+      var faits = [], rates = [];
+      form.innerHTML = '<p class="info" id="aj-avance"></p>';
+      // Un fichier après l'autre : le serveur relit et réécrit _liens.json à chaque ajout.
+      envois.reduce(function (p, e, i) {
+        return p.then(function () {
+          form.querySelector('#aj-avance').textContent = 'Ajout ' + (i + 1) + ' sur ' + envois.length + ' : « ' + e.f.name + ' »…';
+          return e.f.arrayBuffer().then(function (buf) {
+            return fetch('/api/ajouter' + e.q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
+          }).then(function (r) { return r.json(); }).then(function (j) {
+            if (!j.ok) throw new Error(j.erreur);
+            faits.push(e.f.name);
+          }).catch(function (err) { rates.push(e.f.name + ' : ' + (err instanceof TypeError ? 'le pont ne répond pas' : err.message)); });
+        });
+      }, Promise.resolve()).then(function () {
+        form.innerHTML = (faits.length ? '<div class="bandeau ok"><strong>' + pluriel(faits.length, 'fichier') + ' ajouté' + (faits.length > 1 ? 's' : '') + '</strong></div>' : '') +
+          (rates.length ? '<div class="bandeau urgent"><strong>Pas ajouté :</strong><br>' + rates.map(esc).join('<br>') + '</div>' : '') +
+          '<div class="boutons"><button class="bouton second" id="aj-autre">Ajouter d’autres fichiers</button></div>';
+        form.querySelector('#aj-autre').onclick = function () { formulaireAjout(matiere(m.id) || m, corps); };
+        return rechargerDonnees();
+      });
+    };
   }
   var ajoutMatiere = null;
   function boutonAjouter(m) { ajoutMatiere = m; }
@@ -2399,7 +2516,7 @@
 
   function suggestion(m, nom) {
     var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; }), n = cleNom(nom), chap = '', exo = '';
-    var r = /(?:chap(?:itre)?s?|ch|cours|lecture)\s*(\d+)/i.exec(nom) || /^(\d+)(?:[.\s_-]|$)/.exec(nom);
+    var r = /(?:chap(?:itre)?s?|chp|ch|cours|lecture)\s*(\d+)/i.exec(nom) || /^(\d+)(?:[.\s_-]|$)/.exec(nom);
     if (r) {
       chaps.forEach(function (c) { if (!chap && (new RegExp('Chapitre ' + r[1] + '( |\\.|$)').test(c.titre) || new RegExp('(^|\\D)' + r[1] + '\\s*[-–:]').test(c.titre))) chap = c.id; });
       if (!chap && chaps[+r[1] - 1]) chap = chaps[+r[1] - 1].id;
