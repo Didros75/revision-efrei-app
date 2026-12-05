@@ -694,22 +694,23 @@
     m.ressources.forEach(function (r) { var k = (r.notion || '').trim().toLowerCase(); if (k.length > 2 && !vues[k]) { vues[k] = 1; notions.push(r.notion.trim()); } });
     notions.sort(function (a, b) { return b.length - a.length; });
     notions.forEach(function (notion) {
-      var bas = notion.toLowerCase(), w = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT), nd;
-      while ((nd = w.nextNode())) {
-        if (nd.parentElement.closest('.katex, a, code, pre, .mermaid, svg, h1, .visuel')) continue;
-        var pos = nd.data.toLowerCase().indexOf(bas);
-        if (pos < 0) continue;
-        var fin = nd.splitText(pos);
-        fin.splitText(notion.length);
-        var a = document.createElement('a');
-        a.href = '#';
-        a.className = 'notion-ress';
-        a.dataset.notion = notion;
-        a.title = 'Voir les schémas et graphes de cette notion';
-        fin.replaceWith(a);
-        a.appendChild(fin);
-        break;
-      }
+      // toutes les fois où elle apparaît : les textes sont relevés d'abord, puis découpés (le parcours ne bouge pas pendant)
+      var bas = notion.toLowerCase(), w = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT), nd, textes = [];
+      while ((nd = w.nextNode())) if (!nd.parentElement.closest('.katex, a, code, pre, .mermaid, svg, h1, .visuel')) textes.push(nd);
+      textes.forEach(function (reste) {
+        var pos;
+        while (reste && (pos = reste.data.toLowerCase().indexOf(bas)) >= 0) {
+          var mot = reste.splitText(pos);
+          reste = mot.splitText(notion.length);
+          var a = document.createElement('a');
+          a.href = '#';
+          a.className = 'notion-ress';
+          a.dataset.notion = notion;
+          a.title = 'Voir les schémas et graphes de cette notion';
+          mot.replaceWith(a);
+          a.appendChild(mot);
+        }
+      });
     });
     racine.addEventListener('click', function (e) {
       var a = e.target.closest && e.target.closest('a.notion-ress');

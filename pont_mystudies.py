@@ -4,6 +4,8 @@ Lancé par l'icône (lancer.pyw) ou au démarrage de Windows (pythonw, sans fen�
 
 import os
 import socket
+import subprocess
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import boite_github
@@ -11,6 +13,20 @@ import serveur_appli
 from claude_appli import RACINE
 
 PORT = serveur_appli.PORT
+
+
+def sans_fenetre():
+    """Le pont tourne sans console : sans ça, Windows ouvre une fenêtre de terminal vide pour chaque programme qu'il lance
+    (Claude, ses commandes, les scripts du mod). Un lancement qui choisit lui-même sa fenêtre (connexion à Claude) n'est pas touché."""
+    if sys.platform != "win32":
+        return
+    avant = subprocess.Popen.__init__
+
+    def init(self, *a, **k):
+        if not k.get("creationflags"):
+            k["creationflags"] = subprocess.CREATE_NO_WINDOW
+        avant(self, *a, **k)
+    subprocess.Popen.__init__ = init
 
 
 class Pont(BaseHTTPRequestHandler):
@@ -42,6 +58,7 @@ if __name__ == "__main__":
         serveur = Serveur(("127.0.0.1", PORT), Pont)
     except OSError:
         raise SystemExit(0)  # déjà lancé
+    sans_fenetre()
     os.chdir(RACINE)
     boite_github.demarrer(RACINE)  # événements ajoutés depuis le téléphone
     serveur.serve_forever()
