@@ -211,6 +211,9 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
     return "\n\n".join(morceaux)
 
 
+_une_a_la_fois = threading.Lock()  # plusieurs transcriptions en même temps épuisent la limite par minute de l'offre gratuite
+
+
 def lancer(pdf: Path, sortie: Path, contexte: str, apres=None, cours: bool = False) -> str:
     """Transcrit en arrière-plan (même suivi que les tâches Claude : GET /api/taches/<id>). N'écrit `sortie` qu'à la fin.
     cours=True : un cours tapé du prof, converti en Markdown caché que l'IA relira (au lieu du PDF)."""
@@ -224,7 +227,10 @@ def lancer(pdf: Path, sortie: Path, contexte: str, apres=None, cours: bool = Fal
     def travail():
         ev = t["evenements"].append
         try:
-            md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE)
+            if _une_a_la_fois.locked():
+                ev({"type": "texte", "texte": "En attente : une autre transcription Gemini passe d'abord."})
+            with _une_a_la_fois:
+                md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE)
             entete = (f"# {pdf.stem}\n\n*{"Conversion d'un cours tapé" if cours else "Transcription d'un cours manuscrit OneNote"} par Gemini ({c['modele']}). "
                       f"Source : {pdf.name}. Date : {time.strftime('%d/%m/%Y')}.*\n\n")
             sortie.parent.mkdir(parents=True, exist_ok=True)

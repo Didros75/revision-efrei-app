@@ -241,10 +241,9 @@ def ranger(racine: Path, m: str, params: dict, nom: str, donnees: bytes):
             return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été ajouté (corrige-le ou supprime-le)"}
         dossier = d / sous
         dossier.mkdir(parents=True, exist_ok=True)
-        cible, n = dossier / nom, 2
-        while cible.exists():
-            cible = dossier / f"{Path(nom).stem} ({n}){ext}"
-            n += 1
+        cible = dossier / nom
+        if cible.exists():  # jamais de doublon « (2) » : le fichier est déjà là
+            return 409, {"ok": False, "erreur": f"« {nom} » est déjà dans {sous}", "existe": True}
         cible.write_bytes(donnees)
         relatif = cible.relative_to(d).as_posix()
         chap, nouveau = str(params.get("chap") or "")[:300], str(params.get("chapNouveau") or "").strip()[:120]
@@ -260,11 +259,9 @@ def ranger(racine: Path, m: str, params: dict, nom: str, donnees: bytes):
         elif genre != "fiche" and (chap or exos):
             liens.setdefault("documents", {})[relatif] = {"chapitre": chap, "exercices": exos}
             ecrire_liens(d, liens)
-    if params.get("preparer") in ("1", True) and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : la transcription s'en charge
+    # « Préparer pour l'IA » : texte extrait par script, sans IA ni quota (un manuscrit, lui, est transcrit juste après)
+    if params.get("preparer") in ("1", True) and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":
         subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if ext == ".pdf" and gemini_appli.moteur() == "gemini":  # puis la version Markdown faite par l'IA remplace le texte brut
-            code, rep = convertir_cours(racine, {"m": m, "fichier": relatif})
-            return 200, {"ok": True, "fichier": relatif, "tache": rep.get("tache"), "moteur": "gemini", **({"erreur_transcription": rep["erreur"]} if code != 200 else {})}
     if genre == "onenote":  # l'IA choisie dans Réglages transcrit le manuscrit (avancement visible, relance si coupé)
         if gemini_appli.moteur() == "gemini":
             code, rep = transcrire_manuscrit(racine, {"m": m, "fichier": relatif})
@@ -599,7 +596,7 @@ def route_claude(h, chemin: str, racine: Path):
         chaps = [{"cle": c, "titre": titres.get(c, c.split("|")[-1]), "texte": claude_appli.texte_du_chapitre(d, c)} for c in cles]
         chaps = [c for c in chaps if c["texte"]]
         if not chaps and typ != "ressource":  # un schéma : Claude cherche lui-même la notion dans la matière
-            return 400, {"ok": False, "erreur": "ces chapitres n'ont pas de texte extrait (« Découper en chapitres »)"}
+            return 400, {"ok": False, "erreur": "ces chapitres n'ont pas de texte extrait (« Préparer pour l'IA »)"}
         mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
         exos = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and not e.get("genere")][:8]
         consigne = claude_appli.consigne_generer(typ, d, m, chaps, exos, n=n, niveau=niveau, minutes=minutes, demande=str(corps.get("demande") or "").strip()[:1000])

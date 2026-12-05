@@ -1734,7 +1734,7 @@
         (m.exercices.filter(function (e) { return e.chemin; }).map(function (e) {
           return '<label><input type="checkbox" class="aj-corrige" value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' checked' : '') + '> ' + esc(e.titre) + '</label>';
         }).join('') || '<p class="info">Aucune feuille d’exercices.</p>') + '</fieldset>' +
-        '<label class="case"><input type="checkbox" id="aj-preparer" checked> Découper en chapitres (sans IA)</label>' +
+        '<label class="case"><input type="checkbox" id="aj-preparer" checked> Préparer pour l’IA</label>' +
         '<p class="info" id="aj-info"></p>' +
         '<div class="boutons"><button class="bouton" id="aj-ok">Ajouter</button><button class="bouton second" id="aj-non">Choisir un autre fichier</button></div>';
       var selChap = form.querySelector('#aj-chap');
@@ -1877,7 +1877,7 @@
           '<select class="aj-c" aria-label="Chapitre de ' + esc(f.name) + '">' + options(f) + '</select>' +
           '<input class="aj-n" maxlength="120" placeholder="Nom du nouveau chapitre" aria-label="Nouveau chapitre pour ' + esc(f.name) + '" hidden></div>';
       }).join('') + '</div>' +
-      '<label class="case"><input type="checkbox" id="aj-preparer" checked> Découper en chapitres (sans IA)</label>' +
+      '<label class="case"><input type="checkbox" id="aj-preparer" checked> Préparer pour l’IA</label>' +
       '<p class="info" id="aj-info"></p>' +
       '<div class="boutons"><button class="bouton" id="aj-ok">Ajouter les ' + fichiers.length + ' fichiers</button><button class="bouton second" id="aj-non">Annuler</button></div>';
     var lignes = [].slice.call(form.querySelectorAll('.aj-ligne')), info = form.querySelector('#aj-info');

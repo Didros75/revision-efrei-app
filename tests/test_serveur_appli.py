@@ -91,8 +91,8 @@ class Tests(unittest.TestCase):
             self.assertTrue((d / "Tutorial" / "Chp2.1 Regression.pdf").exists())
             liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
             self.assertEqual(liens["documents"]["Tutorial/Chp2.1 Regression.pdf"], {"chapitre": "auto:2", "exercices": ["DE/TP2.pdf"]})
-            self.assertEqual(ajouter("&type=prof&dossier=Tutorial&nom=Chp2.1%20Regression.pdf"), 200)  # même nom : pas écrasé
-            self.assertTrue((d / "Tutorial" / "Chp2.1 Regression (2).pdf").exists())
+            self.assertEqual(ajouter("&type=prof&dossier=Tutorial&nom=Chp2.1%20Regression.pdf"), 409)  # même nom : refusé, rien d'écrit
+            self.assertFalse((d / "Tutorial" / "Chp2.1 Regression (2).pdf").exists())
             self.assertEqual(ajouter("&type=exos&nom=TD3.docx&chapNouveau=Annexes"), 200)
             liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
             self.assertEqual(liens["chapitresPerso"], [{"id": "perso:annexes", "titre": "Annexes"}])
