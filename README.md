@@ -17,3 +17,11 @@ le pont tourne en fond dès le démarrage de Windows. Relancer la même ligne = 
 - `scripts/` : construction du site, publication, import des chapitres, export PDF, OneNote (repris du mode Cours).
 - `lancer.pyw` : ce que lance l'icône (démarre le pont si besoin, ouvre l'appli dans sa fenêtre, sans console).
 - `installer.ps1` : installation / mise à jour.
+
+## Événements depuis un autre programme (domotique…)
+Le serveur local accepte, depuis le PC seulement :
+- `GET http://127.0.0.1:47321/api/evenements` : la liste.
+- `POST http://127.0.0.1:47321/api/evenements` avec l'en-tête `Origin: http://127.0.0.1:47321` et un corps JSON
+  `{"titre": "TP noté", "type": "TP", "date": "2026-12-15", "heure": "10:30", "matiere": "Ingé 1/Maths/Crypto"}`
+  (`matiere` vide = sans matière ; ajouter `"id"` pour modifier, `"id"` + `"supprimer": true` pour supprimer).
+  Types : TP, Contrôle de cours, CE, DE, Présentation, Autre.

@@ -383,9 +383,11 @@ def corbeille(h, racine: Path):
     chemins = []
     for r in rels:
         p = (d / r).resolve()
-        if not p.is_relative_to(d) or p == d or not p.is_file() or p.name == "_liens.json":
+        # « Fiches/x » (sans extension) = toutes ses versions : x.md, x.pdf…
+        trouves = [p] if p.is_file() else [f for f in p.parent.glob("*") if f.is_file() and f.stem == p.name] if p.parent.is_dir() else []
+        if not p.is_relative_to(d) or p == d or not trouves or any(f.name.startswith("_") for f in trouves):
             return 400, {"ok": False, "erreur": f"fichier refusé : {r}"}
-        chemins.append(p)
+        chemins += trouves
     with _verrou:
         if not vers_corbeille(chemins):
             return 500, {"ok": False, "erreur": "Windows n'a pas pu mettre le fichier à la Corbeille"}
@@ -470,6 +472,78 @@ def ranger_document(h, racine: Path):
 
 def uuid_court() -> str:
     return format(int(time.time() * 1000), "x")
+
+
+# ---------- événements (contrôles, rendus, examens) ----------
+# Ceux d'une matière dans <matière>/_echeances.json (lu aussi par le mod), les autres dans Cours/_echeances.json.
+# GET /api/evenements : la liste. POST {id?, supprimer?, titre, type, date, heure, matiere, cours} : ajouter, modifier, supprimer.
+# Un autre programme du PC (domotique…) peut l'appeler en envoyant l'en-tête Origin: http://127.0.0.1:47321.
+TYPES_EVENEMENT = ("TP", "Contrôle de cours", "CE", "DE", "Présentation", "Autre")
+
+
+def fichiers_evenements(racine: Path) -> list[Path]:
+    cours = racine / "Cours"
+    return [cours / "_echeances.json"] + sorted(cours.glob("*/*/*/_echeances.json"))
+
+
+def lire_liste(f: Path) -> list | None:
+    """La liste du fichier ([] s'il n'existe pas), ou None s'il est illisible (on ne l'écrase jamais)."""
+    try:
+        v = json.loads(f.read_text(encoding="utf-8"))
+        return v if isinstance(v, list) else None
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        return None
+
+
+def liste_evenements(racine: Path) -> list[dict]:
+    l = []
+    for f in fichiers_evenements(racine):
+        m = "" if f.parent.name == "Cours" and f.parent.parent == racine else f.parent.relative_to(racine / "Cours").as_posix()
+        for e in lire_liste(f) or []:
+            if isinstance(e, dict) and e.get("date") and e.get("titre"):
+                l.append({"id": str(e.get("id", "")), "titre": str(e["titre"]), "date": str(e["date"]), "heure": str(e.get("heure", "")),
+                          "type": str(e.get("type", "")), "matiere": m, "cours": str(e.get("cours", ""))})
+    return sorted(l, key=lambda e: (e["date"], e["heure"]))
+
+
+def evenements(h, racine: Path):
+    if h.command == "GET":
+        return 200, {"ok": True, "types": TYPES_EVENEMENT, "evenements": liste_evenements(racine)}
+    import datetime
+    try:
+        c = lire_json(h, 5000)
+        eid = str(c.get("id") or "")[:40]
+        supprimer = bool(c.get("supprimer"))
+        assert re.fullmatch(r"[0-9A-Za-z_-]{0,40}", eid) and (eid or not supprimer)
+        if not supprimer:
+            titre, typ, date = str(c["titre"]).strip()[:120], str(c.get("type") or "Autre").strip()[:60], str(c["date"])
+            heure, matiere, cours = str(c.get("heure") or ""), str(c.get("matiere") or ""), str(c.get("cours") or "")[:400]
+            datetime.date.fromisoformat(date)
+            assert titre and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and re.fullmatch(r"(\d{2}:\d{2})?", heure) and ".." not in cours.split("/")
+            cible = (dossier_matiere(racine, matiere) if matiere else racine / "Cours")
+            assert cible and cible.is_dir()
+    except (ValueError, KeyError, AssertionError, TypeError):
+        return 400, {"ok": False, "erreur": "événement refusé (nom, date ou matière)"}
+    with _verrou:
+        if not supprimer and lire_liste(cible / "_echeances.json") is None:
+            return 409, {"ok": False, "erreur": "_echeances.json illisible : rien n'a été changé"}
+        ancien = {}
+        for f in fichiers_evenements(racine) if eid else []:
+            l = lire_liste(f)
+            if not l:
+                continue
+            garde = [e for e in l if not (isinstance(e, dict) and str(e.get("id")) == eid)]
+            if len(garde) != len(l):
+                ancien = next(e for e in l if isinstance(e, dict) and str(e.get("id")) == eid)
+                ecrire_json(f, garde)
+        if supprimer:
+            return 200, {"ok": True}
+        eid = eid or str(int(time.time() * 1000))
+        e = {"chapitres": [], "titres": [], **ancien, "id": eid, "titre": titre, "date": date, "heure": heure, "type": typ, "cours": cours}
+        ecrire_json(cible / "_echeances.json", lire_liste(cible / "_echeances.json") + [e])
+    return 200, {"ok": True, "id": eid}
 
 
 # ---------- progression partagée avec le mod : _flashcards.json (cartes) et _scores.json (QCM) ----------
@@ -688,6 +762,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document") and h.command == "POST":
         code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
                      "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document}[chemin](h, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin == "/api/evenements":
+        code, rep = evenements(h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif h.command != "GET":
         envoyer(h, 405, b"methode refusee")

@@ -194,7 +194,8 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
     try:
         for e in json.loads(lire(dossier / "_echeances.json") or "[]"):
             if e.get("date") and e.get("titre"):
-                res["echeances"].append({"titre": e["titre"], "date": e["date"], "type": e.get("type", "")})
+                res["echeances"].append({"id": str(e.get("id", "")), "titre": e["titre"], "date": e["date"], "type": e.get("type", ""),
+                                         "heure": e.get("heure", ""), "cours": e.get("cours", "")})
     except Exception:
         pass
     for f in sorted((dossier / "Plannings").glob("*.md")):
@@ -459,7 +460,13 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
         archives = [x for x in json.loads((racine / "Cours" / "_archives.json").read_text(encoding="utf-8")) if isinstance(x, str)]
     except (OSError, ValueError, TypeError):
         archives = []
-    return {"version": version, "maj": datetime.now().strftime("%d/%m/%Y à %Hh%M"), "matieres": matieres, "enAttente": en_attente, "archives": archives}
+    try:  # événements sans matière (Cours/_echeances.json)
+        evenements = [{"id": str(e.get("id", "")), "titre": e["titre"], "date": e["date"], "type": e.get("type", ""), "heure": e.get("heure", ""), "cours": ""}
+                      for e in json.loads((racine / "Cours" / "_echeances.json").read_text(encoding="utf-8")) if isinstance(e, dict) and e.get("date") and e.get("titre")]
+    except (OSError, ValueError, TypeError):
+        evenements = []
+    return {"version": version, "maj": datetime.now().strftime("%d/%m/%Y à %Hh%M"), "matieres": matieres, "enAttente": en_attente, "archives": archives,
+            "evenements": evenements}
 
 
 def main():

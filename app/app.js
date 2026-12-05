@@ -478,6 +478,7 @@
     onenote: '<path d="M4 5h11l5 5v9a2 2 0 0 1-2 2H4z"/><path d="M8 15V9l4 6V9"/>',
     dossier: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     telechargement: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    corbeille: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     archiver: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
     desarchiver: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>',
     pole0: '<path d="M18 5H6l6 7-6 7h12"/>',
@@ -501,26 +502,145 @@
     var prochainC = controles[0], derniere = matiere(lire(CLE_DERNIERE, ''));
     var phrase = [];
     if (totalDues) phrase.push(pluriel(totalDues, 'carte') + ' à revoir');
-    if (controles.length > 1) phrase.push(pluriel(controles.length, 'contrôle') + ' dans les 60 jours');
+    if (controles.length > 1) phrase.push(pluriel(controles.length, 'événement') + ' dans les 60 jours');
     var n = prochainC ? joursAvant(prochainC.e.date) : 0;
     var html = '<section class="dash"><div class="dash-hero' + (prochainC && n <= 7 ? ' urgent' : '') + '">' +
       '<div class="hero-texte"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
       '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + ' Melvin</h2>' +
       '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div>' +
-      (prochainC ? '<a class="hero-compte" href="#/m/' + prochainC.m.id + '/revisions">' + (n <= 7 ? '<span class="hero-semaine">Cette semaine</span>' : '') + '<span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
-        '<span class="hero-titre">' + esc(prochainC.e.titre) + '</span><span class="hero-meta">' + esc(prochainC.m.nom) + ', le ' + dateCourte(prochainC.e.date) + '</span></a>' : '') +
+      (prochainC ? '<a class="hero-compte" href="' + (prochainC.m ? '#/m/' + prochainC.m.id + '/revisions' : '#/') + '">' + (n <= 7 ? '<span class="hero-semaine">Cette semaine</span>' : '') + '<span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
+        '<span class="hero-titre">' + esc(prochainC.e.titre) + '</span><span class="hero-meta">' + esc(prochainC.m ? prochainC.m.nom + ', le ' : 'Le ') + dateCourte(prochainC.e.date) + '</span></a>' : '') +
       '</div><div class="dash-cartes">';
     var pct = maitrise(toutes, s);
     html += '<div class="dash-carte"><span class="dash-label">' + icone('cartes') + 'À revoir aujourd’hui</span><span class="dash-chiffre">' + totalDues + '</span>' +
       (toutes.length ? '<div class="progres" title="Cartes maîtrisées"><div style="width:' + pct + '%"></div></div><span class="meta">' + pct + ' % de tes cartes maîtrisées</span>' : '<span class="meta">Pas encore de cartes.</span>') +
       '<span class="dash-puces">' + dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join('') + '</span></div>';
-    html += '<div class="dash-carte"><span class="dash-label">' + icone('calendrier') + 'À venir</span>' + (controles.length ? '<ul class="dash-frise">' + controles.slice(0, 4).map(function (x) {
-      var j = joursAvant(x.e.date);
-      return '<li><span class="frise-date">' + dateCourte(x.e.date) + '</span><a href="#/m/' + x.m.id + '">' + esc(x.e.titre) + '</a><span class="meta">' + (j === 0 ? 'aujourd’hui' : 'J-' + j) + '</span></li>';
-    }).join('') + '</ul>' : '<span class="meta">Aucun contrôle prévu dans les 60 jours.</span>') + '</div>';
+    html += '<div class="dash-carte"><span class="dash-label">' + icone('calendrier') + 'À venir' +
+      (APPLI_PC ? '<button class="icone mini ajout-evt" data-nouvel-evt="" aria-label="Ajouter un événement" title="Ajouter un événement">+</button>' : '') + '</span>' +
+      (controles.length ? '<ul class="dash-frise">' + controles.slice(0, 4).map(function (x) {
+        var j = joursAvant(x.e.date);
+        return '<li><span class="frise-date">' + dateCourte(x.e.date) + '</span>' + lienEvenement(x) + '<span class="meta">' + (j === 0 ? 'aujourd’hui' : 'J-' + j) + '</span></li>';
+      }).join('') + '</ul>' : '<span class="meta">Rien de prévu dans les 60 jours.</span>') + '</div>';
+    html += '<div class="dash-carte dash-cal" id="dash-cal">' + calendrier() + '</div>';
     if (derniere) html += '<a class="dash-carte dash-reprendre" href="#/m/' + derniere.id + '"><span class="dash-label">' + icone('reprendre') + 'Reprendre</span>' +
       '<strong class="dash-matiere">' + esc(derniere.nom) + '</strong><span class="meta">' + esc(derniere.annee + ', ' + derniere.domaine) + '</span></a>';
     return html + '</div>' + (APPLI_PC ? '<div id="dash-trouves"></div>' : '') + '</section>';
+  }
+  // ---------- événements : contrôles, rendus, examens (avec ou sans matière) ----------
+  var TYPES_EVT = ['TP', 'Contrôle de cours', 'CE', 'DE', 'Présentation', 'Autre'];
+  function tousEvenements() {
+    var l = [];
+    D.matieres.forEach(function (m) { (m.echeances || []).forEach(function (e) { l.push({ m: m, e: e }); }); });
+    (D.evenements || []).forEach(function (e) { l.push({ m: null, e: e }); });
+    return l.sort(function (a, b) { return (a.e.date + (a.e.heure || '')) < (b.e.date + (b.e.heure || '')) ? -1 : 1; });
+  }
+  function lienEvenement(x) {
+    var txt = esc(x.e.titre) + (x.e.heure ? ' <span class="meta">' + esc(x.e.heure) + '</span>' : '');
+    if (APPLI_PC && x.e.id) return '<button class="lien-evt" data-evt="' + esc(x.e.id) + '" title="Modifier">' + txt + '</button>';
+    return x.m ? '<a href="#/m/' + x.m.id + '">' + txt + '</a>' : '<span>' + txt + '</span>';
+  }
+  // Mini-calendrier du mois : un point sous les jours qui ont un événement ; un clic montre la journée.
+  var moisCal = null, jourCal = '';
+  function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function calendrier() {
+    var auj = new Date();
+    if (!moisCal) moisCal = { a: auj.getFullYear(), m: auj.getMonth() };
+    var parJour = {};
+    tousEvenements().forEach(function (x) { (parJour[x.e.date] = parJour[x.e.date] || []).push(x); });
+    var premier = new Date(moisCal.a, moisCal.m, 1), decal = (premier.getDay() + 6) % 7, n = new Date(moisCal.a, moisCal.m + 1, 0).getDate();
+    var html = '<div class="cal-tete"><button class="icone mini" data-cal="-1" aria-label="Mois précédent">‹</button><strong>' + MOIS[moisCal.m] + ' ' + moisCal.a + '</strong>' +
+      '<button class="icone mini" data-cal="1" aria-label="Mois suivant">›</button></div><div class="cal-grille" role="grid">' +
+      ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(function (j) { return '<span class="cal-nom">' + j + '</span>'; }).join('');
+    for (var i = 0; i < decal; i++) html += '<span></span>';
+    for (var d = 1; d <= n; d++) {
+      var j = iso(new Date(moisCal.a, moisCal.m, d)), evs = parJour[j] || [];
+      html += '<button class="cal-jour' + (j === iso(auj) ? ' auj' : '') + (evs.length ? ' a-evt' : '') + (j === jourCal ? ' choisi' : '') + '" data-jour="' + j + '"' +
+        ' aria-label="' + d + ' ' + MOIS[moisCal.m] + (evs.length ? ', ' + pluriel(evs.length, 'événement') : '') + '">' + d + '</button>';
+    }
+    html += '</div>';
+    if (jourCal) {
+      var p = jourCal.split('-'), evj = parJour[jourCal] || [];
+      html += '<div class="cal-jour-detail"><strong>' + (+p[2]) + ' ' + MOIS[+p[1] - 1] + '</strong>' + (evj.length ? '<ul class="dash-frise">' + evj.map(function (x) {
+        return '<li><span class="frise-date">' + esc(x.e.type || '') + '</span>' + lienEvenement(x) + '<span class="meta">' + (x.m ? esc(x.m.nom) : '') + '</span></li>';
+      }).join('') + '</ul>' : '<span class="meta">Rien ce jour-là.</span>') +
+        (APPLI_PC ? '<button class="bouton second" data-nouvel-evt="' + jourCal + '">Ajouter ce jour-là</button>' : '') + '</div>';
+    }
+    return html;
+  }
+  function brancherCalendrier() {
+    var z = document.getElementById('dash-cal');
+    if (!z || z.dataset.branche) return;
+    z.dataset.branche = '1';
+    z.addEventListener('click', function (e) {
+      var c = e.target.closest('[data-cal]'), j = e.target.closest('[data-jour]');
+      if (c) { moisCal.m += +c.dataset.cal; if (moisCal.m < 0) { moisCal.m = 11; moisCal.a--; } if (moisCal.m > 11) { moisCal.m = 0; moisCal.a++; } }
+      else if (j) jourCal = jourCal === j.dataset.jour ? '' : j.dataset.jour;
+      else return;
+      z.innerHTML = calendrier();
+    });
+  }
+  // Ajouter / modifier / supprimer (appli PC) : la même fenêtre que le bouton +.
+  vue.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-evt], [data-nouvel-evt]');
+    if (!b) return;
+    e.preventDefault();
+    var x = b.dataset.evt ? tousEvenements().filter(function (y) { return y.e.id === b.dataset.evt; })[0] : null;
+    formEvenement(x, b.dataset.nouvelEvt || isoJour());
+  });
+  function formEvenement(x, date) {
+    var e = x ? x.e : {}, mx = x ? x.m : null, ancienType = e.type && TYPES_EVT.indexOf(e.type) < 0 ? e.type : '';
+    var type = e.type ? (ancienType ? 'Autre' : e.type) : 'Contrôle de cours';
+    var corps = document.getElementById('ajout-corps');
+    document.querySelector('#fenetre-ajout h2').textContent = x ? 'Modifier l’événement' : 'Nouvel événement';
+    corps.innerHTML = '<div class="formulaire">' +
+      '<label class="champ">Type<select id="ev-type">' + TYPES_EVT.map(function (t) { return '<option' + (t === type ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="champ"><span id="ev-nom-l">Nom</span><input id="ev-nom" maxlength="120" value="' + esc(x ? e.titre : '') + '"></label>' +
+      '<label class="champ">Matière<select id="ev-matiere"><option value="">Aucune</option>' + rangees().map(function (m) {
+        return '<option value="' + esc(m.chemin) + '"' + (mx === m ? ' selected' : '') + '>' + esc(m.nom) + ' (' + esc(m.annee) + ')</option>';
+      }).join('') + '</select></label>' +
+      '<label class="champ" id="ev-cours-l">Cours lié (facultatif)<select id="ev-cours"></select></label>' +
+      '<div class="champs-ligne"><label class="champ">Date<input type="date" id="ev-date" value="' + esc(e.date || date) + '"></label>' +
+      '<label class="champ">Heure (facultatif)<input type="time" id="ev-heure" value="' + esc(e.heure || '') + '"></label></div>' +
+      '<p class="erreur" id="ev-erreur"></p><div class="boutons"><button class="bouton" id="ev-ok">Enregistrer</button>' +
+      (x ? '<button class="bouton danger poubelle" id="ev-suppr" aria-label="Supprimer l’événement" title="Supprimer l’événement">' + icone('corbeille') + '</button>' : '') + '</div></div>';
+    var selT = document.getElementById('ev-type'), selM = document.getElementById('ev-matiere'), nom = document.getElementById('ev-nom');
+    function majType() {
+      var autre = selT.value === 'Autre';
+      document.getElementById('ev-nom-l').textContent = autre ? 'Nom (à taper)' : 'Nom (facultatif)';
+      nom.placeholder = autre ? 'ex. Oral d’anglais' : selT.value + (selM.value ? ' de ' + selM.options[selM.selectedIndex].text.replace(/ \(.*/, '') : '');
+    }
+    function majCours() {
+      var m = rangees().filter(function (y) { return y.chemin === selM.value; })[0];
+      var docs = m ? m.cours.concat(m.mesCours, m.exercices).filter(function (d) { return d.chemin; }) : [];
+      document.getElementById('ev-cours-l').hidden = !docs.length;
+      document.getElementById('ev-cours').innerHTML = '<option value="">Aucun</option>' + docs.map(function (d) {
+        return '<option value="' + esc(d.chemin) + '"' + (d.chemin === e.cours ? ' selected' : '') + '>' + esc(d.titre) + '</option>';
+      }).join('');
+      majType();
+    }
+    selT.onchange = majType;
+    selM.onchange = majCours;
+    majCours();
+    function envoyer(c) {
+      return fetch('/api/evenements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.erreur); fenetreAjout.close(); return rechargerDonnees(); });
+    }
+    document.getElementById('ev-ok').onclick = function () {
+      var t = selT.value === 'Autre' ? ancienType || 'Autre' : selT.value, titre = nom.value.trim() || (selT.value === 'Autre' ? '' : nom.placeholder);
+      if (!titre) { document.getElementById('ev-erreur').textContent = 'Tape le nom de l’événement.'; nom.focus(); return; }
+      if (!document.getElementById('ev-date').value) { document.getElementById('ev-erreur').textContent = 'Choisis la date.'; return; }
+      this.disabled = true;
+      envoyer({ id: e.id || '', titre: titre, type: t, date: document.getElementById('ev-date').value, heure: document.getElementById('ev-heure').value,
+        matiere: selM.value, cours: document.getElementById('ev-cours').value })
+        .catch(function (err) { document.getElementById('ev-ok').disabled = false; document.getElementById('ev-erreur').textContent = 'Pas enregistré : ' + err.message; });
+    };
+    var bs = document.getElementById('ev-suppr');
+    if (bs) bs.onclick = function () {
+      if (!confirm('Supprimer l’événement « ' + e.titre + ' » du ' + dateCourte(e.date) + ' ?')) return;
+      envoyer({ id: e.id, supprimer: true }).catch(function (err) { document.getElementById('ev-erreur').textContent = 'Pas supprimé : ' + err.message; });
+    };
+    fenetreAjout.showModal();
   }
   function matiereVide(chemin) {
     var p = chemin.split('/');
@@ -584,14 +704,12 @@
       return;
     }
     var s = lireSuivi(), jour = isoJour(), controles = [], lignes = [];
-    D.matieres.forEach(function (m) {
-      (m.echeances || []).forEach(function (e) { if (joursAvant(e.date) >= 0 && joursAvant(e.date) <= 60) controles.push({ m: m, e: e }); });
-      (m.planning || []).forEach(function (p) { if (p.date === jour) lignes.push({ m: m, p: p }); });
-    });
-    controles.sort(function (a, b) { return a.e.date < b.e.date ? -1 : 1; });
+    D.matieres.forEach(function (m) { (m.planning || []).forEach(function (p) { if (p.date === jour) lignes.push({ m: m, p: p }); }); });
+    controles = tousEvenements().filter(function (x) { return joursAvant(x.e.date) >= 0 && joursAvant(x.e.date) <= 60; });
     var html = tableauDeBord(controles, s) + blocPlanning(lignes) + '<h2 class="rubrique" id="tes-matieres">Tes matières</h2>' + blocMatieres(s);
     vue.innerHTML = html + '<p class="info centre">Mis à jour le ' + esc(D.maj) + '</p>';
     remplirTrouves();
+    brancherCalendrier();
     mesFiches(''); // prépare les titres de mes fiches pour la recherche
     brancherPlis();
   }
@@ -721,12 +839,12 @@
     if (auj.length) html += '<div class="bandeau">' + auj.map(function (p) { return '<strong>Aujourd\'hui :</strong> ' + rendre(p.quoi.join(', '), true); }).join('<br>') + '</div>';
     if (archive(m.chemin)) html = '<div class="bandeau">Cette matière est dans « Mes cours archivés ». ' + boutonArchiver(m.chemin, m.nom, '', 'bouton-lien') + '</div>' + html;
     var pied = APPLI_PC ? '<div class="pied-matiere">' + (archive(m.chemin) ? '' : boutonArchiver(m.chemin, m.nom, '#/cours', 'bouton second')) +
-      '<button class="bouton danger" id="suppr-matiere">Mettre la matière à la corbeille</button></div>' : '';
+      '<button class="bouton danger" id="suppr-matiere">Supprimer</button></div>' : '';
     vue.innerHTML = html + '<div id="corps"></div>' + pied;
     var bs = document.getElementById('suppr-matiere');
     if (bs) bs.onclick = function () {
       var n = m.cours.length + m.mesCours.length + m.exercices.length + m.fiches.length + m.resumes.length;
-      if (!confirm('Mettre toute la matière « ' + m.nom + ' » à la Corbeille de Windows ?\n' + pluriel(n, 'document') + ', avec ses cartes, QCM et fiches.\nTu pourras la restaurer depuis la Corbeille.')) return;
+      if (!confirm('Supprimer toute la matière « ' + m.nom + ' » ?\n' + pluriel(n, 'document') + ', avec ses cartes, QCM et fiches.\nTu pourras la restaurer depuis la Corbeille.')) return;
       bs.disabled = true;
       fetch('/api/supprimer-matiere?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         .then(function (r) { return r.json(); })
@@ -1221,19 +1339,33 @@
   });
   function boutonCorbeille(fichiers, nom) {
     if (!APPLI_PC || !fichiers.length) return '';
-    return '<button class="bouton danger" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) + '">Mettre à la corbeille</button>';
+    return '<button class="bouton danger poubelle" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) + '" aria-label="Supprimer ce document" title="Supprimer ce document">' + icone('corbeille') + '</button>';
+  }
+  // Une tuile de liste + sa corbeille à droite (PC) : supprimer un seul document.
+  function avecSuppr(tuile, fichiers, nom) {
+    if (!APPLI_PC || !tuile || !fichiers.length) return tuile;
+    return '<div class="tuile-boite">' + tuile + '<button class="icone mini suppr" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) +
+      '" aria-label="Supprimer ' + esc(nom) + '" title="Supprimer">' + icone('corbeille') + '</button></div>';
+  }
+  // Les fichiers d'un document : la note manuscrite avec sa transcription, le DE blanc avec son corrigé.
+  function fichiersDoc(g, d) {
+    if (!d.chemin) return [];
+    if (g === 'mesCours') return [d.chemin].concat(d.manuscrit && d.md ? ['Mes cours/' + d.titre + '.md'] : []);
+    if (g === 'exercices' && d.blanc) return [d.chemin].concat(d.corrige ? [d.chemin + ' - corrigé'] : []);
+    return [d.chemin];
   }
   vue.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-corbeille]');
     if (!b) return;
     var m = matiere(morceaux()[1]), fichiers = JSON.parse(b.dataset.corbeille);
-    if (!m || !confirm('Mettre « ' + b.dataset.nom + ' » à la Corbeille de Windows ?' + (fichiers.length > 1 ? '\n(avec sa transcription)' : '') + '\nTu pourras le restaurer depuis la Corbeille.')) return;
+    e.preventDefault();
+    if (!m || !confirm('Supprimer « ' + b.dataset.nom + ' » ?' + (fichiers.length > 1 ? '\n(avec sa transcription ou son corrigé)' : '') + '\nIl part dans la Corbeille de Windows : tu pourras le restaurer.')) return;
     b.disabled = true;
     fetch('/api/corbeille?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fichiers: fichiers }) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (!j.ok) throw new Error(j.erreur);
-        history.replaceState(null, '', '#/m/' + m.id);
+        if (!b.classList.contains('suppr')) history.replaceState(null, '', '#/m/' + m.id); // depuis la page du document : retour à la matière
         return rechargerDonnees();
       })
       .then(function () { bandeauClaude('<strong>Mis à la Corbeille</strong><br>' + esc(b.dataset.nom), 5000); })
@@ -1257,7 +1389,7 @@
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
       vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + outilsDoc(m, genre, i) +
-        (APPLI_PC && d.chemin && genre !== 'exercices' ? boutonCorbeille([d.chemin], d.titre) : '') + '</div>' +
+        boutonCorbeille(fichiersDoc(genre, d), d.titre) + '</div>' +
         (genre === 'corrections' ? feuillesCorrigees(m, i) : ''));
       brancherCorrection(m);
       diagrammes(vue);
@@ -1273,7 +1405,7 @@
     vue.innerHTML = '<div class="colonne">' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + (d.chemin ? boutonCorbeille([d.chemin], d.titre) : '') + outilsDoc(m, genre, i) + '</div>' +
+      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + boutonCorbeille(fichiersDoc(genre, d), d.titre) + outilsDoc(m, genre, i) + '</div>' +
       (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, d.fichier, d.fichier);
@@ -1456,7 +1588,8 @@
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
-    return '<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>';
+    return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
+      voirArchives ? [] : fichiersDoc(it.g, d), d.titre);
   }
   function pageChapitre(m, i, section) {
     var chaps = chapitresDe(m), c = chaps[i];
@@ -1602,7 +1735,7 @@
     });
     if (c) liensHaut.push('<a class="bouton-lien" href="#/m/' + m.id + '/tout">Tout le chapitre</a>');
     liensHaut.push(outilsDoc(m, 'mesCours', k));
-    liensHaut.push(boutonCorbeille([d.chemin].concat(d.manuscrit && d.md ? ['Mes cours/' + d.titre + '.md'] : []), d.titre).replace('class="bouton danger"', 'class="bouton-lien danger"'));
+    liensHaut.push(boutonCorbeille(fichiersDoc('mesCours', d), d.titre));
     var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + liensHaut.join('') + '</div>';
     if (!d.manuscrit || !d.md) {
       vue.innerHTML = '<div class="colonne">' + barre + (d.manuscrit ? '<div class="bandeau">Transcription pas encore faite : elle apparaîtra ici, à côté du manuscrit.</div>' : '') +
@@ -1652,8 +1785,8 @@
     var sc = lire(CLE_QCM, {});
     corps.innerHTML = '<div class="grille">' + m.qcm.map(function (q, i) {
       var r = sc[q.id];
-      return '<a class="tuile" href="#/m/' + m.id + '/qcm/' + i + '"><h2>' + esc(q.titre) + '</h2><div class="meta">' +
-        esc(q.chapitres.join(', ') || '') + (r ? '<br>Meilleur score : <strong>' + r.meilleur + ' / ' + r.total + '</strong>' : '<br>Pas encore fait') + '</div></a>';
+      return avecSuppr('<a class="tuile" href="#/m/' + m.id + '/qcm/' + i + '"><h2>' + esc(q.titre) + '</h2><div class="meta">' +
+        esc(q.chapitres.join(', ') || '') + (r ? '<br>Meilleur score : <strong>' + r.meilleur + ' / ' + r.total + '</strong>' : '<br>Pas encore fait') + '</div></a>', ['QCM/' + q.id + '.json'], q.titre);
     }).join('') + '</div>';
   }
 
@@ -1740,9 +1873,9 @@
       (dues ? 'Réviser les ' + dues + ' cartes du jour' : 'Tout est à jour : revoir quand même') + '</a></div><div class="grille">';
     Object.keys(p).forEach(function (nom) {
       var n = p[nom].filter(function (c) { return estDue(c.id, s); }).length, pc = maitrise(p[nom], s);
-      html += '<a class="tuile" href="#/m/' + m.id + '/revoir/' + encodeURIComponent(nom) + '"><h2>' + esc(nom) +
+      html += avecSuppr('<a class="tuile" href="#/m/' + m.id + '/revoir/' + encodeURIComponent(nom) + '"><h2>' + esc(nom) +
         (n ? '<span class="pastille">' + n + '</span>' : '') + '</h2><div class="meta">' + p[nom].length + ' cartes, ' + pc + ' % maîtrisé</div>' +
-        '<div class="progres fin"><div style="width:' + pc + '%"></div></div></a>';
+        '<div class="progres fin"><div style="width:' + pc + '%"></div></div></a>', ['Flashcards/' + nom + '.json'], 'les cartes « ' + nom + ' »');
     });
     corps.innerHTML = html + '</div>';
     corps.querySelectorAll('.segment button').forEach(function (b) {

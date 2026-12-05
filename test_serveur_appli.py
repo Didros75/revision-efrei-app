@@ -277,6 +277,61 @@ class Tests(unittest.TestCase):
             liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
             self.assertEqual(liens["documents"]["Corrections/Corrigé TD.pdf"], {"chapitre": "", "corrige": ["DE/td2.pdf"]})
 
+    def test_corbeille_fiche_sans_extension(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            (d / "Fiches").mkdir(parents=True)
+            for n in ("RSA.md", "RSA.pdf", "RSA 2.md"):
+                (d / "Fiches" / n).write_text("x", encoding="utf-8")
+            vus, vrai = [], serveur_appli.vers_corbeille
+            serveur_appli.vers_corbeille = lambda l: vus.extend(l) or True
+            try:
+                def poster(fichiers):
+                    h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/corbeille?m=Ingé 1/Maths/Crypto",
+                                      corps=json.dumps({"fichiers": fichiers}).encode())
+                    serveur_appli.traiter(h, "/api/corbeille", racine)
+                    return h.code
+                self.assertEqual(poster(["Fiches/RSA"]), 200)
+                self.assertEqual(sorted(f.name for f in vus), ["RSA.md", "RSA.pdf"])  # pas « RSA 2 »
+                for mauvais in (["Fiches/absent"], ["../../Maths"], ["_liens"], ["Fiches/../_liens.json"]):
+                    self.assertEqual(poster(mauvais), 400, mauvais)
+            finally:
+                serveur_appli.vers_corbeille = vrai
+
+    def test_evenements(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d.mkdir(parents=True)
+            (d / "_echeances.json").write_text(json.dumps([{"id": "1", "titre": "Partiel", "date": "2026-12-08", "type": "Examen", "chapitres": ["x"]}]), encoding="utf-8")
+
+            def poster(corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/evenements", corps=json.dumps(corps).encode())
+                serveur_appli.traiter(h, "/api/evenements", racine)
+                return h.code
+
+            self.assertEqual(poster({"titre": "TP noté", "type": "TP", "date": "2026-12-10", "heure": "14:00", "matiere": ""}), 200)
+            # déplacer le partiel vers « sans matière » : il garde ses chapitres (format du mod)
+            self.assertEqual(poster({"id": "1", "titre": "Partiel final", "type": "DE", "date": "2026-12-09", "matiere": ""}), 200)
+            self.assertEqual(json.loads((d / "_echeances.json").read_text(encoding="utf-8")), [])
+            l = serveur_appli.liste_evenements(racine)
+            self.assertEqual([(e["titre"], e["matiere"]) for e in l], [("Partiel final", ""), ("TP noté", "")])
+            glob = json.loads((racine / "Cours" / "_echeances.json").read_text(encoding="utf-8"))
+            self.assertEqual(next(e for e in glob if e["id"] == "1")["chapitres"], ["x"])
+            self.assertEqual(poster({"id": "1", "titre": "Partiel final", "date": "2026-12-09", "matiere": "Ingé 1/Maths/Crypto"}), 200)
+            self.assertEqual(serveur_appli.liste_evenements(racine)[0]["matiere"], "Ingé 1/Maths/Crypto")
+            self.assertEqual(poster({"id": "1", "supprimer": True}), 200)
+            self.assertEqual(len(serveur_appli.liste_evenements(racine)), 1)
+            for mauvais in ({"titre": "", "date": "2026-12-10"}, {"titre": "a", "date": "2026-13-40"}, {"titre": "a", "date": "2026-12-10", "heure": "9h"},
+                            {"titre": "a", "date": "2026-12-10", "matiere": "../x/y"}, {"id": "../x", "supprimer": True}, {"supprimer": True}):
+                self.assertEqual(poster(mauvais), 400, mauvais)
+            h = FausseRequete(methode="POST", chemin="/api/evenements", corps=b"{}")  # sans Origin : refusé
+            serveur_appli.traiter(h, "/api/evenements", racine)
+            self.assertEqual(h.code, 403)
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 
