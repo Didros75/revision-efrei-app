@@ -584,3 +584,5 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .ress-corps { display: flex; align-items: center; gap: 6px; padding: 12px; overflow: auto; max-height: calc(90vh - 60px); }
 .ress-corps .contenu { flex: 1; min-width: 0; }
 .ress-nav { font-size: 28px; min-width: 40px; height: 64px; flex: none; }
+.pc-depart { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+#pa-demande, #pa-partie { flex: 1 1 100%; width: 100%; min-width: 0; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); }

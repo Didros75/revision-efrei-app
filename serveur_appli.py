@@ -575,13 +575,13 @@ def route_claude(h, chemin: str, racine: Path):
             n = max(1, min(int(corps.get("n") or 0) or (20 if typ == "cartes" else 10), 60))
             minutes = max(10, min(int(corps.get("minutes") or 60), 240))
             niveau = corps.get("niveau") if corps.get("niveau") in claude_appli.NIVEAUX else "Moyen"
-            assert typ in claude_appli.TYPES_GENERES and cles
+            assert typ in claude_appli.TYPES_GENERES and (cles or typ == "ressource")
         except (ValueError, KeyError, TypeError, AssertionError):
             return 400, {"ok": False, "erreur": "coche au moins un chapitre"}
         titres = titres_chapitres(m)
         chaps = [{"cle": c, "titre": titres.get(c, c.split("|")[-1]), "texte": claude_appli.texte_du_chapitre(d, c)} for c in cles]
         chaps = [c for c in chaps if c["texte"]]
-        if not chaps:
+        if not chaps and typ != "ressource":  # un schéma : Claude cherche lui-même la notion dans la matière
             return 400, {"ok": False, "erreur": "ces chapitres n'ont pas de texte extrait (« Préparer pour le mode »)"}
         mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
         exos = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and not e.get("genere")][:8]

@@ -365,6 +365,11 @@ class Tests(unittest.TestCase):
             self.assertIn(str(d / "DE" / "_extraits" / "TD1"), consigne)
             self.assertNotIn("TD1.pdf", consigne)
             self.assertIn("du rang", consigne)
+            # un schéma sans chapitre coché : Claude cherche la notion dans les .md de la matière et dit où la retrouver
+            r = claude_appli.consigne_generer("ressource", d, "Algo", [], [], demande="les sous-espaces")
+            self.assertIn("_extraits", r)
+            self.assertIn("source:", r)
+            self.assertIn("les sous-espaces", r)
 
     def test_corbeille_fiche_sans_extension(self):
         import json, tempfile

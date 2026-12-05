@@ -666,7 +666,7 @@
         (plusieurs ? '<span class="meta">' + (i + 1) + ' / ' + liste.length + '</span>' : '') +
         '<button class="icone" data-ress-fermer aria-label="Fermer">✕</button></div>' +
         '<div class="ress-corps">' + (plusieurs ? '<button class="icone ress-nav" data-ress-pas="-1" aria-label="Ressource précédente">‹</button>' : '') +
-        '<article class="contenu">' + lierRefs(rendre(r.md), m) + '</article>' +
+        '<article class="contenu">' + lierRefs(rendre(r.md + (r.source ? '\n\n*Où la retrouver dans le cours : ' + r.source + '*' : '')), m) + '</article>' +
         (plusieurs ? '<button class="icone ress-nav" data-ress-pas="1" aria-label="Ressource suivante">›</button>' : '') + '</div>';
       diagrammes(fenetreRess);
       fenetreRess.querySelector('[data-ress-fermer]').onclick = function () { fenetreRess.close(); };
@@ -2751,7 +2751,10 @@
     pcMessages.innerHTML = '';
     pc.messages = 0;
     if (!id) {
-      pcMessages.innerHTML = '<p class="info">Pose une question sur ' + esc(pc.m.nom) + '. Claude répond d’après tes cours et cite les pages : clique une référence pour ouvrir le cours à côté.</p>';
+      pcMessages.innerHTML = '<div class="pc-depart"><button class="bouton" data-pc-act="prof">Mode Prof</button>' +
+        '<button class="bouton second" data-pc-act="ressource">Générer un schéma</button></div>' +
+        '<p class="info">Ou pose ta question en bas.</p>';
+      pcMessages.querySelectorAll('[data-pc-act]').forEach(function (b) { b.onclick = function () { preparerAction(b.dataset.pcAct); }; });
       majInfo();
       afficherConnexion();
       return;
@@ -2851,7 +2854,7 @@
       'Quand je dis « pause » ou à la fin : bilan (ce que je maîtrise, ce qu’il faut revoir), et ajoute ce qui reste à revoir au fichier a-revoir.md du dossier de la matière.';
     document.getElementById('pc-form').requestSubmit();
   }
-  var ACTIONS = { exos: 'Générer des exercices', prof: 'Mode Prof', ressource: 'Créer un schéma ou un graphe', fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
+  var ACTIONS = { exos: 'Générer des exercices', prof: 'Mode Prof', ressource: 'Générer un schéma', fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
   var pcAction = document.getElementById('pc-action');
   function selectOptions(id, valeurs, choisie) {
     return '<select id="' + id + '">' + valeurs.map(function (v) { return '<option' + (String(v[0]) === String(choisie) ? ' selected' : '') + ' value="' + v[0] + '">' + v[1] + '</option>'; }).join('') + '</select>';
@@ -2867,12 +2870,12 @@
         : type === 'cartes' ? selectOptions('pa-n', [[10, '≈ 10 cartes par chapitre'], [20, '≈ 20 cartes par chapitre'], [30, '≈ 30 cartes par chapitre']], 20)
         : type === 'de' ? selectOptions('pa-minutes', [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']], 60)
         : type === 'exos' ? selectOptions('pa-n', [[4, '4 exercices'], [6, '6 exercices'], [10, '10 exercices']], 6) + '<input id="pa-demande" placeholder="Indications (facultatif) : ex. surtout des calculs de rang">'
-        : type === 'ressource' ? '<input id="pa-demande" placeholder="Quoi ? (ex. graphe de x² et de sa dérivée, schéma des sous-espaces)">'
+        : type === 'ressource' ? '<input id="pa-demande" placeholder="Un schéma de quoi ? (ex. les sous-espaces, graphe de x² et de sa dérivée)">'
         : type === 'prof' ? selectOptions('pa-perimetre', [['tout', 'Apprendre tout le chapitre'], ['essentiel', 'Réviser l’essentiel'], ['partie', 'Une partie précise']], 'tout') +
           '<input id="pa-partie" placeholder="Laquelle ? (ex. base d’un espace vectoriel)" hidden>' : '';
       var e = pc.estimations[type === 'prof' ? 'chat-long' : type];
       pcAction.hidden = false;
-      pcAction.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong> sur les chapitres cochés ci-dessus.</p>' + (opts ? '<div class="pa-options">' + opts + '</div>' : '') +
+      pcAction.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong>' + (type === 'ressource' ? ' : Claude trouve lui-même la notion dans tes cours (chapitres cochés, sinon toute la matière).' : ' sur les chapitres cochés ci-dessus.') + '</p>' + (opts ? '<div class="pa-options">' + opts + '</div>' : '') +
         '<div class="pc-envoi"><span class="meta">' + (e ? texteCout(e) : 'Coût mesuré la première fois') + '</span>' +
         '<span><button class="bouton second" id="pa-annuler">Annuler</button> <button class="bouton" id="pa-lancer">Lancer</button></span></div><p class="erreur" id="pa-erreur"></p>';
       document.querySelector('.pc-perimetre').open = true;
@@ -2880,10 +2883,13 @@
       document.getElementById('pa-lancer').onclick = function () { lancerAction(type); };
       var per = document.getElementById('pa-perimetre');
       if (per) per.onchange = function () { document.getElementById('pa-partie').hidden = per.value !== 'partie'; };
+      var dem = document.getElementById('pa-demande');
+      if (dem && type === 'ressource') { dem.focus(); dem.onkeydown = function (ev) { if (ev.key === 'Enter') lancerAction(type); }; }
     });
   }
   function lancerAction(type) {
-    if (!pc.cles.length) { document.getElementById('pa-erreur').textContent = 'Coche au moins un chapitre.'; return; }
+    if (type === 'ressource' && !(document.getElementById('pa-demande').value || '').trim()) { document.getElementById('pa-erreur').textContent = 'Écris de quoi tu veux un schéma.'; return; }
+    if (!pc.cles.length && type !== 'ressource') { document.getElementById('pa-erreur').textContent = 'Coche au moins un chapitre.'; return; }
     var val = function (id) { var x = document.getElementById(id); return x ? x.value : undefined; };
     if (type === 'prof') return lancerProf(val('pa-perimetre'), (val('pa-partie') || '').trim());
     var corps = { type: type, chapitres: pc.cles, n: +val('pa-n') || 0, niveau: val('pa-niveau'), minutes: +val('pa-minutes') || 0, demande: val('pa-demande') || '' };

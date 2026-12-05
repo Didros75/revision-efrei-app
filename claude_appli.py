@@ -375,12 +375,16 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
                 "Formules en LaTeX ($…$ ou $$…$$), aucune commande LaTeX hors des $. Pour finir : seulement « Exercices prêts. »")
     if typ == "ressource":
         dossier_r = d / "Ressources"
-        return (f"Crée une ou plusieurs ressources visuelles (schéma, graphe, dessin) pour aider à comprendre ces chapitres de « {m} » : {liste_chaps(chaps, 'texte : ')}.\n"
-                f"Demande de Melvin : {demande or 'choisis toi-même les notions qui se comprennent mieux avec un visuel (au plus 3 ressources)'}\n"
-                f"Lis d'abord la fiche du chapitre si elle existe (dossier {d / 'Fiches'}), sinon le texte du chapitre. Ne lis jamais de PDF.\n"
+        ou = (f"les textes des chapitres cochés : {liste_chaps(chaps, 'texte : ')}, puis si besoin les autres dossiers _extraits de la matière" if chaps
+              else f"les dossiers _extraits de la matière ({d}, sous-dossiers compris : cours du prof et Mes cours) : lis les sommaire.md pour trouver le bon document")
+        return (f"Crée une ressource visuelle (schéma, graphe ou dessin) pour « {m} ».\n"
+                f"Demande de Melvin : {demande or 'choisis toi-même la notion qui se comprend le mieux avec un visuel'}\n"
+                f"C'est à toi de trouver de quelle notion il s'agit et où elle est dans le cours. Cherche UNIQUEMENT dans les fichiers .md : {ou}, et les fiches ({d / 'Fiches'}). "
+                "Ne lis jamais de PDF. Si la demande correspond à plusieurs notions, fais une ressource par notion (au plus 3). Si rien dans le cours ne correspond, dis-le et ne crée rien.\n"
                 f"Une ressource = un fichier .md dans {dossier_r} (nom : « <notion> - <type>.md » ; s'il existe déjà, ajoute « 2 », « 3 »…), exactement de cette forme :\n"
                 "---\nnotion: <la notion, écrite EXACTEMENT comme dans la fiche ou le cours (mêmes mots, même orthographe) : c'est ce mot qui devient un lien dans la fiche>\n"
-                "chapitre: <titre du chapitre>\ntype: schéma | graphe | dessin\n---\n# <titre court>\n<2 ou 3 phrases simples qui expliquent ce que montre le visuel>\n<UN bloc visuel>\n"
+                "chapitre: <titre du chapitre où elle est>\nsource: [<fichier>, p. N] (où la retrouver dans le cours ; plusieurs séparées par « ; »)\n"
+                "type: schéma | graphe | dessin\n---\n# <titre court>\n<2 ou 3 phrases simples qui expliquent ce que montre le visuel>\n<UN bloc visuel>\n"
                 "Le bloc visuel est l'un de ces trois :\n"
                 "- schéma (étapes, liens entre notions, arbre, graphe au sens des sommets et arêtes) : un bloc ```mermaid simple ;\n"
                 "- graphe d'une fonction ou d'une courbe : un bloc ```graphe contenant UNIQUEMENT du JSON, par exemple "
