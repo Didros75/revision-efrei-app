@@ -1124,12 +1124,124 @@
       d.addEventListener('toggle', function () { var pl = lire(CLE_PLIS, {}); pl[d.dataset.cle] = d.open; ecrire(CLE_PLIS, pl); });
     });
   }
-  // Icône livre : tous les cours, rangés par année et module, sans passer par l'accueil.
+  // Dernier chapitre ouvert dans chaque matière (sur cet appareil) : montré sur les cartes de « Mes cours ».
+  var CLE_DERNIER_CHAP = 'revisions-dernier-chapitre-v1';
+  function noterChapitre(m, i) {
+    var c = chapitresDe(m)[i];
+    if (!c) return;
+    var l = lire(CLE_DERNIER_CHAP, {});
+    if (l[m.id] && l[m.id].id === c.id && Date.now() - l[m.id].t < 60000) return;
+    l[m.id] = { id: c.id, t: Date.now() };
+    ecrire(CLE_DERNIER_CHAP, l);
+  }
+  function noterPageCours(m, k, page) {
+    var chaps = chapitresDe(m);
+    for (var i = 0; i < chaps.length; i++) {
+      if (chaps[i].parties.some(function (x) { return x.cours === k && page >= x.debut && page <= x.fin; })) return noterChapitre(m, i);
+    }
+  }
+  function depuisQuand(t) {
+    var j = Math.floor((aujourdhui() - new Date(t).setHours(0, 0, 0, 0)) / 86400000);
+    return j <= 0 ? 'aujourd’hui' : j === 1 ? 'hier' : j < 7 ? 'il y a ' + j + ' j' : j < 30 ? 'il y a ' + Math.round(j / 7) + ' sem.' : 'il y a ' + Math.round(j / 30) + ' mois';
+  }
+
+  // Icône livre : tous les cours. Une année à la fois (menu), une barre avec les modules, les matières du module en cartes.
+  var CLE_VUE_COURS = 'revisions-vue-cours-v1';
+  function rangAnnee(x) { var n = parseInt((x.match(/\d+/) || [0])[0], 10); return (/^ing/i.test(x) ? 10 : 0) + n; }
   function pageMatieres() {
     entete('Mes cours', true);
-    vue.innerHTML = (D.matieres.length ? blocMatieres(lireSuivi(), APPLI_PC) : '<p class="vide">Pas de matière en cours.</p>') +
-      ((D.archives || []).length ? '<div class="bas-archives"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '');
-    brancherPlis();
+    if (!D.matieres.length) { vue.innerHTML = '<p class="vide">Pas de matière en cours.</p>' + basArchives(); return; }
+    var annees = {};
+    ordreMatieres().forEach(function (m) {
+      var a = m.annee || 'Mes cours', d = m.domaine || POLES[3];
+      annees[a] = annees[a] || {};
+      (annees[a][d] = annees[a][d] || []).push(m);
+    });
+    var liste = Object.keys(annees).sort(function (a, b) { return rangAnnee(b) - rangAnnee(a) || a.localeCompare(b, 'fr'); });
+    var etat = lire(CLE_VUE_COURS, {}), a = annees[etat.annee] ? etat.annee : liste[0];
+    var mods = POLES.concat(Object.keys(annees[a]).filter(function (d) { return POLES.indexOf(d) < 0; }).sort());
+    var mod = (etat.modules || {})[a];
+    if (mods.indexOf(mod) < 0 || !(annees[a][mod] || []).length) mod = mods.filter(function (d) { return (annees[a][d] || []).length; })[0];
+    var s = lireSuivi(), gerer = APPLI_PC;
+    vue.innerHTML = '<div class="mc">' +
+      '<div class="mc-annee"><button class="mc-annee-b" aria-haspopup="true" aria-expanded="false">' + esc(a) + (liste.length > 1 ? '<span class="mc-fleche" aria-hidden="true">▾</span>' : '') + '</button>' +
+      '<div class="mc-annee-l" role="menu" hidden>' + liste.map(function (x) { return '<button role="menuitem" data-annee="' + esc(x) + '"' + (x === a ? ' aria-current="true"' : '') + '>' + esc(x) + '</button>'; }).join('') + '</div></div>' +
+      '<div class="mc-modules" role="tablist" aria-label="Modules">' + mods.map(function (d) {
+        var n = (annees[a][d] || []).length;
+        return '<button role="tab" class="mc-mod" data-mod="' + esc(d) + '" style="--pole:' + couleurPole(d) + '" aria-selected="' + (d === mod) + '"><span class="mc-mod-nom">' + esc(d) + '</span><span class="mc-mod-n">' + n + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="mc-piste"><div class="mc-cartes" id="mc-cartes"></div></div>' +
+      (gerer ? '<div class="mc-gerer"><span id="mc-arch-mod"></span>' + boutonArchiver(a, 'l’année ' + a, '', 'bouton-lien', 'Archiver l’année ' + a) + '</div>' : '') +
+      '</div>' + basArchives();
+    function cartes(d, sens) {
+      var z = document.getElementById('mc-cartes'), l = annees[a][d] || [];
+      var html = l.length ? l.map(function (m) { return carteMatiere(m, s, gerer); }).join('') : '<div class="mc-vide">Pas encore de matière dans ce module en ' + esc(a) + '.</div>';
+      var g = document.getElementById('mc-arch-mod');
+      if (g) g.innerHTML = l.length ? boutonArchiver(a + '/' + d, d + ' (' + a + ')', '', 'bouton-lien', 'Archiver le module ' + d) : '';
+      var anim = sens && reglages().effets !== '0' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!anim) { z.innerHTML = html; return; }
+      z.style.animation = 'mc-sortie-' + (sens > 0 ? 'g' : 'd') + ' .16s ease-in forwards';
+      setTimeout(function () {
+        z.style.animation = '';
+        z.innerHTML = html;
+        Array.prototype.forEach.call(z.children, function (e, i) { e.style.animation = 'mc-entree-' + (sens > 0 ? 'd' : 'g') + ' .42s cubic-bezier(.2,.9,.3,1.15) ' + (i * 55) + 'ms both'; });
+      }, 160);
+    }
+    cartes(mod, 0);
+    var boutons = Array.prototype.slice.call(vue.querySelectorAll('.mc-mod'));
+    function choisir(d) {
+      if (d === mod) return;
+      var sens = mods.indexOf(d) > mods.indexOf(mod) ? 1 : -1;
+      mod = d;
+      boutons.forEach(function (b) { b.setAttribute('aria-selected', b.dataset.mod === d); });
+      var e = lire(CLE_VUE_COURS, {}); e.modules = e.modules || {}; e.modules[a] = d; e.annee = a; ecrire(CLE_VUE_COURS, e);
+      cartes(d, sens);
+    }
+    boutons.forEach(function (b, i) {
+      b.onclick = function () { choisir(b.dataset.mod); };
+      b.onkeydown = function (e) {
+        var j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -1;
+        if (boutons[j]) { e.preventDefault(); boutons[j].focus(); choisir(boutons[j].dataset.mod); }
+      };
+    });
+    var bA = vue.querySelector('.mc-annee-b'), lA = vue.querySelector('.mc-annee-l');
+    bA.onclick = function () { if (liste.length < 2) return; lA.hidden = !lA.hidden; bA.setAttribute('aria-expanded', !lA.hidden); };
+    lA.onclick = function (e) {
+      var b = e.target.closest('[data-annee]');
+      if (!b) return;
+      var x = lire(CLE_VUE_COURS, {}); x.annee = b.dataset.annee; ecrire(CLE_VUE_COURS, x);
+      pageMatieres();
+    };
+    document.addEventListener('mousedown', function fermer(e) {
+      if (!lA.isConnected) return document.removeEventListener('mousedown', fermer);
+      if (!lA.hidden && !e.target.closest('.mc-annee')) { lA.hidden = true; bA.setAttribute('aria-expanded', 'false'); }
+    });
+  }
+  function basArchives() {
+    return (D.archives || []).length ? '<div class="bas-archives"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '';
+  }
+  // Carte d'une matière : contenu, urgence, et le chapitre où j'en suis (frise : un trait par chapitre).
+  function carteMatiere(m, s, gerer) {
+    var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length, bouts = [];
+    if (m.cours.length) bouts.push(m.cours.length + ' cours');
+    if (m.mesCours.length) bouts.push(pluriel(m.mesCours.length, 'note'));
+    if (m.fiches.length) bouts.push(pluriel(m.fiches.length, 'fiche'));
+    if (m.cartes.length) bouts.push(pluriel(m.cartes.length, 'carte'));
+    if (m.qcm.length) bouts.push(m.qcm.length + ' QCM');
+    var nbEx = m.exercices.length + m.copies.length;
+    if (nbEx) bouts.push(pluriel(nbEx, 'exercice'));
+    var ev = prochain(m), j = ev ? joursAvant(ev.date) : 99;
+    var tag = ev && j <= 14 ? '<span class="mc-tag urgent">' + esc((ev.type || ev.titre) + ' ' + (j === 0 ? 'aujourd’hui' : j === 1 ? 'demain' : 'dans ' + j + ' j')) + '</span>'
+      : dues ? '<span class="mc-tag">' + dues + ' à revoir</span>' : '';
+    var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres' && c.id !== 'sans-chapitre'; }), der = lire(CLE_DERNIER_CHAP, {})[m.id], i = -1;
+    if (der) chaps.forEach(function (c, k) { if (c.id === der.id) i = k; });
+    var ou = i >= 0 ? '<div class="mc-ou"><strong>Chapitre ' + (i + 1) + (chaps[i].nomCourt ? ' · ' + esc(chaps[i].nomCourt) : '') + '</strong><span>dernière lecture ' + depuisQuand(der.t) + '</span></div>'
+      : '<div class="mc-ou vierge"><strong>Pas encore commencé</strong><span>' + (chaps.length ? pluriel(chaps.length, 'chapitre') : 'pas encore de chapitre') + '</span></div>';
+    var frise = chaps.length ? '<div class="mc-frise" role="img" aria-label="' + (i >= 0 ? 'Chapitre ' + (i + 1) + ' sur ' + chaps.length : chaps.length + ' chapitres') + '">' +
+      chaps.map(function (c, k) { return '<i class="' + (k < i ? 'lu' : k === i ? 'ici' : '') + '"></i>'; }).join('') + '</div>' : '';
+    return '<div class="mc-carte" style="--pole:' + couleurPole(m.domaine) + '"><a class="mc-lien" href="#/m/' + m.id + '"><span class="mc-titre"><strong>' + esc(m.nom) + '</strong>' + tag + '</span>' +
+      '<span class="meta">' + esc(bouts.join(' · ') || 'Vide pour l’instant') + '</span>' + ou + frise + '</a>' +
+      (gerer ? boutonArchiver(m.chemin, m.nom, '', 'bouton-lien mc-archiver') : '') + '</div>';
   }
   // Mes cours archivés : ce qui est rangé, avec « Sortir des archives ».
   function pageArchives() {
@@ -1632,12 +1744,12 @@
     }
     return html + boutonArchiver(m.chemin + '/' + d.chemin, d.titre, '#/m/' + m.id);
   }
-  function boutonArchiver(chemin, nom, retour, classe) {
+  function boutonArchiver(chemin, nom, retour, classe, texte) {
     if (!APPLI_PC) return '';
     var dedans = archive(chemin), entree = (D.archives || []).filter(function (x) { return chemin === x || chemin.indexOf(x + '/') === 0; })[0];
     return '<button class="' + (classe || 'bouton second') + '" data-archiver="' + esc(dedans ? entree : chemin) + '" data-etat="' + (dedans ? 0 : 1) + '" data-nom="' + esc(nom) + '"' +
       (retour ? ' data-retour="' + esc(retour) + '"' : '') + ' title="' + (dedans ? 'Sortir des archives' : 'Ranger dans Mes cours archivés') + '">' +
-      (classe === 'icone mini' ? icone(dedans ? 'desarchiver' : 'archiver') : dedans ? 'Sortir des archives' : 'Archiver') + '</button>';
+      (classe === 'icone mini' ? icone(dedans ? 'desarchiver' : 'archiver') : dedans ? 'Sortir des archives' : texte || 'Archiver') + '</button>';
   }
   vue.addEventListener('change', function (e) {
     var s = e.target.closest && e.target.closest('[data-chap-doc]');
@@ -1805,6 +1917,7 @@
     var vu = null, pageLue = page;
     function montrer(p) {
       pageLue = p;
+      noterPageCours(m, k, p);
       var ch = (m.chapitres || []).filter(function (x) { return x.cours === k && (x.notions || []).length && p >= x.debut && p <= x.fin; })[0] || null;
       var cle = ch ? ch.id + '|' + ch.notions.join('|') : '';
       if (cle === vu) return;
@@ -2040,6 +2153,7 @@
   function pageChapitre(m, i, section) {
     var chaps = chapitresDe(m), c = chaps[i];
     if (!c) return aller('#/m/' + m.id);
+    noterChapitre(m, i);
     entete(c.titre, true);
     var prof = c.cours >= 0 ? m.cours[c.cours] : null;
     if (prof) boutonClaude(m, prof, c.titre, c.seul ? [] : [c.debut, c.fin]);
