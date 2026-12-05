@@ -177,7 +177,7 @@
   function scinder(m, k, page, g) {
     g = g || 'cours';
     var c = (m[g] || [])[k];
-    if (!c || !(c.fichier || c.original)) return;
+    if (!c || !(c.fichier || c.original || c.md)) return;
     var fichierDoc = c.fichier || c.original, cleDoc = g + ':' + k;
     var droite = vue.querySelector('.volet.cours');
     if (!droite) {
@@ -203,8 +203,14 @@
     }
     droite.dataset.k = cleDoc;
     var fixe = vue.querySelector('.scinde.fixe');
-    droite.innerHTML = '<div class="barre-volet"><strong>' + esc(c.titre) + '</strong> · <span>p. ' + page + '</span><button class="icone" id="fermer-scinde" aria-label="Fermer" title="' + (fixe ? 'Revenir à mon manuscrit' : 'Fermer') + '">' + (fixe ? '↩' : '✕') + '</button></div><div class="pdf"></div>';
-    afficherPdf(droite.querySelector('.pdf'), fichierDoc, fichierDoc, +page);
+    droite.innerHTML = '<div class="barre-volet"><strong>' + esc(c.titre) + '</strong>' + (fichierDoc ? ' · <span>p. ' + page + '</span>' : '') + '<button class="icone" id="fermer-scinde" aria-label="Fermer" title="' + (fixe ? 'Revenir à mon manuscrit' : 'Fermer') + '">' + (fixe ? '↩' : '✕') + '</button></div>' +
+      (fichierDoc ? '<div class="pdf"></div>' : '<article class="contenu">' + (c.genere ? '<p><span class="pastille">générée</span></p>' : '') + lierRefs(rendre(c.md), m) + '</article>');
+    if (fichierDoc) afficherPdf(droite.querySelector('.pdf'), fichierDoc, fichierDoc, +page);
+    else {  // correction en texte (générée par Claude) : pas de pages, un bouton pour l'imprimer
+      droite.querySelector('#fermer-scinde').insertAdjacentHTML('beforebegin', '<button class="icone" id="imprimer-volet" title="Imprimer en PDF" aria-label="Imprimer en PDF">⎙</button>');
+      droite.querySelector('#imprimer-volet').onclick = function () { imprimer(droite.querySelector('.contenu')); };
+      diagrammes(droite);
+    }
     document.getElementById('fermer-scinde').onclick = function () {
       if (vue.querySelector('.scinde.fixe')) return route();
       var g = vue.querySelector('.volet.fiche'), y = g.scrollTop;
@@ -1524,9 +1530,11 @@
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
       vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') +
-        menuDoc([outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
-        (genre === 'corrections' ? feuillesCorrigees(m, i) : ''));
+        menuDoc([d.fichier || !aTexte ? '' : '<button id="imprimer-doc">Imprimer en PDF</button>', outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+        (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + (d.genere ? '<p><span class="pastille">générée</span> par Claude : vérifie-la avec le cours.</p>' : ''));
       brancherCorrection(m);
+      var bi = document.getElementById('imprimer-doc');
+      if (bi) bi.onclick = function () { bi.closest('details').open = false; imprimer(vue.querySelector('article.contenu')); };
       diagrammes(vue);
       var bc = document.getElementById('voir-corrige');
       if (bc) bc.onclick = function () {
@@ -1673,10 +1681,43 @@
   }
   function boutonCorrection(m, chemin) {
     var l = correctionsDe(m, chemin);
-    return l.length ? '<button class="bouton" id="voir-correction" data-k="' + l.join(',') + '">Afficher la correction' + (l.length > 1 ? ' (' + l.length + ')' : '') + '</button>' : '';
+    return l.length ? '<button class="bouton" id="voir-correction" data-k="' + l.join(',') + '">Afficher la correction' + (l.length > 1 ? ' (' + l.length + ')' : '') + '</button>'
+      : APPLI_PC && chemin && /\.(pdf|docx|pptx|doc|ppt)$/i.test(chemin) ? '<button class="bouton second" id="generer-correction" data-f="' + esc(chemin) + '">Générer une correction</button><div id="gen-correction" class="meta"></div>' : '';
+  }
+  // Pas encore de correction : Claude l'écrit d'après les corrections fournies, les TD/TP du chapitre puis le cours (textes .md, jamais les PDF).
+  function brancherGenererCorrection(m) {
+    var b = document.getElementById('generer-correction'), z = document.getElementById('gen-correction');
+    if (!b) return;
+    fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (j) {
+      var e = (j.estimations || {}).correction;
+      if (e && !b.disabled) b.title = texteCout(e);
+      if (e && !b.disabled) z.textContent = texteCout(e);
+    }).catch(function () {});
+    b.onclick = function () {
+      b.disabled = true;
+      z.innerHTML = barreAvance({ titre: 'la correction' });
+      posterJson('/api/claude/corriger?m=' + encodeURIComponent(m.chemin), { fichier: b.dataset.f }).then(function (j) {
+        return suivreTache(j.tache, function (ev) {
+          if (ev.type === 'erreur') z.textContent = ev.texte;
+          else if (ev.type === 'fin') {
+            if (ev.etat === 'fini') { bandeauClaude('<strong>Correction prête</strong>', 8000); rechargerDonnees(); }
+            else { b.disabled = false; z.textContent = z.textContent || 'Arrêtée avant la fin.'; }
+          }
+        });
+      }).catch(function (e) { b.disabled = false; z.textContent = 'Pas lancée : ' + e.message; });
+    };
+  }
+  // Imprimer en PDF (Windows : « Microsoft Print to PDF ») seulement ce texte, pas le reste de la page.
+  function imprimer(el) {
+    el.classList.add('a-imprimer');
+    document.body.classList.add('impression');
+    window.print();
+    el.classList.remove('a-imprimer');
+    document.body.classList.remove('impression');
   }
   // Écran partagé : la feuille à gauche, la correction à droite ; s'il y en a plusieurs, on choisit d'abord.
   function brancherCorrection(m) {
+    brancherGenererCorrection(m);
     var b = document.getElementById('voir-correction');
     if (!b) return;
     b.onclick = function () {
@@ -1721,7 +1762,7 @@
     if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
     else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
-    else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = 'Correction'; }
+    else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
     return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
       voirArchives ? [] : fichiersDoc(it.g, d), d.titre);

@@ -557,3 +557,10 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 svg.fleches { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; color: var(--accent-texte); }
 svg.fleches path { fill: none; stroke: currentColor; stroke-width: 1.6; }
 svg.fleches text { fill: var(--encre); font-size: 13px; font-style: italic; paint-order: stroke; stroke: var(--feuille); stroke-width: 4px; stroke-linejoin: round; }
+/* Imprimer en PDF : seulement le texte choisi, sur fond blanc */
+@media print {
+  body.impression * { visibility: hidden; }
+  body.impression .a-imprimer, body.impression .a-imprimer * { visibility: visible; }
+  body.impression .a-imprimer { position: absolute; left: 0; top: 0; width: 100%; border: 0; background: #fff; color: #000; overflow: visible; }
+  body.impression .volet, body.impression .scinde, body.impression #page { overflow: visible !important; height: auto !important; }
+}

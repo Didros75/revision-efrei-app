@@ -163,7 +163,7 @@ def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: 
         f"Ce document est un cours MANUSCRIT, écrit à la main dans OneNote puis exporté en PDF : {pdf}.\n"
         f"Fais-en une transcription claire et FIDÈLE dans {md}.\n"
         + (f"Il correspond au chapitre « {chapitre_titre} »" + (f" du cours du prof (texte : {chapitre_texte})" if chapitre_texte else "") + " : sers-t'en pour comprendre ce qui est écrit.\n" if chapitre_titre else "")
-        + (f"Il traite des exercices de : {', '.join(str(dossier_matiere / e) for e in exos)} (lis-les pour savoir quel exercice est corrigé).\n" if exos else "")
+        + (f"Il traite des exercices de : {', '.join(str(extraits(dossier_matiere, e)) for e in exos)} (lis-les pour savoir quel exercice est corrigé).\n" if exos else "")
         + "Méthode : regarde les pages avec l'outil Read (paramètre pages, 20 pages au plus par lecture) pour voir l'écriture ; si le document est long, un sous-agent (outil Agent) par lot de pages, puis assemble.\n"
         "Règles :\n"
         "- au DÉBUT de chaque page du manuscrit, une ligne seule « [[page N]] » (N = numéro de page du PDF) : l'appli s'en sert pour faire défiler le manuscrit et la transcription ensemble ;\n"
@@ -357,7 +357,7 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
     q = quand or time.localtime()
     exporter = SCRIPTS / "exporter.py"
     ressources = (f"\nRessources à utiliser pour une partie des questions (mêmes types de calculs et de pièges ; ce ne sont pas du cours : ce sont des exercices) — "
-                  f"{' ; '.join(str(d / e) for e in exos)}. Ne recopie pas mot pour mot : inspire-toi de leurs types de questions, de leurs pièges et de leur niveau.") if exos else ""
+                  f"{' ; '.join(str(extraits(d, e)) for e in exos)} (textes extraits : sommaire.md puis parties, jamais les PDF). Ne recopie pas mot pour mot : inspire-toi de leurs types de questions, de leurs pièges et de leur niveau.") if exos else ""
     if typ == "fiche":
         taches = "\n".join(f"- « {c['titre']} » : texte du chapitre dans {c['texte']} ; fiche à écrire dans {d / 'Fiches' / ('Fiche - ' + propre(c['titre']) + '.md')}" for c in chaps)
         return (f"Fais une fiche de révision pour chacun de ces chapitres de « {m} », et seulement ceux-là :\n{taches}\n\n"
@@ -407,7 +407,7 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
     if typ == "de":
         base = d / "DE entraînement" / time.strftime("DE entraînement - %Y-%m-%d %Hh%M", q)
         sujet, corrige = base.with_name(base.name + ".md"), base.with_name(base.name + " - corrigé.md")
-        modele = (f"MODÈLE PRIORITAIRE — des sujets (DE, exercices) existent : {' ; '.join(str(d / e) for e in exos)}. Lis-les et imite-les fortement : même présentation, même structure "
+        modele = (f"MODÈLE PRIORITAIRE — des sujets (DE, exercices) existent : {' ; '.join(str(extraits(d, e)) for e in exos)} (textes extraits : sommaire.md puis parties, jamais les PDF). Lis-les et imite-les fortement : même présentation, même structure "
                   f"(nombre et type d'exercices), même style de questions, même niveau, même barème sur 20, adapté à {minutes} min et aux chapitres choisis.\n") if exos else \
                  "Il n'y a ni DE blanc ni exercices : invente un sujet réaliste de devoir sur ces chapitres (exercices progressifs, une question de cours, une application, un problème).\n"
         return (f"Prépare un DE d'entraînement de {minutes} minutes sur ces chapitres de « {m} » : {liste_chaps(chaps, 'texte : ')}.\n"
@@ -418,3 +418,34 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
                 f"Exporte le sujet en PDF avec : py \"{exporter}\" \"{sujet}\" (si l'export échoue, le .md suffit).\n"
                 "Pour finir : seulement « Sujet prêt. » Ne montre ni le sujet ni le corrigé.")
     raise ValueError(typ)
+
+
+def extraits(d: Path, rel: str) -> Path:
+    """Dossier du texte d'un document (sommaire.md + parties) : ce que Claude lit à la place du PDF."""
+    f = d / rel
+    return f.parent / "_extraits" / nom_extrait(f.stem)
+
+
+def sortie_correction(d: Path, feuille: str) -> Path:
+    return d / "Corrections" / (propre(Path(feuille).stem) + " - correction générée.md")
+
+
+def consigne_correction(d: Path, m: str, feuille: str, corrections: list[str], autres: list[str], chap_textes: list[str]) -> str:
+    """Correction détaillée d'une feuille d'exercices ou d'un DE. Ne lit que des textes extraits (.md), jamais les PDF."""
+    def liste(rels):
+        return " ; ".join(str(extraits(d, r)) for r in rels)
+    sources = ([f"1) corrections déjà fournies dans la matière (méthodes, notations, niveau de détail attendu) : {liste(corrections)}"] if corrections else []) \
+        + ([f"2) TD / TP / exercices du même chapitre : {liste(autres)}"] if autres else []) \
+        + ([f"3) le cours du chapitre : {' ; '.join(chap_textes)}"] if chap_textes else ["3) le cours : cherche le chapitre utile dans les dossiers _extraits de la matière"])
+    sortie = sortie_correction(d, feuille)
+    return (f"Écris la correction détaillée de la feuille « {Path(feuille).stem} » de « {m} ».\n"
+            f"Texte de la feuille : {extraits(d, feuille)} (lis sommaire.md, puis les parties). Ne lis JAMAIS de PDF : seulement les dossiers _extraits indiqués.\n"
+            "Sources, dans cet ordre de priorité :\n" + "\n".join(sources) + "\n"
+            f"Écris UNIQUEMENT le fichier {sortie} :\n"
+            f"# Correction — {Path(feuille).stem}\n"
+            "*Correction générée par Claude : vérifie-la avec le cours.*\n"
+            "puis, pour chaque exercice et chaque question, dans l'ordre de la feuille : ## Exercice N, ### Question, la méthode en une phrase, "
+            "les étapes du calcul ou du raisonnement (formules en LaTeX : $…$ ou $$…$$, aucune commande LaTeX hors des $), le résultat en gras, "
+            "le piège à éviter s'il y en a un, et la source [fichier, p. N] de la propriété utilisée. "
+            "Si tu n'es pas sûr d'une réponse, écris-le clairement (*à vérifier*) au lieu d'inventer.\n"
+            "Pour finir : seulement « Correction prête. »")

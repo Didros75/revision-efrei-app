@@ -55,8 +55,9 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - Pas de rattrapage des anciens manuscrits (ce sont des essais).
 - Plus tard (partage aux amis) : Gemini pour toutes les actions IA quand Claude n'est pas connecté.
 
-## 7. Génération
-- « Générer une correction » à côté des feuilles d'exercices et des DE. Priorité : corrections, TD et TP fournis ; puis les `.md` du cours. Étiquette « générée ».
+## 7. Génération (en cours)
+- ✅ « Générer une correction » sur une feuille d'exercices ou un DE sans correction (appli PC). Claude lit les textes `_extraits` (jamais les PDF) : corrections fournies, puis TD/TP du même chapitre, puis le cours du chapitre. Il écrit `Corrections/<feuille> - correction générée.md` ; le serveur la relie à la feuille (`_liens.json`, `genere: true`). Affichée à côté de la feuille, étiquette « générée », bouton ⎙ « Imprimer en PDF ». Coût « ≈ N % » affiché dès la première mesure.
+- ✅ QCM, DE blancs, transcriptions : les exercices modèles sont aussi lus dans `_extraits`, plus en PDF.
 - Fiches d'exercices d'entraînement par chapitre, avec indications libres. S'inspirent d'anciens DE, CE et exercices, valeurs changées, correction jointe, lien vers l'exercice source. Rangées dans Exercices avec l'étiquette « généré ».
 - Format : `.md` affiché dans l'appli (formules rendues), bouton « Imprimer en PDF ».
 

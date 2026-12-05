@@ -480,6 +480,40 @@ def garder_version(racine: Path, c: dict):
     return 200, {"ok": True}
 
 
+def corriger(d: Path, m: str, feuille: str):
+    """« Générer une correction » d'une feuille d'exercices ou d'un DE : Claude écrit Corrections/<feuille> - correction générée.md,
+    puis le serveur (pas Claude) la relie à la feuille dans _liens.json."""
+    f = (d / feuille).resolve()
+    if not (feuille and f.is_relative_to(d.resolve()) and f.is_file() and f.suffix.lower() in site_revision.DOCS
+            and not any(x.startswith("_") for x in f.relative_to(d.resolve()).parts)):
+        return 400, {"ok": False, "erreur": "feuille introuvable"}
+    feuille = f.relative_to(d.resolve()).as_posix()
+    if not (claude_appli.extraits(d, feuille) / "sommaire.md").exists():  # texte pas encore extrait : on le fait (0 token)
+        subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
+    mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
+    liens = lire_liens(d) or {}
+    docs = liens.get("documents") if isinstance(liens.get("documents"), dict) else {}
+    chap = (docs.get(feuille) or {}).get("chapitre", "") if isinstance(docs.get(feuille), dict) else ""
+    corrections = [c["chemin"] for c in mat.get("corrections", []) if c.get("fichier") and not (docs.get(c["chemin"]) or {}).get("genere")][:6]
+    autres = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and e["chemin"] != feuille
+              and chap and (docs.get(e["chemin"]) or {}).get("chapitre") == chap][:6]
+    chap_textes = [t for t in (claude_appli.texte_du_chapitre(d, p) for p in parties_du_chapitre(m, chap)) if t] if chap else []
+    sortie = claude_appli.sortie_correction(d, feuille)
+    rel_sortie = sortie.relative_to(d).as_posix()
+
+    def fin(t):
+        if not sortie.exists():
+            return
+        with _verrou:
+            l = lire_liens(d)
+            if l is not None:
+                l.setdefault("documents", {})[rel_sortie] = {"corrige": [feuille], "genere": True}
+                ecrire_liens(d, l)
+
+    consigne = claude_appli.consigne_correction(d, m, feuille, corrections, autres, chap_textes)
+    return 200, {"ok": True, "tache": claude_appli.lancer("correction", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
+
+
 def lire_json(h, limite=100_000):
     taille = int(h.headers.get("Content-Length") or 0)
     if not 0 < taille <= limite:
@@ -495,7 +529,7 @@ def route_claude(h, chemin: str, racine: Path):
     m = (q.get("m") or [""])[0]
     if chemin == "/api/claude/etat":
         return 200, {"connecte": (Path.home() / ".claude" / ".credentials.json").exists(),
-                     "estimations": {a: claude_appli.estimation(a) for a in ("transcrire", "chat", "chat-long", *claude_appli.TYPES_GENERES)}}
+                     "estimations": {a: claude_appli.estimation(a) for a in ("transcrire", "chat", "chat-long", "correction", *claude_appli.TYPES_GENERES)}}
     if chemin == "/api/claude/connexion" and h.command == "POST":
         import claude_agent_sdk
         cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude.exe"
@@ -516,6 +550,11 @@ def route_claude(h, chemin: str, racine: Path):
     if chemin == "/api/claude/conversation":
         c = claude_appli.lire_conversation(d, (q.get("id") or [""])[0])
         return (200, c) if c else (404, {"ok": False})
+    if chemin == "/api/claude/corriger" and h.command == "POST":
+        try:
+            return corriger(d, m, str(lire_json(h, 5000)["fichier"]))
+        except (ValueError, KeyError, TypeError):
+            return 400, {"ok": False, "erreur": "demande illisible"}
     if chemin == "/api/claude/generer" and h.command == "POST":
         try:
             corps = lire_json(h)

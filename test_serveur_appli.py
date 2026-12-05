@@ -242,7 +242,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(poster("/api/archiver", {"chemin": chemin, "archive": True}), 200, chemin)
             self.assertEqual(poster("/api/archiver", {"chemin": "Ingé 1/Maths", "archive": False}), 200)
             self.assertEqual(serveur_appli.lire_archives(racine), ["Ingé 1", "Ingé 1/Maths/Crypto/DE/td.pdf"])
-            for mauvais in ("..", "Ingé 1/../..", "C:/Windows", "Ingé 1/absent", "", "Ingé 1\.."):
+            for mauvais in ("..", "Ingé 1/../..", "C:/Windows", "Ingé 1/absent", "", r"Ingé 1\.."):
                 self.assertEqual(poster("/api/archiver", {"chemin": mauvais, "archive": True}), 400, mauvais)
 
             m = "Ingé 1/Maths/Crypto"
@@ -276,6 +276,42 @@ class Tests(unittest.TestCase):
             serveur_appli.traiter(h, "/api/document", racine)
             liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
             self.assertEqual(liens["documents"]["Corrections/Corrigé TD.pdf"], {"chapitre": "", "corrige": ["DE/td2.pdf"]})
+
+    def test_generer_une_correction(self):
+        import json, tempfile
+        import claude_appli
+        import site_revision
+        from pypdf import PdfWriter
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "Cours" / "P2" / "Maths" / "Algo"
+            (d / "DE").mkdir(parents=True)
+            w = PdfWriter()
+            w.add_blank_page(200, 200)
+            w.write(str(d / "DE" / "TD1.pdf"))
+            for mauvais in ("../x.pdf", "DE/absent.pdf", "DE/_extraits/TD1/sommaire.md"):
+                self.assertEqual(serveur_appli.corriger(d, "P2/Maths/Algo", mauvais)[0], 400, mauvais)
+            lances, vrai = [], claude_appli.lancer
+            claude_appli.lancer = lambda action, prompt, ctx, cwd, session, fin=None: lances.append((action, prompt, fin)) or "t1"
+            try:
+                self.assertEqual(serveur_appli.corriger(d, "P2/Maths/Algo", "DE/TD1.pdf")[0], 200)
+            finally:
+                claude_appli.lancer = vrai
+            action, prompt, fin = lances[0]
+            self.assertEqual(action, "correction")
+            self.assertIn(str(d / "DE" / "_extraits" / "TD1"), prompt)  # le texte extrait de la feuille, fait au besoin
+            self.assertTrue((d / "DE" / "_extraits" / "TD1" / "sommaire.md").exists())
+            self.assertNotIn(".pdf", prompt)  # jamais un PDF à relire
+            fin({})  # Claude n'a rien écrit : rien n'est relié
+            self.assertFalse((d / "_liens.json").exists())
+            sortie = d / "Corrections" / "TD1 - correction générée.md"
+            sortie.parent.mkdir()
+            sortie.write_text("# Correction\n\n$x=1$", encoding="utf-8")
+            fin({})
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["documents"]["Corrections/TD1 - correction générée.md"], {"corrige": ["DE/TD1.pdf"], "genere": True})
+            c = site_revision.matiere(d, Path(t) / "sortie")["corrections"]
+            self.assertEqual([(x["chemin"], x["fichier"], x["genere"], x["corrige"], x["md"][:12]) for x in c],
+                             [("Corrections/TD1 - correction générée.md", "", True, ["DE/TD1.pdf"], "# Correction")])
 
     def test_corbeille_fiche_sans_extension(self):
         import json, tempfile

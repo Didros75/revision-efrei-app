@@ -261,11 +261,13 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
     docs = liens.get("documents") if isinstance(liens.get("documents"), dict) else {}
     for p in sorted((dossier / "Corrections").glob("*")) if (dossier / "Corrections").is_dir() else []:
         rel = p.relative_to(dossier).as_posix()
-        if p.suffix.lower() not in DOCS or p.name.startswith(("~$", ".")) or rel in cache:
+        if p.suffix.lower() not in DOCS | {".md"} or p.name.startswith(("~$", ".")) or rel in cache:
             continue
-        corrige = (docs.get(rel) or {}).get("corrige") if isinstance(docs.get(rel), dict) else []
-        res["corrections"].append({"titre": p.stem.strip().rstrip(". "), "chemin": rel, "fichier": en_pdf(p, sortie / "files" / m_slug / "corrections", sortie),
-                                   "md": texte_extrait(p), "corrige": [x for x in corrige or [] if isinstance(x, str) and x not in cache]})
+        lien = docs.get(rel) if isinstance(docs.get(rel), dict) else {}
+        texte = p.suffix.lower() == ".md"  # correction générée par Claude : affichée en texte (formules rendues), pas de PDF
+        res["corrections"].append({"titre": p.stem.strip().rstrip(". "), "chemin": rel, "fichier": "" if texte else en_pdf(p, sortie / "files" / m_slug / "corrections", sortie),
+                                   "md": lire(p) if texte else texte_extrait(p), "genere": bool(lien.get("genere")),
+                                   "corrige": [x for x in lien.get("corrige") or [] if isinstance(x, str) and x not in cache]})
     # Liens (chapitre, exercices) choisis au dépôt, et chapitres créés à la main.
     res["liens"] = liens.get("documents", {}) if isinstance(liens.get("documents"), dict) else {}
     if cache:  # site public : aucun chemin de document privé, ni comme document lié, ni comme exercice lié
