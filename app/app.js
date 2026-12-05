@@ -137,7 +137,8 @@
   }
 
   // ---------- références « [cours.pdf, p. 12] » : cliquables, ouvrent le cours à la page ----------
-  var RE_REF = /\[([^\[\]<>]{2,160}?),\s*(?:p\.|pp\.|pages?|diapos?|slides?)\s*(\d+)(?:\s*[-–]\s*\d+)?\]/gi;
+  // « p. 12 », « p. 12-14 », « p. 17, 26 » : le lien ouvre la première page citée.
+  var RE_REF = /\[([^\[\]<>]{2,160}?),\s*(?:p\.|pp\.|pages?|diapos?|slides?)\s*(\d+)((?:\s*(?:[-–,]|et)\s*\d+)*)\]/gi;
   function cleNom(t) { return sansAccent(String(t).replace(/&amp;/g, '&')).replace(/\.(pdf|pptx?|docx?)$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
   function trouverCours(m, nom) {
     var n = cleNom(nom), l = m.cours || [];
@@ -157,9 +158,12 @@
     return null;
   }
   function lierRefs(html, m) {
-    return html.replace(RE_REF, function (tout, nom, page) {
+    return html.replace(RE_REF, function (tout, nom, page, suite) {
       var d = trouverDoc(m, nom);
-      return !d ? tout : '<a class="ref" href="#" data-g="' + d.g + '" data-c="' + d.k + '" data-p="' + page + '" title="Ouvrir à cette page, à côté">' + tout + '</a>';
+      if (!d) return tout;
+      // Texte court : « cours p. 26 » (le nom du document est dans l'info-bulle).
+      var court = { cours: 'cours', exercices: 'exercice', mesCours: 'mon cours' }[d.g] + ' p. ' + page + suite.replace(/\s+/g, ' ');
+      return '<a class="ref" href="#" data-g="' + d.g + '" data-c="' + d.k + '" data-p="' + page + '" title="' + nom + ' : ouvrir à cette page, à côté">' + court + '</a>';
     });
   }
   function pagesCitees(m, md, cours) {
