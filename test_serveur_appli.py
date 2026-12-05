@@ -350,6 +350,22 @@ class Tests(unittest.TestCase):
         finally:
             shutil.rmtree(racine, ignore_errors=True)
 
+    def test_exercices_generes(self):
+        import tempfile
+        import site_revision
+        import claude_appli
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "Algo"
+            (d / "Exercices générés").mkdir(parents=True)
+            (d / "Exercices générés" / "Exercices - 2026-12-06 10h00.md").write_text("# Ex\n\n## Exercice 1", encoding="utf-8")
+            (d / "Exercices générés" / "Exercices - 2026-12-06 10h00 - corrigé.md").write_text("# Corrigé", encoding="utf-8")
+            e = site_revision.matiere(d, Path(t) / "sortie")["exercices"]
+            self.assertEqual([(x["chemin"], x["genere"], x["corrige"]) for x in e], [("Exercices générés/Exercices - 2026-12-06 10h00", True, "# Corrigé")])
+            consigne = claude_appli.consigne_generer("exos", d, "Algo", [{"cle": "c", "titre": "EV", "texte": "t.md"}], ["DE/TD1.pdf"], n=4, demande="du rang")
+            self.assertIn(str(d / "DE" / "_extraits" / "TD1"), consigne)
+            self.assertNotIn("TD1.pdf", consigne)
+            self.assertIn("du rang", consigne)
+
     def test_corbeille_fiche_sans_extension(self):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:

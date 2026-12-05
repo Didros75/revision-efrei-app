@@ -17,7 +17,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Ressources"}
+OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Ressources", "Exercices générés"}
 NOM_EXPLICITE_MAJ = re.compile(r"(^|[^A-Za-z])(DE|DS|DST|CE|TD|TP)([^A-Za-z]|$)")
 NOM_EXPLICITE = re.compile(
     r"(devoir|examen|exam([^a-z]|$)|mock|mid ?term|partiel|annale|contr[ôo]le|interro|exercices?|exercises?|^exos?([^a-z]|$)|[^a-z]exos?([^a-z]|$))",
@@ -261,6 +261,13 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
         if f.with_suffix(".pdf").exists():
             blanc["fichier"] = en_pdf(f.with_suffix(".pdf"), sortie / "files" / m_slug / "de-blancs", sortie)
         res["exercices"].append(blanc)
+    # Exercices d'entraînement générés par Claude (Exercices générés) : feuille + corrigé, les plus récents d'abord.
+    for f in sorted((dossier / "Exercices générés").glob("*.md"), reverse=True):
+        if f.stem.endswith(" - corrigé") or f"Exercices générés/{f.stem}" in cache:
+            continue
+        corrige = f.with_name(f.stem + " - corrigé.md")
+        res["exercices"].append({"titre": f.stem, "md": lire(f), "corrige": lire(corrige) if corrige.exists() else "", "genere": True,
+                                 "chemin": f"Exercices générés/{f.stem}"})
     # Exercices et DE : dossier DE, plus les fichiers au nom explicite rangés ailleurs.
     candidats = [p for p in (dossier / "DE").glob("*") if p.suffix.lower() in DOCS]
     for sous in [dossier] + [d for d in dossier.iterdir() if d.is_dir() and d.name not in OUTILS and not d.name.startswith(("_", "."))]:

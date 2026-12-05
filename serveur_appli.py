@@ -173,7 +173,7 @@ AJOUTS = {
     "fiche": ("Fiches", {".pdf", ".docx"}),
     "correction": ("Corrections", {".pdf", ".docx", ".pptx"}),
 }
-OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Ressources"}
+OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Ressources", "Exercices générés"}
 IMPORTER = Path(site_revision.__file__).with_name("importer.py")
 
 
@@ -507,7 +507,7 @@ def corriger(d: Path, m: str, feuille: str):
     docs = liens.get("documents") if isinstance(liens.get("documents"), dict) else {}
     chap = (docs.get(feuille) or {}).get("chapitre", "") if isinstance(docs.get(feuille), dict) else ""
     corrections = [c["chemin"] for c in mat.get("corrections", []) if c.get("fichier") and not (docs.get(c["chemin"]) or {}).get("genere")][:6]
-    autres = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and e["chemin"] != feuille
+    autres = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and not e.get("genere") and e["chemin"] != feuille
               and chap and (docs.get(e["chemin"]) or {}).get("chapitre") == chap][:6]
     chap_textes = [t for t in (claude_appli.texte_du_chapitre(d, p) for p in parties_du_chapitre(m, chap)) if t] if chap else []
     sortie = claude_appli.sortie_correction(d, feuille)
@@ -584,7 +584,7 @@ def route_claude(h, chemin: str, racine: Path):
         if not chaps:
             return 400, {"ok": False, "erreur": "ces chapitres n'ont pas de texte extrait (« Préparer pour le mode »)"}
         mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
-        exos = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc")][:8]
+        exos = [e["chemin"] for e in mat.get("exercices", []) if e.get("chemin") and not e.get("blanc") and not e.get("genere")][:8]
         consigne = claude_appli.consigne_generer(typ, d, m, chaps, exos, n=n, niveau=niveau, minutes=minutes, demande=str(corps.get("demande") or "").strip()[:1000])
         return 200, {"ok": True, "tache": claude_appli.lancer(typ, consigne, claude_appli.contexte_cours(m, d, cles, titres), d, None)}
     if chemin == "/api/claude/message" and h.command == "POST":

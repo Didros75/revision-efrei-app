@@ -1195,9 +1195,10 @@
       corps.innerHTML = liste(m.cours.map(function (c, k) { return tuileDoc(m, { g: 'cours', k: k }); }), 'Pas encore de support du prof dans cette matière.');
       return;
     }
-    corps.innerHTML = liste(sujetsProf(m).map(function (it) { return tuileDoc(m, it); })
+    corps.innerHTML = barreCreer([['exos', 'Générer des exercices']]) + liste(sujetsProf(m).map(function (it) { return tuileDoc(m, it); })
       .concat(m.copies.map(function (c, k) { return tuileDoc(m, { g: 'copies', k: k }); })), 'Pas encore de sujet d’exercices, de TP ou de DE dans cette matière.') +
       ((m.corrections || []).length ? '<h2 class="rubrique">Corrections</h2>' + liste(m.corrections.map(function (c, k) { return tuileDoc(m, { g: 'corrections', k: k }); }), '') : '');
+    brancherCreer(corps);
   }
 
   // Tout : un chapitre replié par ligne ; dedans, cours du prof, mes cours et exercices séparés par des traits.
@@ -1692,7 +1693,7 @@
   function fichiersDoc(g, d) {
     if (!d.chemin) return [];
     if (g === 'mesCours') return [d.chemin].concat(d.manuscrit && d.md ? ['Mes cours/' + d.titre + '.md'] : []);
-    if (g === 'exercices' && d.blanc) return [d.chemin].concat(d.corrige ? [d.chemin + ' - corrigé'] : []);
+    if (g === 'exercices' && (d.blanc || d.genere)) return [d.chemin].concat(d.corrige ? [d.chemin + ' - corrigé'] : []);
     return [d.chemin];
   }
   vue.addEventListener('click', function (e) {
@@ -1720,9 +1721,9 @@
     entete(d.titre, true);
     var citeC = premierCoursCite(m, d.md);
     boutonClaude(m, citeC, d.titre, citeC ? pagesCitees(m, d.md, citeC) : []);
-    var aTexte = d.md && d.md.trim() && (genre !== 'exercices' || d.blanc);
+    var aTexte = d.md && d.md.trim() && (genre !== 'exercices' || d.blanc || d.genere);
     var aRefs = aTexte && (m.cours || []).length && premierCoursCite(m, d.md);
-    if (!d.fichier || aRefs || d.blanc) {
+    if (!d.fichier || aRefs || d.blanc || d.genere) {
       // Une fiche qui cite le cours s'ouvre en texte : ses références « [cours, p. N] » ouvrent le cours à côté.
       vue.innerHTML = aTexte ? (aRefs ? '<p class="info">Touche une référence [cours, p. N] pour ouvrir le cours à la page, à côté de la fiche.</p>' : '') +
         '<article class="contenu">' + lierRefs(rendre(d.md), m) + '</article>' +
@@ -1967,7 +1968,7 @@
     extra = it.extra || extra;
     if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
     else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
-    else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
+    else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : d.genere ? 'Exercices générés (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
     return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
@@ -2850,7 +2851,7 @@
       'Quand je dis « pause » ou à la fin : bilan (ce que je maîtrise, ce qu’il faut revoir), et ajoute ce qui reste à revoir au fichier a-revoir.md du dossier de la matière.';
     document.getElementById('pc-form').requestSubmit();
   }
-  var ACTIONS = { prof: 'Mode Prof', ressource: 'Créer un schéma ou un graphe', fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
+  var ACTIONS = { exos: 'Générer des exercices', prof: 'Mode Prof', ressource: 'Créer un schéma ou un graphe', fiche: 'Créer une fiche', cartes: 'Créer des cartes', resume: 'Créer un résumé', qcm: 'Créer un QCM', de: 'Créer un DE blanc' };
   var pcAction = document.getElementById('pc-action');
   function selectOptions(id, valeurs, choisie) {
     return '<select id="' + id + '">' + valeurs.map(function (v) { return '<option' + (String(v[0]) === String(choisie) ? ' selected' : '') + ' value="' + v[0] + '">' + v[1] + '</option>'; }).join('') + '</select>';
@@ -2865,6 +2866,7 @@
       var opts = type === 'qcm' ? selectOptions('pa-n', [[5, '5 questions'], [10, '10 questions'], [20, '20 questions']], 10) + selectOptions('pa-niveau', [['Facile', 'Facile'], ['Moyen', 'Moyen'], ['Difficile', 'Difficile']], 'Moyen')
         : type === 'cartes' ? selectOptions('pa-n', [[10, '≈ 10 cartes par chapitre'], [20, '≈ 20 cartes par chapitre'], [30, '≈ 30 cartes par chapitre']], 20)
         : type === 'de' ? selectOptions('pa-minutes', [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']], 60)
+        : type === 'exos' ? selectOptions('pa-n', [[4, '4 exercices'], [6, '6 exercices'], [10, '10 exercices']], 6) + '<input id="pa-demande" placeholder="Indications (facultatif) : ex. surtout des calculs de rang">'
         : type === 'ressource' ? '<input id="pa-demande" placeholder="Quoi ? (ex. graphe de x² et de sa dérivée, schéma des sous-espaces)">'
         : type === 'prof' ? selectOptions('pa-perimetre', [['tout', 'Apprendre tout le chapitre'], ['essentiel', 'Réviser l’essentiel'], ['partie', 'Une partie précise']], 'tout') +
           '<input id="pa-partie" placeholder="Laquelle ? (ex. base d’un espace vectoriel)" hidden>' : '';
@@ -2899,7 +2901,7 @@
           else if (ev.type === 'outil' || ev.type === 'refus') outils.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(ev.texte) + '</li>');
           else if (ev.type === 'erreur') zoneTexte.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
           else if (ev.type === 'fin') {
-            rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + (ev.etat === 'fini' ? 'Prêt : il apparaît dans ' + (type === 'qcm' || type === 'de' ? 'Entraînements' : 'Révisions') + '. ' : '') + texteCout(ev.cout || 0) + '</p>');
+            rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + (ev.etat === 'fini' ? 'Prêt : il apparaît dans ' + (type === 'qcm' || type === 'de' ? 'Entraînements' : type === 'exos' ? 'Exercices' : 'Révisions') + '. ' : '') + texteCout(ev.cout || 0) + '</p>');
             if (ev.etat === 'fini') bandeauClaude('<strong>' + ACTIONS[type].replace('Créer', 'Prêt :') + '</strong>', 8000);
           }
           pcMessages.scrollTop = pcMessages.scrollHeight;

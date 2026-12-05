@@ -340,7 +340,7 @@ NIVEAUX = {
     "Moyen": "compréhension et liens entre notions, distracteurs = confusions classiques entre notions proches",
     "Difficile": "application, calcul ou raisonnement en plusieurs étapes, distracteurs = erreurs typiques d'étudiant (signe, condition oubliée, formule voisine)",
 }
-TYPES_GENERES = ("fiche", "cartes", "resume", "qcm", "de", "ressource")
+TYPES_GENERES = ("fiche", "cartes", "resume", "qcm", "de", "ressource", "exos")
 
 
 def propre(s: str) -> str:
@@ -358,6 +358,21 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
     exporter = SCRIPTS / "exporter.py"
     ressources = (f"\nRessources à utiliser pour une partie des questions (mêmes types de calculs et de pièges ; ce ne sont pas du cours : ce sont des exercices) — "
                   f"{' ; '.join(str(extraits(d, e)) for e in exos)} (textes extraits : sommaire.md puis parties, jamais les PDF). Ne recopie pas mot pour mot : inspire-toi de leurs types de questions, de leurs pièges et de leur niveau.") if exos else ""
+    if typ == "exos":
+        n = n or 6
+        base = d / "Exercices générés" / time.strftime("Exercices - %Y-%m-%d %Hh%M", q)
+        sujet, corrige = base.with_name(base.name + ".md"), base.with_name(base.name + " - corrigé.md")
+        modeles = (f"Modèles (anciens DE, CE, TD, exercices du prof) : {' ; '.join(str(extraits(d, e)) for e in exos)} (textes extraits : sommaire.md puis parties, jamais les PDF). "
+                   "Inspire-toi de leurs types de questions, de leurs pièges et de leur niveau, mais CHANGE les valeurs et les énoncés : jamais une copie.\n") if exos else \
+                  "Il n'y a pas encore d'exercices du prof : invente des exercices de niveau contrôle, à partir du cours.\n"
+        return (f"Prépare une feuille de {n} exercices d'entraînement sur ces chapitres de « {m} » : {liste_chaps(chaps, 'texte : ')}.\n"
+                + (f"Indications de Melvin : {demande}\n" if demande else "")
+                + modeles
+                + "Méthode : un sous-agent (outil Agent) lit les documents et écrit deux fichiers :\n"
+                f"1) la FEUILLE dans {sujet} : « # Exercices d'entraînement — <chapitres> », puis les exercices numérotés (## Exercice N), du plus simple au plus dur, "
+                "sans réponse ; sous chaque exercice inspiré d'un modèle, une ligne *(inspiré de : <fichier>, exercice N)* ;\n"
+                f"2) le CORRIGÉ dans {corrige} : pour chaque question, la méthode en une phrase, les étapes, le résultat en gras, le piège à éviter, la source [fichier, p. N] de la propriété utilisée.\n"
+                "Formules en LaTeX ($…$ ou $$…$$), aucune commande LaTeX hors des $. Pour finir : seulement « Exercices prêts. »")
     if typ == "ressource":
         dossier_r = d / "Ressources"
         return (f"Crée une ou plusieurs ressources visuelles (schéma, graphe, dessin) pour aider à comprendre ces chapitres de « {m} » : {liste_chaps(chaps, 'texte : ')}.\n"

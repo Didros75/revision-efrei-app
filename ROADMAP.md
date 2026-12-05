@@ -61,8 +61,9 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ Panneau Claude : un chapitre qui n'a que mes notes (sans cours du prof) se coche ; Claude lit alors mes transcriptions (clés `Mes cours|note|n`, comme le mod). Titre « chapitre — note », jamais deux fois le même.
 - ✅ Mode Prof (Révisions et panneau Claude) : mêmes règles que le mod ; tout le chapitre, l'essentiel ou une partie précise. Les schémas Mermaid s'affichent dans le chat.
 - ✅ Ressources : « Créer un schéma ou un graphe ». Claude écrit `Ressources/<notion> - <type>.md` (en-tête notion / chapitre / type). Schémas en Mermaid, graphes de fonctions tracés par l'appli (bloc `graphe` en JSON, expressions lues sans eval), dessins en SVG affichés comme image. Rubrique « Ressources » dans Révisions ; dans une fiche ou un résumé, la notion devient un lien qui ouvre une fenêtre avec toutes ses ressources (← →).
-- Fiches d'exercices d'entraînement par chapitre, avec indications libres. S'inspirent d'anciens DE, CE et exercices, valeurs changées, correction jointe, lien vers l'exercice source. Rangées dans Exercices avec l'étiquette « généré ».
-- Format : `.md` affiché dans l'appli (formules rendues), bouton « Imprimer en PDF ».
+- ✅ « Générer des exercices » (onglet Exercices) : 4, 6 ou 10 exercices sur les chapitres cochés, indications libres. Inspirés des anciens DE, CE, TD (lus dans `_extraits`), valeurs changées, ligne « inspiré de : … », corrigé joint. Rangés dans `Exercices générés/`, affichés dans Exercices avec l'étiquette « Exercices générés ».
+- ✅ Format : `.md` affiché dans l'appli (formules rendues), « Imprimer en PDF » pour les corrections générées.
+- À faire : « Imprimer en PDF » aussi pour les exercices générés et les fiches ; essai réel avec Claude (coût mesuré à la première fois).
 
 ## 8. Design
 - Maquettes rapides avec ui-ux-pro-max, puis dans Paramètres : plus de fonds (pastels, dégradés), styles de cartes, effets légers avec un interrupteur (et respect de « réduire les animations » de Windows).
