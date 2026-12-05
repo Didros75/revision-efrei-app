@@ -47,6 +47,10 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ « Transcrire » / « Retranscrire » avec l'IA choisie ; la version de l'autre IA reste à part (boutons Claude | Gemini) ; « Utiliser la version … » choisit celle que Claude lit.
 - ✅ Barre d'avancement ; icône en bas à droite : transcriptions en cours, et coupées (PC éteint, appli relancée, quota) à relancer ↻ ou annuler ✕.
 - ✅ Marques aussi dans les formules (couleur, entouré, souligné), couleurs rouge, bleu, vert, orange, violet.
+- ✅ L'IA ne relit jamais les PDF : la transcription `.md` est indexée telle quelle dans `_extraits` (plus de mise en PDF). Un PDF du prof ajouté (case « préparer ») est converti en Markdown caché par Gemini (`_extraits/<nom>/version_ia.txt`, gardé même si on ré-indexe) ; sans clé Gemini, texte brut du PDF (0 token).
+- ✅ « Transcrire » aussi pour un PDF posé directement dans Mes cours : il passe dans `Mes cours/_originaux`.
+- ✅ Menu « ⋯ » sous le haut de page ; l'appli s'ouvre en plein écran.
+- À faire si besoin : « Préparer pour l'IA » sur les cours déjà ajoutés (aujourd'hui : seulement à l'ajout).
 - Pas de rattrapage des anciens manuscrits (ce sont des essais).
 - Plus tard (partage aux amis) : Gemini pour toutes les actions IA quand Claude n'est pas connecté.
 

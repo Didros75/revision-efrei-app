@@ -130,6 +130,38 @@ class Tests(unittest.TestCase):
         self.assertEqual(serveur_appli.moteur_de(d / "Mes cours" / "_essais" / "EV (Claude).md"), "claude")
         self.assertFalse((d / "Mes cours" / "_essais" / "EV (Gemini).md").exists())
 
+    def test_cours_et_pdf_de_mes_cours(self):
+        import serveur_appli
+        import importer
+        racine = Path(self.t.name)
+        d = racine / "Cours" / "P2" / "Maths" / "Algo"
+        (d / "Cours").mkdir(parents=True)
+        (d / "Mes cours").mkdir()
+        pdf(2, d / "Cours" / "Ch1.pdf")
+        lances = []
+        vrai = g.lancer
+        g.lancer = lambda p, sortie, ctx, apres=None, cours=False: lances.append((sortie.relative_to(d).as_posix(), cours)) or "g1"
+        try:
+            # cours du prof : sa version Markdown (cachée, dans _extraits) est faite par Gemini
+            self.assertEqual(serveur_appli.convertir_cours(racine, {"m": "P2/Maths/Algo", "fichier": "Cours/Ch1.pdf"})[0], 200)
+            self.assertEqual(serveur_appli.convertir_cours(racine, {"m": "P2/Maths/Algo", "fichier": "../secret.pdf"})[0], 400)
+            self.assertEqual(serveur_appli.etat_transcriptions()[0]["genre"], "cours")
+            # un PDF posé directement dans Mes cours passe dans _originaux quand on le transcrit
+            pdf(1, d / "Mes cours" / "Notes.pdf")
+            (d / "_liens.json").write_text(json.dumps({"documents": {"Mes cours/Notes.pdf": {"chapitre": "c1"}}, "prives": ["Mes cours/Notes.pdf"]}), encoding="utf-8")
+            code, rep = serveur_appli.transcrire_manuscrit(racine, {"m": "P2/Maths/Algo", "fichier": "Mes cours/Notes.pdf", "moteur": "gemini"})
+        finally:
+            g.lancer = vrai
+        self.assertEqual((code, rep["fichier"]), (200, "Mes cours/_originaux/Notes.pdf"))
+        self.assertEqual(lances, [("Cours/_extraits/Ch1/version_ia.txt", True), ("Mes cours/Notes.md", False)])
+        liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+        self.assertEqual((liens["documents"], liens["prives"]), ({"Mes cours/_originaux/Notes.pdf": {"chapitre": "c1"}}, ["Mes cours/_originaux/Notes.pdf"]))
+        # l'indexation garde la version de l'IA, même relancée sans elle
+        importer.extraire(d / "Cours" / "Ch1.pdf", "[[page 1]]\n$x^2$ propre\n[[page 2]]\nfin")
+        importer.extraire(d / "Cours" / "Ch1.pdf")
+        texte = "".join(f.read_text(encoding="utf-8") for f in (d / "Cours" / "_extraits" / "Ch1").rglob("*.md"))
+        self.assertIn("$x^2$ propre", texte)
+
     def test_moteur(self):
         self.assertEqual(g.moteur(), "claude")  # pas de clé : Claude
         g.ecrire_config({"cle": "AIzaFAUSSECLE_pour_les_tests_9999", "modele": "m", "modeles": ["m"]})

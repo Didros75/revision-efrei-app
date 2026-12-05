@@ -48,7 +48,7 @@ if not pont_ok():
 
 # Notre propre identité dans la barre des tâches (sinon Windows regroupe la fenêtre avec Python).
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Efrei.RevisionEfrei")
-webview.create_window("MyStudies", f"http://127.0.0.1:{PORT}/app/", width=1280, height=860, min_size=(380, 500),
+webview.create_window("MyStudies", f"http://127.0.0.1:{PORT}/app/", width=1280, height=860, min_size=(380, 500), maximized=True,
                       text_select=True, zoomable=True, background_color="#22262D")
 DONNEES.mkdir(parents=True, exist_ok=True)
 webview.start(private_mode=False, storage_path=str(DONNEES), icon=str(ICI / "app" / "icone.ico"))

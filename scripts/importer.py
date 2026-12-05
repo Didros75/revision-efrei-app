@@ -219,13 +219,41 @@ def extraire_docx(f: Path):
     return morceaux, len(morceaux), None, plan
 
 
-def extraire(f: Path):
+PAGE_MD = re.compile(r"^\s*\[\[\s*page\s+(\d+)\s*\]\]\s*$", re.M | re.I)
+
+
+def morceaux_markdown(texte: str, source: str, n_pages: int = 0) -> list:
+    """Un Markdown déjà propre (transcription, ou conversion d'un PDF par Gemini) coupé en pages sur ses repères [[page N]] :
+    le texte que Claude lit garde les formules LaTeX telles quelles (pas de passage par un PDF)."""
+    bouts = PAGE_MD.split(texte)
+    pages = {}
+    for n, t in zip(bouts[1::2], bouts[2::2]):
+        pages[int(n)] = (pages.get(int(n), "") + "\n" + t).strip()
+    if not pages:
+        return [f"## Page 1  [source: {source}, p. 1]\n\n{texte.strip()}\n"]
+    return [f"## Page {i}  [source: {source}, p. {i}]\n\n{pages.get(i) or '(page vide)'}\n" for i in range(1, max(n_pages, max(pages)) + 1)]
+
+
+def extraire(f: Path, texte_md: str | None = None):
+    """texte_md : la version Markdown d'un PDF faite par une IA (remplace l'extraction brute du texte, qui abîme les formules)."""
     ext = f.suffix.lower()
     dossier_extraits = f.parent / "_extraits"
     dossier_extraits.mkdir(exist_ok=True)
     sortie = dossier_extraits / (nom_extrait(f.stem) + ".md")
+    version_ia = dossier_extraits / nom_extrait(f.stem) / "version_ia.txt"  # gardée : une ré-extraction ne revient pas au texte brut
+    if ext == ".pdf" and texte_md is None and version_ia.exists():
+        texte_md = version_ia.read_text(encoding="utf-8")
 
-    if ext == ".pdf":
+    if ext == ".md":  # transcription d'un manuscrit : citée avec le nom du manuscrit (le PDF de Mes cours/_originaux)
+        original = f.parent / "_originaux" / (f.stem + ".pdf")
+        morceaux = morceaux_markdown(f.read_text(encoding="utf-8"), original.name if original.exists() else f.name)
+        n, avert, plan = len(morceaux), None, []
+    elif ext == ".pdf" and texte_md:
+        from pypdf import PdfReader
+        lecteur = PdfReader(str(f))
+        morceaux = morceaux_markdown(texte_md, f.name, len(lecteur.pages))
+        n, avert, plan = len(morceaux), None, plan_signets_pdf(lecteur)
+    elif ext == ".pdf":
         morceaux, n, avert, plan = extraire_pdf(f)
     elif ext == ".pptx":
         morceaux, n, avert, plan = extraire_pptx(f)
@@ -247,6 +275,8 @@ def extraire(f: Path):
 
     ecrire_parties(f, morceaux, sortie)
     ecrire_chapitres(f, morceaux, plan or plan_par_titres(morceaux))
+    if ext == ".pdf" and texte_md:
+        version_ia.write_text(texte_md, encoding="utf-8")
     return n, avert
 
 

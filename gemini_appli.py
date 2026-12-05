@@ -41,6 +41,15 @@ Règles strictes :
 - Pas de phrase d'introduction ni de conclusion à toi : seulement la transcription."""
 
 
+CONSIGNE_COURS = r"""Tu convertis un cours TAPÉ (PDF d'un professeur : polycopié, diapos, TD) en Markdown fidèle, pour qu'une IA le relise plus tard sans le PDF.
+Règles strictes :
+- Recopie tout le texte, dans le même ordre, avec les mêmes titres, définitions, théorèmes, exemples, exercices et numéros. N'invente rien, ne résume pas.
+- Formules en LaTeX : $…$ dans le texte, $$…$$ seules sur leur ligne. Tableaux → tableaux Markdown. Code → blocs ```.
+- Figures et schémas : une ligne *[figure : ce qu'elle montre, en une phrase]* (ou un tableau / bloc ```mermaid si c'est un graphe simple).
+- Aucune commande LaTeX hors des $…$ ; accents écrits directement. Ignore les en-têtes et pieds de page répétés (nom de l'école, numéro de page).
+- Pas de phrase d'introduction ni de conclusion à toi : seulement le contenu."""
+
+
 class ErreurGemini(Exception):
     pass
 
@@ -152,8 +161,8 @@ def lots(pdf: Path) -> list[tuple[int, int, bytes]]:
     return res
 
 
-def generer(cle: str, modele: str, consigne: str, pdf: bytes, attente=time.sleep) -> str:
-    corps = {"system_instruction": {"parts": [{"text": CONSIGNE}]},
+def generer(cle: str, modele: str, consigne: str, pdf: bytes, attente=time.sleep, systeme: str = CONSIGNE) -> str:
+    corps = {"system_instruction": {"parts": [{"text": systeme}]},
              "contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(pdf).decode()}},
                                                      {"text": consigne}]}],
              "generationConfig": {"temperature": 0}}
@@ -181,15 +190,15 @@ def nettoyer(texte: str) -> str:
     return re.sub(r"\n```\s*$", "", t)
 
 
-def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=time.sleep) -> str:
+def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=time.sleep, systeme: str = CONSIGNE) -> str:
     morceaux = []
     tous = lots(pdf)
     for i, (a, b, donnees) in enumerate(tous, 1):
         ev({"type": "progres", "fait": i - 1, "total": len(tous)})  # barre d'avancement (par lot de pages)
-        consigne = (f"Ces pages sont les pages {a} à {b} du manuscrit.\n"
+        consigne = (f"Ces pages sont les pages {a} à {b} du document.\n"
                     f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
                     + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
-        t = nettoyer(generer(cle, modele, consigne, donnees, attente))
+        t = nettoyer(generer(cle, modele, consigne, donnees, attente, systeme))
         for n in range(a, b + 1):  # chaque repère doit y être, sinon le défilement synchronisé se décale
             if not re.search(rf"^\s*\[\[\s*page\s+{n}\s*\]\]\s*$", t, re.M | re.I):
                 t = (f"[[page {n}]]\n\n" + t) if n == a else t + f"\n\n[[page {n}]]\n\n*[page non séparée par Gemini : son contenu est peut-être au-dessus]*"
@@ -198,8 +207,9 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
     return "\n\n".join(morceaux)
 
 
-def lancer(pdf: Path, sortie: Path, contexte: str, apres=None) -> str:
-    """Transcrit en arrière-plan (même suivi que les tâches Claude : GET /api/taches/<id>). N'écrit `sortie` qu'à la fin."""
+def lancer(pdf: Path, sortie: Path, contexte: str, apres=None, cours: bool = False) -> str:
+    """Transcrit en arrière-plan (même suivi que les tâches Claude : GET /api/taches/<id>). N'écrit `sortie` qu'à la fin.
+    cours=True : un cours tapé du prof, converti en Markdown caché que l'IA relira (au lieu du PDF)."""
     c = lire_config()
     if not c.get("cle"):
         raise ErreurGemini("ajoute d'abord ta clé Google AI Studio dans Réglages")
@@ -210,13 +220,13 @@ def lancer(pdf: Path, sortie: Path, contexte: str, apres=None) -> str:
     def travail():
         ev = t["evenements"].append
         try:
-            md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev)
-            entete = (f"# {pdf.stem}\n\n*Transcription d'un cours manuscrit OneNote par Gemini ({c['modele']}). "
+            md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE)
+            entete = (f"# {pdf.stem}\n\n*{"Conversion d'un cours tapé" if cours else "Transcription d'un cours manuscrit OneNote"} par Gemini ({c['modele']}). "
                       f"Source : {pdf.name}. Date : {time.strftime('%d/%m/%Y')}.*\n\n")
             sortie.parent.mkdir(parents=True, exist_ok=True)
             sortie.write_text(entete + md + "\n", encoding="utf-8")
             if apres:
-                ev({"type": "texte", "texte": "Mise en PDF et indexation…"})
+                ev({"type": "texte", "texte": "Indexation…"})
                 apres()
             t["etat"] = "fini"
         except Exception as e:  # noqa: BLE001 — l'erreur est montrée dans l'appli (sans la clé : elle n'est jamais dans un message)

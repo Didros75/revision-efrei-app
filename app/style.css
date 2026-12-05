@@ -510,7 +510,7 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .ann-fleche em { font-weight: 400; color: var(--encre); }
 
 /* ---------- menu « ⋯ » d'un document ---------- */
-.menu-doc { position: relative; margin-left: auto; }
+.menu-doc { position: relative; z-index: 4; margin-left: auto; }  /* sous le haut de page (z-index 5) quand on défile */
 .menu-doc > summary { list-style: none; cursor: pointer; font-size: 20px; line-height: 1; min-width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
 .menu-doc > summary::-webkit-details-marker { display: none; }
 .menu-doc[open] > summary { background: var(--accent-doux); }

@@ -177,7 +177,7 @@ def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: 
         f"- pour un passage difficile à lire, appuie-toi sur le cours lié et les autres cours de la matière (dossiers _extraits de {dossier_matiere}) ; "
         "quand tu complètes ou devines, signale-le en italique entre crochets : *[complété d'après <cours>, p. N]* ; un passage vraiment illisible : *[illisible]* ;\n"
         "- en haut : « Transcription d'un cours manuscrit OneNote », la source et la date.\n"
-        + (f"Ensuite : exporte en PDF avec py \"{SCRIPTS / 'exporter.py'}\" \"{md}\", puis indexe-le comme un cours avec py \"{SCRIPTS / 'importer.py'}\" extraire \"{md.with_suffix('.pdf')}\".\n" if md == principal else "")
+        + (f"Ensuite : indexe la transcription comme un cours (texte que tu reliras plus tard, formules gardées) avec py \"{SCRIPTS / 'importer.py'}\" extraire \"{md}\".\n" if md == principal else "")
         + "Pour finir : seulement le nombre de pages transcrites, et les passages complétés ou illisibles."
     )
 

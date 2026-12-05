@@ -1818,6 +1818,7 @@
     var versions = d.md ? [[principale, d.md, true]] : [];
     Object.keys(d.essais || {}).forEach(function (ia) { if (ia !== principale) versions.push([ia, d.essais[ia], false]); });
     var v = masquerTranscription ? null : versions.filter(function (x) { return x[0] === vueTranscription; })[0] || versions[0];
+    if (APPLI_PC && !d.manuscrit && /\.pdf$/i.test(d.chemin || '')) menu.push('<button id="transcrire" title="Avec ' + (etatIA.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' (choix dans Réglages)">Transcrire</button>');
     if (APPLI_PC && d.manuscrit && d.original) {
       menu.push('<button id="transcrire" title="Avec ' + (etatIA.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' (choix dans Réglages)">' + (d.md ? 'Retranscrire' : 'Transcrire') + '</button>');
       if (v && !v[2]) menu.push('<button id="garder-version" data-ia="' + v[0] + '" title="Celle que Claude lit pour les fiches, corrections…">Utiliser la version ' + v[0] + '</button>');
@@ -1863,7 +1864,13 @@
     if (b) b.onclick = function () {
       b.closest('details').open = false;
       posterJson('/api/transcrire', { m: m.chemin, fichier: d.chemin })
-        .then(function (j) { vueTranscription = j.moteur === 'gemini' ? 'Gemini' : 'Claude'; masquerTranscription = false; majTranscriptions(); })
+        .then(function (j) {
+          vueTranscription = j.moteur === 'gemini' ? 'Gemini' : 'Claude'; masquerTranscription = false; majTranscriptions();
+          if (j.fichier && j.fichier !== d.chemin) return rechargerDonnees(true).then(function () {  // PDF passé dans Mes cours/_originaux
+            var mm = D.matieres.filter(function (y) { return y.chemin === m.chemin; })[0], k2 = mm ? mm.mesCours.map(function (y) { return y.chemin; }).indexOf(j.fichier) : -1;
+            if (k2 >= 0 && k2 !== +k) aller('#/m/' + mm.id + '/moi/' + k2); else route();
+          });
+        })
         .catch(function (e) { erreur(e.message); });
     };
     dessinerTranscriptions();
@@ -1893,8 +1900,11 @@
       (x.total ? ' aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"' : '') + '><div style="width:' + (x.total ? Math.max(4, pct) : 35) + '%"></div></div>';
   }
   function lienTranscription(x) {
-    var m = D.matieres.filter(function (y) { return y.chemin === x.m; })[0], k = m ? m.mesCours.map(function (y) { return y.chemin; }).indexOf(x.fichier) : -1;
-    return k >= 0 ? '<a href="#/m/' + m.id + '/moi/' + k + '">' + esc(x.titre) + '</a>' : '<span>' + esc(x.titre) + '</span>';
+    var m = D.matieres.filter(function (y) { return y.chemin === x.m; })[0], g = x.genre === 'cours' ? 'cours' : 'mesCours';
+    var k = m ? m[g].map(function (y) { return y.chemin; }).indexOf(x.fichier) : -1;
+    if (k < 0 && m && g === 'cours') { g = 'exercices'; k = m.exercices.map(function (y) { return y.chemin; }).indexOf(x.fichier); }
+    var h = g === 'cours' ? '/lire/' : g === 'exercices' ? '/doc/exercices/' : '/moi/';
+    return k >= 0 ? '<a href="#/m/' + m.id + h + k + '">' + esc(x.titre) + '</a>' : '<span>' + esc(x.titre) + '</span>';
   }
   function dessinerTranscriptions() {
     var z = document.getElementById('trans-suivi');

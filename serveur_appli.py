@@ -245,6 +245,9 @@ def ranger(racine: Path, m: str, params: dict, nom: str, donnees: bytes):
             ecrire_liens(d, liens)
     if params.get("preparer") in ("1", True) and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : la transcription s'en charge
         subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if ext == ".pdf" and gemini_appli.moteur() == "gemini":  # puis la version Markdown faite par l'IA remplace le texte brut
+            code, rep = convertir_cours(racine, {"m": m, "fichier": relatif})
+            return 200, {"ok": True, "fichier": relatif, "tache": rep.get("tache"), "moteur": "gemini", **({"erreur_transcription": rep["erreur"]} if code != 200 else {})}
     if genre == "onenote":  # l'IA choisie dans Réglages transcrit le manuscrit (avancement visible, relance si coupé)
         if gemini_appli.moteur() == "gemini":
             code, rep = transcrire_manuscrit(racine, {"m": m, "fichier": relatif})
@@ -315,10 +318,10 @@ def ecrire_suivi(l: list):
     SUIVI.write_text(json.dumps(l, ensure_ascii=False), encoding="utf-8")
 
 
-def noter_transcription(tid: str, m: str, fichier: str, moteur: str):
+def noter_transcription(tid: str, m: str, fichier: str, moteur: str, genre: str = "manuscrit"):
     with _verrou_suivi:
         l = [x for x in lire_suivi() if not (x.get("m") == m and x.get("fichier") == fichier)]
-        l.append({"id": tid, "m": m, "fichier": fichier, "titre": Path(fichier).stem, "moteur": moteur, "etat": "en-cours", "debut": time.time()})
+        l.append({"id": tid, "m": m, "fichier": fichier, "titre": Path(fichier).stem, "moteur": moteur, "genre": genre, "etat": "en-cours", "debut": time.time()})
         ecrire_suivi(l)
 
 
@@ -356,6 +359,8 @@ def suivi(h, racine: Path):
     x = next((y for y in etat_transcriptions() if y["id"] == str(c.get("id"))), None)
     if not x or x["etat"] != "coupee":
         return 404, {"ok": False, "erreur": "transcription introuvable ou encore en cours"}
+    if c.get("action") == "relancer" and x.get("genre") == "cours":
+        return convertir_cours(racine, {"m": x["m"], "fichier": x["fichier"]})
     if c.get("action") == "relancer":
         return transcrire_manuscrit(racine, {"m": x["m"], "fichier": x["fichier"], "moteur": x["moteur"]})
     with _verrou_suivi:
@@ -387,17 +392,31 @@ def gemini(h, chemin: str, racine: Path):
 
 
 def apres_transcription(md: Path):
-    """Comme la consigne de Claude : la transcription est mise en PDF puis indexée comme un cours (0 token)."""
-    sans = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    subprocess.run([sys.executable, str(IMPORTER.with_name("exporter.py")), str(md)], creationflags=sans, timeout=600)
-    if md.with_suffix(".pdf").exists():
-        subprocess.run([sys.executable, str(IMPORTER), "extraire", str(md.with_suffix(".pdf"))], creationflags=sans, timeout=600)
+    """Comme la consigne de Claude : la transcription .md est indexée telle quelle (0 token), c'est ce texte que Claude relit."""
+    subprocess.run([sys.executable, str(IMPORTER), "extraire", str(md)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
 
 
-def manuscrit(racine: Path, c: dict):
-    """(dossier de la matière, chemin du manuscrit dans la matière, PDF) d'après {m, fichier}, ou None s'il n'est pas dans Mes cours/_originaux."""
+def manuscrit(racine: Path, c: dict, deplacer: bool = False):
+    """(dossier de la matière, chemin du manuscrit dans la matière, PDF) d'après {m, fichier}, ou None s'il n'est pas dans Mes cours/_originaux.
+    deplacer : un PDF posé directement dans Mes cours passe d'abord dans Mes cours/_originaux (il devient un manuscrit transcrit)."""
     d = dossier_matiere(racine, str(c.get("m") or ""))
     pdf = (d / str(c.get("fichier") or "")).resolve() if d else None
+    if deplacer and pdf and pdf.parent == (d / "Mes cours").resolve() and pdf.suffix.lower() == ".pdf" and pdf.is_file():
+        cible = d / "Mes cours" / "_originaux" / pdf.name
+        with _verrou:
+            liens = lire_liens(d)
+            if cible.exists() or liens is None:
+                return None
+            cible.parent.mkdir(exist_ok=True)
+            os.replace(pdf, cible)
+            avant, apres = pdf.relative_to(d.resolve()).as_posix(), cible.relative_to(d).as_posix()
+            docs = liens.get("documents") or {}
+            if avant in docs:
+                docs[apres] = docs.pop(avant)
+            if avant in liens.get("prives", []):
+                liens["prives"] = [apres if x == avant else x for x in liens["prives"]]
+            ecrire_liens(d, liens)
+        pdf = cible.resolve()
     if not (pdf and pdf.is_relative_to((d / "Mes cours" / "_originaux").resolve()) and pdf.suffix.lower() == ".pdf" and pdf.is_file()):
         return None
     return d, pdf.relative_to(d.resolve()).as_posix(), pdf
@@ -405,7 +424,7 @@ def manuscrit(racine: Path, c: dict):
 
 def transcrire_manuscrit(racine: Path, c: dict):
     """Transcrire ou retranscrire avec l'IA choisie. Même IA que la principale : on la remplace ; l'autre IA : à part, pour comparer."""
-    trouve = manuscrit(racine, c)
+    trouve = manuscrit(racine, c, deplacer=True)
     if not trouve:
         return 400, {"ok": False, "erreur": "manuscrit introuvable"}
     d, relatif, pdf = trouve
@@ -418,12 +437,29 @@ def transcrire_manuscrit(racine: Path, c: dict):
     sortie = principal if not principal.exists() or moteur_de(principal) == moteur else version_a_part(d, relatif, moteur)
     doc = (lire_liens(d) or {}).get("documents", {}).get(relatif) or {}
     if moteur == "claude":
-        return 200, {"ok": True, "moteur": moteur, "tache": transcrire(d, m, relatif, doc.get("chapitre", ""), doc.get("exercices", []), None if sortie == principal else sortie)}
+        return 200, {"ok": True, "moteur": moteur, "fichier": relatif, "tache": transcrire(d, m, relatif, doc.get("chapitre", ""), doc.get("exercices", []), None if sortie == principal else sortie)}
     parties = parties_du_chapitre(m, doc.get("chapitre", ""))
     contexte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
     tid = gemini_appli.lancer(pdf, sortie, contexte, (lambda: apres_transcription(principal)) if sortie == principal else None)
     noter_transcription(tid, m, relatif, moteur)
-    return 200, {"ok": True, "moteur": moteur, "tache": tid}
+    return 200, {"ok": True, "moteur": moteur, "fichier": relatif, "tache": tid}
+
+
+def convertir_cours(racine: Path, c: dict):
+    """Cours tapé (PDF du prof, TD…) → Markdown caché fait par Gemini, que l'IA relit au lieu du PDF (formules et tableaux gardés)."""
+    d = dossier_matiere(racine, str(c.get("m") or ""))
+    pdf = (d / str(c.get("fichier") or "")).resolve() if d else None
+    if not (pdf and pdf.is_relative_to(d.resolve()) and pdf.suffix.lower() == ".pdf" and pdf.is_file()
+            and not any(x.startswith("_") for x in pdf.relative_to(d.resolve()).parts[:-1])):
+        return 400, {"ok": False, "erreur": "cours introuvable"}
+    relatif, m = pdf.relative_to(d.resolve()).as_posix(), str(c["m"])
+    if any(x["m"] == m and x["fichier"] == relatif and x["etat"] == "en-cours" for x in etat_transcriptions()):
+        return 409, {"ok": False, "erreur": "ce cours est déjà en train d'être préparé"}
+    sortie = pdf.parent / "_extraits" / site_revision.nom_extrait(pdf.stem) / "version_ia.txt"
+    sans = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    tid = gemini_appli.lancer(pdf, sortie, "", lambda: subprocess.run([sys.executable, str(IMPORTER), "extraire", str(pdf)], creationflags=sans, timeout=600), cours=True)
+    noter_transcription(tid, m, relatif, "gemini", "cours")
+    return 200, {"ok": True, "moteur": "gemini", "tache": tid}
 
 
 def garder_version(racine: Path, c: dict):
