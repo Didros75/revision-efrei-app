@@ -238,6 +238,9 @@ hr.trait { border: 0; border-top: 1px solid var(--trait); margin: 22px 0 6px; }
 .formulaire h3 { margin: 0 0 10px; font-size: 1em; word-break: break-all; }
 .champ { display: block; margin: 0 0 12px; font-weight: 600; font-size: .94em; }
 .champ select, .champ input { display: block; width: 100%; margin-top: 4px; font: inherit; font-weight: 400; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); }
+/* iPhone : le champ date a une largeur propre qui dépasse de la fenêtre sans ça. */
+.champ input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 2.6em; text-align: left; }
+.champ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .liens-haut { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
 .bouton-lien { display: inline-block; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--accent); font-weight: 600; font-size: .88em; text-decoration: none; }
 a.ref.bouton-lien { white-space: normal; text-decoration: none; }
