@@ -224,6 +224,27 @@ class Tests(unittest.TestCase):
         for mauvais in ("", "..", "a/b", "a\\b", "_cache", ".git", "C:", "x" * 81):
             self.assertFalse(serveur_appli.nom_valide(mauvais), mauvais)
 
+    def test_semestre_d_une_matiere(self):
+        import json, tempfile
+        import site_revision
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+
+            def poster(route, corps, m=""):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin=route + "?m=" + m)
+                serveur_appli.traiter(h, route, racine)
+                return h.code
+
+            self.assertEqual(poster("/api/matiere", {"annee": "Ingé 1", "domaine": "Maths", "nom": "Crypto", "semestre": "S5"}), 200)
+            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            self.assertEqual(json.loads((d / "_liens.json").read_text(encoding="utf-8")), {"semestre": "S5"})
+            self.assertEqual(poster("/api/semestre", {"semestre": "S6"}, "Ingé 1/Maths/Crypto"), 200)
+            m = site_revision.construire(racine, racine / "sortie", office=False)["matieres"]
+            self.assertEqual([(x["chemin"], x.get("semestre")) for x in m], [("Ingé 1/Maths/Crypto", "S6")])
+            for mauvais in ("S11", "S0", "5", ""):
+                self.assertEqual(poster("/api/semestre", {"semestre": mauvais}, "Ingé 1/Maths/Crypto"), 400, mauvais)
+            self.assertEqual(poster("/api/semestre", {"semestre": "S5"}, "Ingé 1/Maths/.."), 400)
+
     def test_modules_d_une_annee(self):
         import json, tempfile
         import site_revision

@@ -147,6 +147,9 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
         liens = liens if isinstance(liens, dict) else {}
     except Exception:
         liens = {}
+    # Semestre de la matière (S1 à S10), choisi dans l'appli : _liens.json → "semestre".
+    if re.fullmatch(r"S([1-9]|10)", str(liens.get("semestre", ""))):
+        res["semestre"] = liens["semestre"]
     # Documents privés (_liens.json → "prives", chemins dans la matière) : montrés dans l'appli, jamais copiés pour le site public.
     prives = {x for x in liens.get("prives", []) if isinstance(x, str)}
     cache = prives if public else set()

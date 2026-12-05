@@ -782,3 +782,24 @@ a.notion-ress:hover { color: var(--accent-texte); }
 #vue.mc-page { display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(100vh - 60px); padding-bottom: 22px; }
 #vue.mc-page > .mc { width: 100%; }
 .bas-archives.en-bas { margin-top: auto; padding-top: 32px; }
+
+/* Semestres : choisis depuis l'année ; sur une carte, « Quel semestre ? » ou « Passer en S6 » */
+.mc-sem-choisi { font-size: .78em; font-weight: 650; padding: 2px 9px; border-radius: 999px; color: #fff; background: var(--accent); }
+.mc-an-nom[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.mc-an-sems { display: flex; gap: 6px; margin: 2px 0 6px 12px; padding-left: 8px; border-left: 2px solid var(--accent); }
+.mc-an-sems[hidden] { display: none; }
+:where(.mc-annee-l) .mc-an-sems button { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 12px; border: 1px solid var(--trait); }
+.mc-an-sems button[aria-current] { font-weight: 650; color: #fff; background: var(--accent); border-color: var(--accent); }
+.mc-an-sems button[aria-current] .mc-an-n { color: inherit; opacity: .85; }
+.mc-sem-a-choisir { display: flex; align-items: center; gap: 6px; margin: -6px 16px 14px; padding: 8px 10px; border-radius: 10px; font-size: .85em;
+  background: color-mix(in srgb, #f0a030 16%, transparent); color: var(--encre); }
+.mc-sem-a-choisir span { flex: 1; }
+.mc-sem-a-choisir button { font: inherit; cursor: pointer; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); }
+.mc-sem-a-choisir button:hover { border-color: var(--accent); color: var(--accent); }
+.mc-changer-sem { position: absolute; left: 16px; bottom: 6px; font: inherit; font-size: .78em; cursor: pointer; padding: 0; border: 0; background: none; color: var(--accent); opacity: 0; transition: opacity .15s; }
+.mc-carte:hover .mc-changer-sem, .mc-changer-sem:focus-visible { opacity: .8; }
+.mc-lien:has(+ .mc-changer-sem) { padding-bottom: 24px; }
+.aj-sems { display: flex; gap: 6px; }
+.aj-sems:empty { display: none; }
+.aj-sem { padding: 4px 14px; font-size: .9em; }
+.mc-carte:has(.mc-archiver) .mc-sem-a-choisir { margin-bottom: 26px; }

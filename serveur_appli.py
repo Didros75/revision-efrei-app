@@ -703,6 +703,25 @@ def archiver(h, racine: Path):
     return 200, {"ok": True}
 
 
+RE_SEMESTRE = re.compile(r"S([1-9]|10)")
+
+
+def changer_semestre(h, racine: Path):
+    """POST /api/semestre?m=, corps {semestre: "S1"…"S10"} : le semestre de la matière (_liens.json → semestre)."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    try:
+        sem = str(lire_json(h, 1000)["semestre"])
+        assert d and RE_SEMESTRE.fullmatch(sem)
+    except (ValueError, KeyError, TypeError, AssertionError):
+        return 400, {"ok": False, "erreur": "semestre refusé"}
+    with _verrou:
+        liens = lire_liens(d)
+        if liens is None:
+            return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été changé"}
+        ecrire_liens(d, {**liens, "semestre": sem})
+    return 200, {"ok": True}
+
+
 def enregistrer_modules(h, racine: Path):
     """POST /api/modules, corps {annee, modules: [{ancien, nom}]} : modules d'une année, dans l'ordre (Cours/_modules.json).
     Un module renommé renomme son dossier ; un module retiré doit être vide de matières."""
@@ -1023,11 +1042,18 @@ def sources(h, chemin: str, racine: Path):
         corps = lire_json(h, 20_000)
     except ValueError:
         return 400, {"ok": False}
-    if chemin == "/api/matiere":  # nouvelle matière : Cours/<année>/<domaine>/<nom>
+    if chemin == "/api/matiere":  # nouvelle matière : Cours/<année>/<domaine>/<nom>, et son semestre
         parts = [str(corps.get(k, "")).strip() for k in ("annee", "domaine", "nom")]
-        if not all(nom_valide(x) for x in parts):
+        sem = str(corps.get("semestre") or "")
+        if not all(nom_valide(x) for x in parts) or (sem and not RE_SEMESTRE.fullmatch(sem)):
             return 400, {"ok": False, "erreur": "nom refusé (pas de / \\ : * ? \" < > |)"}
-        (racine / "Cours").joinpath(*parts).mkdir(parents=True, exist_ok=True)
+        d = (racine / "Cours").joinpath(*parts)
+        d.mkdir(parents=True, exist_ok=True)
+        if sem:
+            with _verrou:
+                liens = lire_liens(d)
+                if liens is not None:
+                    ecrire_liens(d, {**liens, "semestre": sem})
         return 200, {"ok": True, "chemin": "/".join(parts)}
     # /api/importer : une page OneNote ou un fichier trouvé, rangé comme un ajout du bouton +
     source, ident, m = str(corps.get("source", "")), str(corps.get("id", "")), str(corps.get("m", ""))
@@ -1087,9 +1113,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/modules") and h.command == "POST":
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/modules", "/api/semestre") and h.command == "POST":
         code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
-                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/modules": enregistrer_modules}[chemin](h, racine)
+                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":
         code, rep = evenements(h, racine)
