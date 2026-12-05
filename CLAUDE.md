@@ -5,9 +5,9 @@ Le site public GitHub Pages (`Didros75/Revision-Efrei`) reste la version lecture
 Réponses en français, phrases simples. Commits avec le compte Git de Melvin, **jamais Claude en co-auteur**.
 
 ## Ce qui existe déjà (ne pas casser)
-- Mod Claude Code `modes-cours-projet` : `C:\Users\chaig\.claude\mods\modes-cours-projet` (TS, tests `claude plugin test`). **Ne pas toucher au mode Projet.** Pas de git dans le mod.
-- Données : `C:\Users\chaig\OneDrive\Documents\Claude_Modes\Cours\<année>\<domaine>\<matière>\` (Fiches, Flashcards, QCM, Résumés, DE, DE entraînement, Plannings, Mes cours/_originaux, `_extraits/`, `_liens.json`, `_echeances.json`, `_selection.json`).
-- Scripts du mod réutilisables : `scripts/site_revision.py` (construit le site), `publier_site.py`, `importer.py` (chapitres, 0 token), `exporter.py`, `vers_pdf.ps1` (Office → PDF), `onenote.ps1`, `pont_claude.py` (serveur local 127.0.0.1:47321), `site_modele/` (interface actuelle du site : PDF.js, écran partagé, références cliquables, défilement synchronisé manuscrit/transcription, cartes, QCM).
+- Mod Claude Code `modes-cours-projet` : `C:\Users\chaig\.claude\mods\modes-cours-projet` (TS, tests `claude plugin test`). Depuis le 06/12/2026 il n'a **plus que le mode Projet** (la partie Cours est retirée, sauvegarde : `%LOCALAPPDATA%\RevisionEfrei\sauvegardes\mod-avant-retrait-cours-2026-12-06.zip`). Ses projets restent dans `Claude_Modes\Projets` ; un projet scolaire lit sa matière liée dans `CoursMyStudies`. Ne toucher au mode Projet que sur demande. Pas de git dans le mod.
+- Données des cours : `C:\Users\chaig\OneDrive\Documents\CoursMyStudies\<année>\<domaine>\<matière>\` (années directement dedans, plus de sous-dossier `Cours`). Dans une matière : Fiches, Flashcards, QCM, Résumés, DE, DE entraînement, Plannings, Mes cours/_originaux, `_extraits/`, `_liens.json`, `_echeances.json`, `_selection.json`. À côté des années : `À ranger\`, `_site\`, `_site-config.json`, `_modules.json`, `_archives.json`, `_echeances.json`, `_mesures-appli.json`, `_onenote-importes.json` (jamais pris pour des années). Dossier modifiable dans Réglages.
+- Scripts de l'appli (copie à elle, dans `scripts/`) : `site_revision.py` (construit le site), `publier_site.py`, `importer.py` (chapitres, 0 token), `exporter.py`, `vers_pdf.ps1` (Office → PDF), `onenote.ps1`.
 
 ## Décisions de Melvin
 - Organisation d'une matière (maquette) : barre du haut = nom + icônes `+` (ajouter), logo Claude, loupe, roue crantée.
@@ -17,8 +17,8 @@ Réponses en français, phrases simples. Commits avec le compte Git de Melvin, *
 - Chapitres formés automatiquement (2.1/2.2 → Chapitre 2 ; chapitres d'un gros PDF), puis modifiables à la souris (renommer, fusionner, déplacer).
 - Bouton `+` : cours du prof, PDF OneNote (→ transcription par Claude), exos, autre ; choix du chapitre et du TP lié ; case « préparer pour le mode » (découpage/indexation par script, 0 token).
 - Coût : afficher discrètement « ≈ N % de la limite 5 h » **seulement** sur les actions Claude coûteuses (transcription, fiches, résumés, QCM, DE blanc, long chat), estimé d'après les mesures réelles précédentes.
-- Chat dans l'appli avec le mode Cours (chapitres cochés, conversations sauvegardées). Claude sans fenêtre : lire tout `Claude_Modes`, écrire seulement dans `Claude_Modes/Cours`, lancer les scripts du mod.
-- Mod et appli synchronisés : les fichiers sont la seule source de vérité ; ce qui est ajouté d'un côté apparaît de l'autre.
+- Chat dans l'appli avec le mode Cours (chapitres cochés, conversations sauvegardées). Claude sans fenêtre : lire et écrire seulement dans `CoursMyStudies`, lancer les scripts de l'appli.
+- Les fichiers sont la seule source de vérité : l'appli suit tout changement du dossier des cours (explorateur, Claude…).
 - Publication : bouton « Publier » ; documents privés possibles. Suppression → Corbeille Windows. L'appli s'ouvre au clic (pas au démarrage) ; le pont tourne en fond.
 - Hors connexion sur PC pour tout ce qui est local. Téléphone : lecture seule.
 - Installation : repo GitHub **privé**, une ligne PowerShell (icône Bureau + menu Démarrer), bouton « Mettre à jour l'appli ».
