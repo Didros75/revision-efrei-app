@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).with_name("scripts")))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import site_revision as s  # noqa: E402
 
 
@@ -95,7 +95,7 @@ class Groupes(unittest.TestCase):
                 "documents": {"Mes cours/MaNoteSecrete.pdf": {"chapitre": "x", "exercices": ["DE/TD1 secret.pdf"]},
                               "Mes cours/Publique.pdf": {"chapitre": "x", "exercices": ["DE/TD1 secret.pdf"]}}}), encoding="utf-8")
             r = subprocess.run([sys.executable, s.__file__, str(racine), str(sortie)], capture_output=True, text=True, encoding="utf-8",
-                               env={**os.environ, "REVISION_EFREI_APP": str(Path(__file__).parent)})
+                               env={**os.environ, "REVISION_EFREI_APP": str(Path(__file__).resolve().parent.parent)})
             self.assertIn('"ok": true', r.stdout, r.stdout + r.stderr)
             data = (sortie / "data.js").read_text(encoding="utf-8")
             fichiers = " ".join(p.name.lower() for p in (sortie / "files").rglob("*"))

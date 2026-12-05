@@ -82,7 +82,7 @@ class Tests(unittest.TestCase):
 
     def test_routes_serveur(self):
         import serveur_appli
-        from test_serveur_appli import FausseRequete
+        from tests.test_serveur_appli import FausseRequete
         racine = Path(self.t.name)
         d = racine / "P2" / "Maths" / "Algo"
         (d / "Mes cours" / "_originaux").mkdir(parents=True)

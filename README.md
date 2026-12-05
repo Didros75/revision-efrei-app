@@ -31,6 +31,7 @@ Options utiles : `/apercu <dossier>` (une image par page), `/essai` (parcours sa
 - `lancer.pyw` : ce que lance l'icône (démarre le serveur si besoin, ouvre la fenêtre).
 - `installer.ps1`, `desinstaller.ps1` : installation / mise à jour, désinstallation (les cours ne sont jamais touchés).
 - `setup/` : l'assistant d'installation.
+- `tests/` : tests automatiques, à lancer depuis la racine : `py -m unittest discover -s tests -t .`
 
 ## Événements depuis un autre programme (domotique…)
 Le serveur local accepte, depuis le PC seulement :
