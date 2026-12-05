@@ -38,7 +38,7 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - Ajout depuis le téléphone, même PC éteint : boîte GitHub privée `mystudies-boite`, relevée par le PC toutes les 5 min.
 
 ## 6. Transcriptions `.md` (en cours)
-- Point de retour : tag git `avant-markitdown` + copie des extraits et transcriptions dans `%LOCALAPPDATA%\RevisionEfrei\sauvegardesvant-markitdown.zip`.
+- Point de retour : tag git `avant-markitdown` + copie des extraits et transcriptions dans `%LOCALAPPDATA%\RevisionEfrei\sauvegardes\avant-markitdown.zip`.
 - MarkItDown : testé, pas branché. Tes Word/PowerPoint (LAC) n'ont aucune formule ; les maths sont en PDF et manuscrits, où il n'apporte rien. Gain réel : titres de diapo et description des images. À reprendre seulement si tu le veux.
 - ✅ Gemini : clé dans Réglages (gardée sur le PC, hors OneDrive et git), choix du modèle, bouton « Transcrire avec Gemini » sur un manuscrit. Le résultat va dans `Mes cours/_essais/<nom> (Gemini).md`, jamais à la place de celui de Claude ; boutons Claude | Gemini pour comparer ; « Réessayer » si ça rate.
 - À faire après ta comparaison sur « Espaces vectoriels » : si Gemini convient, l'utiliser à chaque ajout de manuscrit, puis transcrire les anciens manuscrits pas encore transcrits (en montrant le nombre avant).
