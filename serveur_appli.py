@@ -63,8 +63,14 @@ _construction = threading.Lock()  # site_revision.construire n'est pas réentran
 _etat = {"empreinte": None, "gen": 0, "donnees": None, "fond": False}
 
 
-def empreinte(racine: Path) -> str:
-    """Résumé de tous les fichiers des cours (nom, taille, date) : change dès qu'on ajoute, modifie, renomme ou supprime."""
+# Fichiers à côté des années qui changent le site public (les autres : réglages, journaux, mesures).
+RACINE_PUBLIEE = {"_modules.json", "_archives.json", "_echeances.json"}
+PROGRESSION = {"_flashcards.json", "_scores.json", "_selection.json"}
+
+
+def empreinte(racine: Path, publie: bool = False) -> str:
+    """Résumé de tous les fichiers des cours (nom, taille, date) : change dès qu'on ajoute, modifie, renomme ou supprime.
+    publie=True : seulement ce qui change le site public (pas la progression des cartes ni les fichiers de l'appli)."""
     n, somme, pile = 0, 0, [str(racine)]
     while pile:
         try:
@@ -79,7 +85,8 @@ def empreinte(racine: Path) -> str:
                         pile.append(e.path)
                         # un dossier compte aussi : une matière qui vient d'être créée (vide) doit apparaître
                         somme = (somme + zlib.crc32(f"{e.path}|d".encode("utf-8", "replace"))) % 2**64
-                elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_scores.json"):  # rien d'affiché ne dépend de ces deux-là
+                elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_scores.json") and not (
+                        publie and (e.name in PROGRESSION or (Path(e.path).parent == racine and e.name not in RACINE_PUBLIEE))):
                     st = e.stat(follow_symlinks=False)
                     n += 1
                     somme = (somme + zlib.crc32(f"{e.path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", "replace"))) % 2**64
@@ -1005,6 +1012,7 @@ def lire_config_site(racine: Path) -> dict:
 
 def _publier_site(racine: Path):
     conf = lire_config_site(racine)
+    publiee = empreinte(racine, publie=True)  # avant : un changement pendant la publication sera publié au tour suivant
     depot = conf.get("depot") or "Revision-Efrei"
     try:
         r = subprocess.run([python_console(), str(Path(site_revision.__file__).with_name("publier_site.py")), str(racine), depot],
@@ -1015,11 +1023,49 @@ def _publier_site(racine: Path):
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         res = {"ok": False, "message": f"{type(e).__name__}: {e}"[:300]}
     if res.get("ok"):
-        conf = {"depot": depot, "url": res.get("url") or conf.get("url", ""), "maj": time.strftime("%d/%m/%Y à %Hh%M")}
+        conf = {"depot": depot, "url": res.get("url") or conf.get("url", ""), "maj": time.strftime("%d/%m/%Y à %Hh%M"), "empreinte": publiee}
         ecrire_json(racine / "_site-config.json", conf)
         _publication.update(etat="fini", message=res.get("message", ""))
     else:
         _publication.update(etat="erreur", message=res.get("message") or "erreur inconnue")
+
+
+# ---------- publication automatique : le site du téléphone suit les cours ----------
+CALME, ATTENTE_ERREUR = 90, 600  # secondes sans changement avant de publier ; pause après un échec (pas de réseau…)
+
+
+def tour_publication(racine: Path, etat: dict, maintenant: float) -> bool:
+    """Un passage de la surveillance. Rend True s'il faut publier maintenant.
+    Seulement si le site a déjà été publié une fois (le premier « Publier » reste un choix), et quand les cours ne bougent plus
+    depuis CALME secondes : un ajout de 9 fichiers donne une seule publication."""
+    conf = lire_config_site(racine)
+    if not conf.get("url") or _publication["etat"] == "en-cours" or maintenant < etat.get("pause", 0):
+        return False
+    e = empreinte(racine, publie=True)
+    if e == conf.get("empreinte"):
+        etat.pop("vu", None)
+        return False
+    if etat.get("vu", (None,))[0] != e:
+        etat["vu"] = (e, maintenant)
+        return False
+    return maintenant - etat["vu"][1] >= CALME
+
+
+def demarrer_publication_auto(racine: Path):
+    def boucle():
+        etat = {}
+        while True:
+            time.sleep(30)
+            try:
+                if tour_publication(racine, etat, time.time()):
+                    _publication.update(etat="en-cours", message="")
+                    _publier_site(racine)
+                    if _publication["etat"] == "erreur":
+                        etat["pause"] = time.time() + ATTENTE_ERREUR
+            except Exception:  # noqa: BLE001 — la surveillance ne doit jamais s'arrêter
+                etat["pause"] = time.time() + ATTENTE_ERREUR
+
+    threading.Thread(target=boucle, daemon=True, name="publication-auto").start()
 
 
 def gestion(h, chemin: str, racine: Path):

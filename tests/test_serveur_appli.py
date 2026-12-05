@@ -589,3 +589,30 @@ class Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPublicationAuto(unittest.TestCase):
+    def test_publie_apres_un_moment_calme_seulement_si_deja_publie(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "P2" / "Maths" / "Algo"
+            d.mkdir(parents=True)
+            etat = {}
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 0))  # jamais publié : rien d'automatique
+            (racine / "_site-config.json").write_text(json.dumps({"url": "https://x.github.io/s/", "empreinte": serveur_appli.empreinte(racine, publie=True)}), encoding="utf-8")
+            (racine / "_journal-appli.txt").write_text("x", encoding="utf-8")
+            (d / "_flashcards.json").write_text("{}", encoding="utf-8")
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 0))  # journal et progression : rien à publier
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 1000))
+            (d / "Cours").mkdir()
+            (d / "Cours" / "Chp1.pdf").write_bytes(b"%PDF")
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 1000))  # vient de changer : on attend
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 1030))
+            (d / "Cours" / "Chp2.pdf").write_bytes(b"%PDF")  # encore un ajout : le délai repart
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 1060))
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 1120))
+            self.assertTrue(serveur_appli.tour_publication(racine, etat, 1060 + serveur_appli.CALME))
+            etat["pause"] = 5000  # après un échec (pas de réseau)
+            self.assertFalse(serveur_appli.tour_publication(racine, etat, 2000))
+            self.assertTrue(serveur_appli.tour_publication(racine, etat, 5001 + serveur_appli.CALME) or serveur_appli.tour_publication(racine, etat, 5002 + serveur_appli.CALME))

@@ -802,9 +802,6 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .mc-sem-a-choisir span { flex: 1; }
 .mc-sem-a-choisir button { font: inherit; cursor: pointer; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); }
 .mc-sem-a-choisir button:hover { border-color: var(--accent); color: var(--accent); }
-.mc-changer-sem { position: absolute; left: 16px; bottom: 6px; font: inherit; font-size: .78em; cursor: pointer; padding: 0; border: 0; background: none; color: var(--accent); opacity: 0; transition: opacity .15s; }
-.mc-carte:hover .mc-changer-sem, .mc-changer-sem:focus-visible { opacity: .8; }
-.mc-lien:has(+ .mc-changer-sem) { padding-bottom: 24px; }
 .aj-sems { display: flex; gap: 6px; }
 .aj-sems:empty { display: none; }
 .aj-sem { padding: 4px 14px; font-size: .9em; }

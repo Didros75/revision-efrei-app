@@ -1342,7 +1342,7 @@
     var semHtml = '';
     if (gerer && (sems || []).length) {
       semHtml = m.semestre && sems.indexOf(m.semestre) >= 0
-        ? sems.filter(function (x) { return x !== m.semestre; }).map(function (x) { return '<button class="mc-changer-sem" data-semestre="' + x + '" data-m="' + esc(m.chemin) + '">Passer en ' + x + '</button>'; }).join('')
+        ? ''
         : '<div class="mc-sem-a-choisir"><span>Quel semestre ?</span>' + sems.map(function (x) { return '<button data-semestre="' + x + '" data-m="' + esc(m.chemin) + '">' + x + '</button>'; }).join('') + '</div>';
     }
     return '<div class="mc-carte" style="--pole:' + couleurPole(m.domaine) + '"><a class="mc-lien" href="#/m/' + m.id + '"><span class="mc-titre"><strong>' + esc(m.nom) + '</strong>' + tag + '</span>' +

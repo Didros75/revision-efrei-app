@@ -75,4 +75,5 @@ if __name__ == "__main__":
     RACINE.mkdir(parents=True, exist_ok=True)  # premier lancement : dossier des cours encore vide
     os.chdir(RACINE)
     boite_github.demarrer(RACINE)  # événements ajoutés depuis le téléphone
+    serveur_appli.demarrer_publication_auto(RACINE)  # le site du téléphone suit chaque changement des cours
     serveur.serve_forever()
