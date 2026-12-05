@@ -246,6 +246,11 @@ class Tests(unittest.TestCase):
                 self.assertEqual(json.loads(conf.read_text(encoding="utf-8")), {"racine": str((t / "cm").resolve())})
                 with mock.patch.dict(os.environ, {"MYSTUDIES_RACINE": ""}):
                     self.assertEqual(claude_appli.lire_racine(), (t / "cm").resolve())
+                self.assertEqual(poster({"prenom": "<script>"})[0], 400)
+                self.assertEqual(poster({"prenom": " Léa "})[0], 200)
+                self.assertEqual(claude_appli.prenom(), "Léa")
+                self.assertEqual(poster({"racine": str(t / "cm")})[0], 200)  # changer de dossier garde le prénom
+                self.assertEqual(json.loads(conf.read_text(encoding="utf-8")), {"racine": str((t / "cm").resolve()), "prenom": "Léa"})
 
     def test_fichiers_de_l_appli_a_cote_des_annees(self):
         import json, tempfile

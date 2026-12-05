@@ -16,18 +16,29 @@ import time
 import uuid
 from pathlib import Path
 
-RACINE_DEFAUT = Path.home() / "OneDrive" / "Documents" / "CoursMyStudies"
-# Dossier des cours choisi dans Réglages : gardé sur ce PC (pas dans les cours, qu'il sert justement à trouver).
+_DOCS = Path.home() / "OneDrive" / "Documents"
+RACINE_DEFAUT = (_DOCS if _DOCS.is_dir() else Path.home() / "Documents") / "CoursMyStudies"
+# Réglages de ce PC (dossier des cours, prénom) : pas dans les cours, qu'ils servent justement à trouver.
 DOSSIER_CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" / "dossier.json"
+
+
+def reglages() -> dict:
+    try:
+        c = json.loads(DOSSIER_CONFIG.read_text(encoding="utf-8"))
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def prenom() -> str:
+    return str(reglages().get("prenom") or "").strip()[:40]
 
 
 def lire_racine() -> Path:
     if os.environ.get("MYSTUDIES_RACINE"):
         return Path(os.environ["MYSTUDIES_RACINE"])
-    try:
-        return Path(json.loads(DOSSIER_CONFIG.read_text(encoding="utf-8"))["racine"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return RACINE_DEFAUT
+    r = reglages().get("racine")
+    return Path(r) if isinstance(r, str) and r else RACINE_DEFAUT
 
 
 RACINE = lire_racine()
@@ -154,7 +165,7 @@ def contexte_cours(matiere: str, dossier_matiere: Path, cles: list[str], titres:
     lignes = [f"[Mode COURS — matière « {matiere} », dossier {dossier_matiere}, mémoire {dossier_matiere / 'notes.md'}.",
               f"Données de l'utilisateur dans {RACINE}. Réponds en français, phrases simples.]"]
     if cles:
-        lignes.append("PÉRIMÈTRE = les chapitres cochés (ce que Melvin veut travailler maintenant) :")
+        lignes.append(f"PÉRIMÈTRE = les chapitres cochés (ce que {prenom() or 'l’élève'} veut travailler maintenant) :")
         for c in cles:
             t = texte_du_chapitre(dossier_matiere, c)
             lignes.append(f"- « {titres.get(c, c)} »" + (f" — texte du cours : {t}" if t else ""))
@@ -380,7 +391,7 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
                    "Inspire-toi de leurs types de questions, de leurs pièges et de leur niveau, mais CHANGE les valeurs et les énoncés : jamais une copie.\n") if exos else \
                   "Il n'y a pas encore d'exercices du prof : invente des exercices de niveau contrôle, à partir du cours.\n"
         return (f"Prépare une feuille de {n} exercices d'entraînement sur ces chapitres de « {m} » : {liste_chaps(chaps, 'texte : ')}.\n"
-                + (f"Indications de Melvin : {demande}\n" if demande else "")
+                + (f"Indications de l'élève : {demande}\n" if demande else "")
                 + modeles
                 + "Méthode : un sous-agent (outil Agent) lit les documents et écrit deux fichiers :\n"
                 f"1) la FEUILLE dans {sujet} : « # Exercices d'entraînement — <chapitres> », puis les exercices numérotés (## Exercice N), du plus simple au plus dur, "
@@ -392,7 +403,7 @@ def consigne_generer(typ: str, d: Path, m: str, chaps: list[dict], exos: list[st
         ou = (f"les textes des chapitres cochés : {liste_chaps(chaps, 'texte : ')}, puis si besoin les autres dossiers _extraits de la matière" if chaps
               else f"les dossiers _extraits de la matière ({d}, sous-dossiers compris : cours du prof et Mes cours) : lis les sommaire.md pour trouver le bon document")
         return (f"Crée une ressource visuelle (schéma, graphe ou dessin) pour « {m} ».\n"
-                f"Demande de Melvin : {demande or 'choisis toi-même la notion qui se comprend le mieux avec un visuel'}\n"
+                f"Demande de l'élève : {demande or 'choisis toi-même la notion qui se comprend le mieux avec un visuel'}\n"
                 f"C'est à toi de trouver de quelle notion il s'agit et où elle est dans le cours. Cherche UNIQUEMENT dans les fichiers .md : {ou}, et les fiches ({d / 'Fiches'}). "
                 "Ne lis jamais de PDF. Si la demande correspond à plusieurs notions, fais une ressource par notion (au plus 3). Si rien dans le cours ne correspond, dis-le et ne crée rien.\n"
                 f"Une ressource = un fichier .md dans {dossier_r} (nom : « <notion> - <type>.md » ; s'il existe déjà, ajoute « 2 », « 3 »…), exactement de cette forme :\n"

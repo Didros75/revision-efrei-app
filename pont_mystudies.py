@@ -72,6 +72,7 @@ if __name__ == "__main__":
         raise SystemExit(0)  # déjà lancé
     sans_fenetre()
     serveur_appli.redemarrer = redemarrer
+    RACINE.mkdir(parents=True, exist_ok=True)  # premier lancement : dossier des cours encore vide
     os.chdir(RACINE)
     boite_github.demarrer(RACINE)  # événements ajoutés depuis le téléphone
     serveur.serve_forever()

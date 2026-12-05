@@ -963,7 +963,8 @@ def dossier_cours(h, racine: Path):
     """GET : le dossier des cours. POST {choisir: true} : fenêtre Windows pour en choisir un (rien n'est changé).
     POST {racine} : le garder (le dossier qui contient les années P1, P2…), puis relancer le serveur."""
     if h.command != "POST":
-        return 200, {"racine": str(racine), "defaut": str(claude_appli.RACINE_DEFAUT), "force": bool(os.environ.get("MYSTUDIES_RACINE"))}
+        return 200, {"racine": str(racine), "defaut": str(claude_appli.RACINE_DEFAUT), "force": bool(os.environ.get("MYSTUDIES_RACINE")),
+                      "prenom": claude_appli.prenom()}
     try:
         corps = lire_json(h, 5000)
     except ValueError:
@@ -977,11 +978,18 @@ def dossier_cours(h, racine: Path):
         except (OSError, subprocess.TimeoutExpired):
             return 500, {"ok": False, "erreur": "la fenêtre de choix n'a pas pu s'ouvrir : colle le chemin à la main"}
         return 200, {"ok": True, "chemin": str(Path(r.stdout.strip())) if r.stdout.strip() else ""}
+    if "prenom" in corps:
+        p = str(corps["prenom"] or "").strip()
+        if len(p) > 40 or any(c in p for c in "<>\"\\/"):
+            return 400, {"ok": False, "erreur": "prénom trop long ou avec des signes interdits"}
+        claude_appli.DOSSIER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        ecrire_json(claude_appli.DOSSIER_CONFIG, {**claude_appli.reglages(), "prenom": p})
+        return 200, {"ok": True, "prenom": p}
     d = Path(str(corps.get("racine") or "").strip().strip('"'))
     if not d.is_absolute() or not d.is_dir():
         return 400, {"ok": False, "erreur": "ce dossier n'existe pas (colle un chemin complet, ex. C:\\Users\\…\\CoursMyStudies)"}
     claude_appli.DOSSIER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    ecrire_json(claude_appli.DOSSIER_CONFIG, {"racine": str(d.resolve())})
+    ecrire_json(claude_appli.DOSSIER_CONFIG, {**claude_appli.reglages(), "racine": str(d.resolve())})  # garde le prénom
     if redemarrer:
         redemarrer()
     return 200, {"ok": True, "racine": str(d.resolve()), "relance": bool(redemarrer)}
@@ -1175,7 +1183,7 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         envoyer(h, 200, json.dumps({"v": version(racine)}).encode(), "application/json; charset=utf-8")
     elif chemin == "/api/donnees":
         try:
-            envoyer(h, 200, json.dumps(donnees(racine), ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+            envoyer(h, 200, json.dumps({**donnees(racine), "prenom": claude_appli.prenom()}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
         except Exception as e:
             envoyer(h, 500, json.dumps({"ok": False, "erreur": f"{type(e).__name__}: {e}"}, ensure_ascii=False).encode("utf-8"),
                     "application/json; charset=utf-8")

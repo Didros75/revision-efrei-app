@@ -14,7 +14,7 @@ from pathlib import Path
 
 import serveur_appli
 
-BOITE = "Didros75/mystudies-boite"
+BOITE = ""  # <compte GitHub connecté>/mystudies-boite, posé par demarrer()
 DOSSIER = "evenements"
 PAUSE = 300
 
@@ -96,9 +96,17 @@ reveil = threading.Event()  # mis par le serveur après un changement d'événem
 
 
 def demarrer(racine: Path):
+    global BOITE
     gh = trouver_gh()
     if not gh:
         return
+    try:
+        code, login = gh_api(gh, "user", "--jq", ".login")
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if code != 0 or not login.strip():
+        return  # gh pas connecté : pas de boîte
+    BOITE = login.strip() + "/mystudies-boite"
     serveur_appli.apres_evenement = reveil.set
 
     def boucle():

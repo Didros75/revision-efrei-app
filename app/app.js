@@ -766,7 +766,7 @@
     var n = prochainC ? joursAvant(prochainC.e.date) : 0;
     var html = '<section class="dash"><div class="dash-hero' + (prochainC && n <= 7 ? ' urgent' : '') + '">' +
       '<div class="hero-texte"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
-      '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + ' Melvin</h2>' +
+      '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + (D.prenom ? ' ' + esc(D.prenom) : '') + '</h2>' +
       '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div>' +
       (prochainC ? '<a class="hero-compte" href="' + (prochainC.m ? '#/m/' + prochainC.m.id + '/revisions' : '#/') + '">' + (n <= 7 ? '<span class="hero-semaine">Cette semaine</span>' : '') + '<span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
         '<span class="hero-titre">' + esc(prochainC.e.titre) + '</span><span class="hero-meta">' + esc(prochainC.m ? prochainC.m.nom + ', le ' : 'Le ') + dateCourte(prochainC.e.date) + '</span></a>' : '') +
@@ -788,8 +788,11 @@
   }
   // ---------- événements : contrôles, rendus, examens (avec ou sans matière) ----------
   // Téléphone : les événements partent dans un repo GitHub privé (la « boîte »), que le PC relève toutes les 5 minutes.
-  var BOITE = 'Didros75/mystudies-boite', CLE_JETON = 'mystudies-jeton-boite', CLE_ATTENTE = 'mystudies-evt-attente';
-  function peutAjouterEvt() { return APPLI_PC || !!lire(CLE_JETON, ''); }
+  // Boîte du téléphone : <compte>/mystudies-boite, d'après l'adresse du site (<compte>.github.io) ; ailleurs, pas d'ajout d'événement.
+  var BOITE = (/^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname) || [])[1];
+  BOITE = BOITE ? BOITE + '/mystudies-boite' : '';
+  var CLE_JETON = 'mystudies-jeton-boite', CLE_ATTENTE = 'mystudies-evt-attente';
+  function peutAjouterEvt() { return APPLI_PC || !!(BOITE && lire(CLE_JETON, '')); }
   function github(chemin, options) {
     options = options || {};
     options.headers = Object.assign({ Authorization: 'Bearer ' + lire(CLE_JETON, ''), Accept: 'application/vnd.github+json' }, options.headers);
@@ -805,7 +808,7 @@
   }
   // Les événements rangés par le PC : il en dépose la liste dans la boîte à chaque changement (pas besoin de « Publier »).
   function chargerEvenementsBoite() {
-    if (APPLI_PC || !lire(CLE_JETON, '')) return;
+    if (APPLI_PC || !BOITE || !lire(CLE_JETON, '')) return;
     github('/contents/evenements.json', { headers: { Accept: 'application/vnd.github.raw+json' } }).then(function (r) { return r.json(); }).then(function (l) {
       if (!Array.isArray(l)) return;
       D.evenements = [];
@@ -2853,9 +2856,8 @@
         '<div class="boutons"><button class="bouton danger" id="reg-desinstaller">Désinstaller l’appli</button></div></div>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
       '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
-      '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu">' +
-      '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p></div>' +
-      '');
+      (BOITE ? '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu">' +
+      '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p></div>' : ''));
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
         var v = b.dataset.v;
@@ -2909,7 +2911,12 @@
       z.innerHTML = '<div class="champs-ligne"><input type="text" id="dos-chemin" spellcheck="false" aria-label="Dossier de tes cours" value="' + esc(k.racine) + '"' + (k.force ? ' disabled' : '') + '>' +
         '<button class="bouton second" id="dos-parcourir"' + (k.force ? ' disabled' : '') + '>Parcourir…</button></div>' +
         '<div class="boutons"><button class="bouton second" id="dos-ok"' + (k.force ? ' disabled' : '') + '>Utiliser ce dossier</button></div>' +
-        '<p class="info" id="dos-msg">' + (k.force ? 'Dossier imposé au lancement (MYSTUDIES_RACINE).' : '') + '</p>';
+        '<p class="info" id="dos-msg">' + (k.force ? 'Dossier imposé au lancement (MYSTUDIES_RACINE).' : '') + '</p>' +
+        '<label class="champ">Ton prénom<div class="champs-ligne"><input type="text" id="dos-prenom" maxlength="40" value="' + esc(k.prenom || '') + '"><button class="bouton second" id="dos-prenom-ok">Enregistrer</button></div></label>';
+      document.getElementById('dos-prenom-ok').onclick = function () {
+        poster({ prenom: document.getElementById('dos-prenom').value }).then(function () { msg.textContent = 'Prénom enregistré.'; rechargerDonnees(); })
+          .catch(function (e) { msg.textContent = e.message; });
+      };
       var inp = document.getElementById('dos-chemin'), msg = document.getElementById('dos-msg');
       document.getElementById('dos-parcourir').onclick = function () {
         msg.textContent = 'Une fenêtre Windows s’ouvre pour choisir le dossier…';
