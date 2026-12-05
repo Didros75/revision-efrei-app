@@ -475,7 +475,7 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .choix-correction .info { margin: 0; width: 100%; }
 .corrige-de { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0; }
 .tuile-boite { position: relative; }
-.tuile-boite > .tuile { padding-right: 46px; }
+.grille .tuile-boite > .tuile { padding-right: 46px; }
 .grille > .tuile-boite:first-child .tuile { border-top: 0; }
 .icone.suppr { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); margin: 0; opacity: .35; }
 .tuile-boite:hover .icone.suppr, .icone.suppr:focus-visible { opacity: 1; }
@@ -498,5 +498,6 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .cal-jour.a-evt::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
 .cal-jour.choisi.a-evt::after { background: var(--sur-accent); }
 .cal-jour-detail { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--trait); }
+.cal-jour-detail .dash-frise li { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; }
 .champs-ligne { display: flex; gap: 12px; flex-wrap: wrap; }
 .champs-ligne .champ { flex: 1 1 140px; }

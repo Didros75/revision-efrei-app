@@ -511,9 +511,17 @@ def liste_evenements(racine: Path) -> list[dict]:
 def evenements(h, racine: Path):
     if h.command == "GET":
         return 200, {"ok": True, "types": TYPES_EVENEMENT, "evenements": liste_evenements(racine)}
-    import datetime
     try:
         c = lire_json(h, 5000)
+    except (ValueError, TypeError):
+        return 400, {"ok": False, "erreur": "événement refusé (nom, date ou matière)"}
+    return enregistrer_evenement(racine, c)
+
+
+def enregistrer_evenement(racine: Path, c) -> tuple[int, dict]:
+    """Ajouter, modifier (même id) ou supprimer un événement. Sert à l'API et à la boîte GitHub du téléphone."""
+    import datetime
+    try:
         eid = str(c.get("id") or "")[:40]
         supprimer = bool(c.get("supprimer"))
         assert re.fullmatch(r"[0-9A-Za-z_-]{0,40}", eid) and (eid or not supprimer)
@@ -524,7 +532,7 @@ def evenements(h, racine: Path):
             assert titre and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and re.fullmatch(r"(\d{2}:\d{2})?", heure) and ".." not in cours.split("/")
             cible = (dossier_matiere(racine, matiere) if matiere else racine / "Cours")
             assert cible and cible.is_dir()
-    except (ValueError, KeyError, AssertionError, TypeError):
+    except (ValueError, KeyError, AssertionError, TypeError, AttributeError):
         return 400, {"ok": False, "erreur": "événement refusé (nom, date ou matière)"}
     with _verrou:
         if not supprimer and lire_liste(cible / "_echeances.json") is None:

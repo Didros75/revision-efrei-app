@@ -516,7 +516,7 @@
       (toutes.length ? '<div class="progres" title="Cartes maîtrisées"><div style="width:' + pct + '%"></div></div><span class="meta">' + pct + ' % de tes cartes maîtrisées</span>' : '<span class="meta">Pas encore de cartes.</span>') +
       '<span class="dash-puces">' + dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join('') + '</span></div>';
     html += '<div class="dash-carte"><span class="dash-label">' + icone('calendrier') + 'À venir' +
-      (APPLI_PC ? '<button class="icone mini ajout-evt" data-nouvel-evt="" aria-label="Ajouter un événement" title="Ajouter un événement">+</button>' : '') + '</span>' +
+      (peutAjouterEvt() ? '<button class="icone mini ajout-evt" data-nouvel-evt="" aria-label="Ajouter un événement" title="Ajouter un événement">+</button>' : '') + '</span>' +
       (controles.length ? '<ul class="dash-frise">' + controles.slice(0, 4).map(function (x) {
         var j = joursAvant(x.e.date);
         return '<li><span class="frise-date">' + dateCourte(x.e.date) + '</span>' + lienEvenement(x) + '<span class="meta">' + (j === 0 ? 'aujourd’hui' : 'J-' + j) + '</span></li>';
@@ -527,15 +527,40 @@
     return html + '</div>' + (APPLI_PC ? '<div id="dash-trouves"></div>' : '') + '</section>';
   }
   // ---------- événements : contrôles, rendus, examens (avec ou sans matière) ----------
+  // Téléphone : les événements partent dans un repo GitHub privé (la « boîte »), que le PC relève toutes les 5 minutes.
+  var BOITE = 'Didros75/mystudies-boite', CLE_JETON = 'mystudies-jeton-boite', CLE_ATTENTE = 'mystudies-evt-attente';
+  function peutAjouterEvt() { return APPLI_PC || !!lire(CLE_JETON, ''); }
+  function deposerEvenement(c) {
+    var id = 't' + Date.now(), corps = JSON.stringify(Object.assign({}, c, { id: id }));
+    return fetch('https://api.github.com/repos/' + BOITE + '/contents/evenements/' + id + '.json', {
+      method: 'PUT', headers: { Authorization: 'Bearer ' + lire(CLE_JETON, ''), Accept: 'application/vnd.github+json' },
+      body: JSON.stringify({ message: 'Événement : ' + c.titre, content: btoa(unescape(encodeURIComponent(corps))) })
+    }).then(function (r) {
+      if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('jeton expiré ou faux, recolle-le dans Réglages');
+      if (!r.ok) throw new Error('GitHub a répondu ' + r.status);
+      var l = lire(CLE_ATTENTE, []);
+      l.push({ matiere: c.matiere, e: { id: id, titre: c.titre, type: c.type, date: c.date, heure: c.heure, cours: c.cours } });
+      ecrire(CLE_ATTENTE, l);
+      fenetreAjout.close(); route();
+    });
+  }
   var TYPES_EVT = ['TP', 'Contrôle de cours', 'CE', 'DE', 'Présentation', 'Autre'];
   function tousEvenements() {
     var l = [];
     D.matieres.forEach(function (m) { (m.echeances || []).forEach(function (e) { l.push({ m: m, e: e }); }); });
     (D.evenements || []).forEach(function (e) { l.push({ m: null, e: e }); });
+    if (!APPLI_PC) {
+      // Ajoutés depuis ce téléphone, pas encore dans le site publié : montrés « en attente ».
+      // shortcut: un événement ajouté sur le PC n'arrive sur le téléphone qu'après « Publier », comme avant.
+      var publies = {}; l.forEach(function (x) { publies[x.e.id] = 1; });
+      var attente = lire(CLE_ATTENTE, []).filter(function (a) { return !publies[a.e.id] && joursAvant(a.e.date) >= 0; });
+      ecrire(CLE_ATTENTE, attente);
+      attente.forEach(function (a) { l.push({ m: D.matieres.filter(function (m) { return m.chemin === a.matiere; })[0] || null, e: a.e, attente: true }); });
+    }
     return l.sort(function (a, b) { return (a.e.date + (a.e.heure || '')) < (b.e.date + (b.e.heure || '')) ? -1 : 1; });
   }
   function lienEvenement(x) {
-    var txt = esc(x.e.titre) + (x.e.heure ? ' <span class="meta">' + esc(x.e.heure) + '</span>' : '');
+    var txt = esc(x.e.titre) + (x.e.heure ? ' <span class="meta">' + esc(x.e.heure) + '</span>' : '') + (x.attente ? ' <span class="meta" title="Le PC le rangera à son prochain allumage">(en attente)</span>' : '');
     if (APPLI_PC && x.e.id) return '<button class="lien-evt" data-evt="' + esc(x.e.id) + '" title="Modifier">' + txt + '</button>';
     return x.m ? '<a href="#/m/' + x.m.id + '">' + txt + '</a>' : '<span>' + txt + '</span>';
   }
@@ -563,7 +588,7 @@
       html += '<div class="cal-jour-detail"><strong>' + (+p[2]) + ' ' + MOIS[+p[1] - 1] + '</strong>' + (evj.length ? '<ul class="dash-frise">' + evj.map(function (x) {
         return '<li><span class="frise-date">' + esc(x.e.type || '') + '</span>' + lienEvenement(x) + '<span class="meta">' + (x.m ? esc(x.m.nom) : '') + '</span></li>';
       }).join('') + '</ul>' : '<span class="meta">Rien ce jour-là.</span>') +
-        (APPLI_PC ? '<button class="bouton second" data-nouvel-evt="' + jourCal + '">Ajouter ce jour-là</button>' : '') + '</div>';
+        (peutAjouterEvt() ? '<button class="bouton second" data-nouvel-evt="' + jourCal + '">Ajouter ce jour-là</button>' : '') + '</div>';
     }
     return html;
   }
@@ -622,6 +647,7 @@
     selM.onchange = majCours;
     majCours();
     function envoyer(c) {
+      if (!APPLI_PC) return deposerEvenement(c);
       return fetch('/api/evenements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
         .then(function (r) { return r.json(); })
         .then(function (j) { if (!j.ok) throw new Error(j.erreur); fenetreAjout.close(); return rechargerDonnees(); });
@@ -2045,6 +2071,8 @@
         '<p class="info">Ta progression (cartes, scores des QCM) est dans tes dossiers de cours, comme pour le mod.</p>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
       '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
+      '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu"><p class="info">Colle ton jeton GitHub (accès à la boîte « mystudies-boite » seulement). Il reste sur ce téléphone. Les événements ajoutés arrivent sur le PC à son prochain allumage.</p>' +
+      '<div class="champs-ligne"><input type="password" id="reg-jeton" autocomplete="off" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer</button></div><p class="info" id="reg-jeton-msg"></p></div>' +
       '<p class="info centre">Ta progression (cartes, scores des QCM) reste sur ce téléphone.</p>');
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
@@ -2066,6 +2094,11 @@
       inp.onchange = function () { pageReglages(); };
     });
     if (APPLI_PC) { reglageSite(); reglageAppli(); }
+    var bj = document.getElementById('reg-jeton-ok');
+    if (bj) bj.onclick = function () {
+      ecrire(CLE_JETON, document.getElementById('reg-jeton').value.trim());
+      document.getElementById('reg-jeton-msg').textContent = lire(CLE_JETON, '') ? 'Enregistré : le + apparaît dans « À venir » à l’accueil.' : 'Jeton retiré.';
+    };
   }
   // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
   function reglageSite() {
@@ -2402,17 +2435,8 @@
     if (p[2] === 'qcm' && p[3] !== undefined && p[3] !== '') return jouerQcm(m, +p[3]);
     return pageMatiere(m, p[2] || 'tout');
   }
-  retour.onclick = function () {
-    var p = location.hash.replace(/^#\/?/, '').split('/');
-    if (p[0] !== 'm') return history.length > 1 ? history.back() : aller('#/');
-    if (p[2] === 'doc') { if (history.length > 1) history.back(); else aller('#/m/' + p[1] + '/' + (p[3] === 'copies' ? 'exercices' : p[3])); }
-    else if (p[2] === 'revoir') aller('#/m/' + p[1] + '/cartes');
-    else if (p[2] === 'mafiche') aller('#/m/' + p[1] + '/fiches');
-    else if (p[2] === 'lire' || p[2] === 'doc' || p[2] === 'moi') history.back();
-    else if (p[2] === 'chap') aller('#/m/' + p[1] + '/chapitres');
-    else if (p[2] === 'qcm' && p[3]) aller('#/m/' + p[1] + '/qcm');
-    else aller('#/');
-  };
+  // Retour = page précédente ; le lien « MyStudies » ramène au menu.
+  retour.onclick = function () { if (history.length > 1) history.back(); else aller('#/'); };
   window.addEventListener('hashchange', route);
   if (APPLI_PC) {
     vue.innerHTML = '<p class="info centre">Lecture de tes dossiers de cours…</p>';

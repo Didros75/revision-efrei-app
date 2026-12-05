@@ -332,6 +332,33 @@ class Tests(unittest.TestCase):
             serveur_appli.traiter(h, "/api/evenements", racine)
             self.assertEqual(h.code, 403)
 
+    def test_boite_github(self):
+        import base64, json, tempfile
+        import boite_github
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            (racine / "Cours").mkdir()
+            depot = {"evenements/a.json": {"id": "a", "titre": "Oral d’anglais", "type": "Autre", "date": "2026-12-11", "supprimer": True},
+                     "evenements/b.json": {"titre": "", "date": "2026-12-11"}}
+            effaces = []
+
+            def api(*args):
+                if args[0] == "-X":
+                    effaces.append(args[2].split("contents/")[1])
+                    return 0, "{}"
+                chemin = args[0].split("contents/")[1]
+                if chemin == "evenements":
+                    return 0, json.dumps([{"type": "file", "name": k.split("/")[1], "path": k, "sha": "s", "size": 100} for k in depot])
+                return 0, json.dumps({"content": base64.b64encode(json.dumps(depot[chemin]).encode("utf-8")).decode()})
+
+            self.assertEqual(boite_github.relever(racine, api), 1)
+            self.assertEqual(boite_github.relever(racine, api), 1)  # effacement raté : même id, pas de doublon
+            l = serveur_appli.liste_evenements(racine)
+            self.assertEqual([(e["id"], e["titre"]) for e in l], [("a", "Oral d’anglais")])
+            self.assertEqual(sorted(effaces), ["evenements/a.json"] * 2 + ["evenements/b.json"] * 2)
+            self.assertIn("refusé", (racine / "_journal-appli.txt").read_text(encoding="utf-8"))
+            self.assertEqual(boite_github.relever(racine, lambda *a: (1, "")), 0)  # boîte vide ou hors ligne
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 

@@ -6,6 +6,7 @@ import os
 import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import boite_github
 import serveur_appli
 from claude_appli import RACINE
 
@@ -42,4 +43,5 @@ if __name__ == "__main__":
     except OSError:
         raise SystemExit(0)  # déjà lancé
     os.chdir(RACINE)
+    boite_github.demarrer(RACINE)  # événements ajoutés depuis le téléphone
     serveur.serve_forever()

@@ -31,11 +31,11 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - Lien correction → une ou plusieurs feuilles (dans `_liens.json`). La correction apparaît aussi à côté de chaque feuille liée.
 - « Afficher la correction » en écran partagé ; s'il y en a plusieurs, on choisit.
 
-## 5. ✅ Événements (sauf ajout depuis le téléphone)
+## 5. ✅ Événements
 - Types : TP, Contrôle de cours, CE, DE, Présentation, Autre (nom libre).
 - Ajouter, modifier, supprimer ; lier à une matière et/ou un cours ; mini-calendrier à l'accueil.
 - API simple (`/api/evenements`) pour un futur projet domotique.
-- Ajout depuis le téléphone : à décider (voir question Tailscale).
+- Ajout depuis le téléphone, même PC éteint : boîte GitHub privée `mystudies-boite`, relevée par le PC toutes les 5 min.
 
 ## 6. Transcriptions `.md`
 - MarkItDown pour Word, PowerPoint et PDF texte.
