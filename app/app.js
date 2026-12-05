@@ -1801,12 +1801,58 @@
     if (ajoutMatiere) pour(ajoutMatiere);
     else {
       titreF.textContent = 'Ajouter un document';
-      corps.innerHTML = '<label class="champ">Matière<select id="aj-matiere"><option value="">Choisis la matière…</option>' +
-        D.matieres.map(function (x) { return '<option value="' + x.id + '">' + esc(x.chemin) + '</option>'; }).join('') + '</select></label>';
-      document.getElementById('aj-matiere').onchange = function () { if (this.value) pour(matiere(this.value)); };
+      choisirOuAjouter(corps, function (m) { titreF.textContent = 'Ajouter à ' + m.nom; });
     }
     fenetreAjout.showModal();
   };
+
+  // Bouton + hors d'une matière : année (la dernière vue dans Mes cours), puis module, puis matière ; le formulaire s'ouvre dessous.
+  function choisirOuAjouter(corps, quandChoisie) {
+    var annees = {};
+    D.matieres.forEach(function (m) {
+      var x = m.annee || 'Mes cours', d = m.domaine || POLES[3];
+      annees[x] = annees[x] || {};
+      (annees[x][d] = annees[x][d] || []).push(m);
+    });
+    var liste = ANNEES.concat(Object.keys(annees).filter(function (x) { return ANNEES.indexOf(x) < 0; })).sort(function (x, y) { return rangAnnee(x) - rangAnnee(y) || x.localeCompare(y, 'fr'); });
+    var avec = liste.filter(function (x) { return annees[x]; }), vu = lire(CLE_VUE_COURS, {});
+    var a = annees[vu.annee] ? vu.annee : avec[avec.length - 1], mod = null, choisie = null;
+    corps.innerHTML = '<div class="aj-choix"><div class="aj-etape"><span class="aj-n">1</span>Année</div><div class="aj-annees" role="radiogroup" aria-label="Année"></div>' +
+      '<div class="aj-etape"><span class="aj-n">2</span>Module</div><div class="aj-modules" role="radiogroup" aria-label="Module"></div>' +
+      '<div class="aj-etape"><span class="aj-n">3</span>Matière</div><div class="aj-matieres"></div></div><div class="aj-form"></div>';
+    var zA = corps.querySelector('.aj-annees'), zM = corps.querySelector('.aj-modules'), zMat = corps.querySelector('.aj-matieres'), zF = corps.querySelector('.aj-form');
+    function puce(cls, attr, val, texte, actif, extra, inactif) {
+      return '<button type="button" class="' + cls + '" ' + attr + '="' + esc(val) + '" role="radio" aria-checked="' + !!actif + '"' + (extra || '') + (inactif ? ' disabled' : '') + '>' + texte + '</button>';
+    }
+    function dessiner() {
+      var parMod = annees[a] || {}, mods = modulesDe(a, parMod);
+      if (mods.indexOf(mod) < 0 || !(parMod[mod] || []).length) mod = ((vu.modules || {})[a] && (parMod[vu.modules[a]] || []).length) ? vu.modules[a] : mods.filter(function (d) { return (parMod[d] || []).length; })[0];
+      zA.innerHTML = liste.map(function (x) { return puce('aj-puce', 'data-aj-annee', x, esc(x), x === a, '', !annees[x]); }).join('');
+      zM.innerHTML = mods.map(function (d) {
+        var n = (parMod[d] || []).length;
+        return puce('aj-mod', 'data-aj-mod', d, '<span>' + esc(d) + '</span><span class="aj-mod-n">' + n + '</span>', d === mod, ' style="--pole:' + couleurPole(d) + '"', !n);
+      }).join('');
+      var l = parMod[mod] || [];
+      zMat.innerHTML = l.length ? l.map(function (m) {
+        return '<button type="button" class="aj-mat' + (m === choisie ? ' choisie' : '') + '" data-aj-mat="' + m.id + '" style="--pole:' + couleurPole(m.domaine) + '"><strong>' + esc(m.nom) + '</strong>' +
+          '<span>' + esc([m.cours.length ? m.cours.length + ' cours' : '', m.mesCours.length ? pluriel(m.mesCours.length, 'note') : '', m.exercices.length ? pluriel(m.exercices.length, 'exercice') : ''].filter(Boolean).join(' · ') || 'vide') + '</span></button>';
+      }).join('') : '<p class="info">Pas encore de matière ici.</p>';
+    }
+    corps.querySelector('.aj-choix').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b || b.disabled) return;
+      if (b.dataset.ajAnnee) { a = b.dataset.ajAnnee; mod = null; }
+      else if (b.dataset.ajMod) mod = b.dataset.ajMod;
+      else if (b.dataset.ajMat) {
+        choisie = matiere(b.dataset.ajMat);
+        quandChoisie(choisie);
+        formulaireAjout(choisie, zF);
+        zF.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+      dessiner();
+    });
+    dessiner();
+  }
 
   // Corbeille (appli PC) : le document part dans la Corbeille de Windows, d'où on peut le restaurer.
   function estPrive(m, chemin) { return !!chemin && (m.prives || []).indexOf(chemin) >= 0; }
