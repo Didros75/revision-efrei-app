@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).with_name("scripts")))
 import site_revision  # noqa: E402  (même lecture des dossiers que le site public)
 import claude_appli  # noqa: E402
+import gemini_appli  # noqa: E402
 import sources_appli  # noqa: E402
 
 APP = Path(__file__).with_name("app")
@@ -263,13 +264,50 @@ def titres_chapitres(m: str) -> dict:
     return t
 
 
+def parties_du_chapitre(m: str, chap: str) -> list[str]:
+    mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
+    return next((g["parties"] for g in mat.get("groupes", []) if g["id"] == chap), [chap] if "|" in chap else [])
+
+
 def transcrire(d: Path, m: str, relatif: str, chap: str, exos: list[str]) -> str:
     titres = titres_chapitres(m)
-    mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
-    parties = next((g["parties"] for g in mat.get("groupes", []) if g["id"] == chap), [chap] if "|" in chap else [])
+    parties = parties_du_chapitre(m, chap)
     texte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
     consigne = claude_appli.consigne_transcription(d, relatif, titres.get(chap, ""), texte, exos)
     return claude_appli.lancer("transcrire", consigne, claude_appli.contexte_cours(m, d, parties, titres), d, None)
+
+
+# ---------- Gemini : clé dans Réglages, transcription d'essai à côté de celle de Claude ----------
+def essai_gemini(m: str, d: Path, relatif: str) -> Path:
+    """Où va la transcription Gemini d'un manuscrit : à part, jamais à la place de celle de Claude."""
+    return d / "Mes cours" / "_essais" / (Path(relatif).stem + " (Gemini).md")
+
+
+def gemini(h, chemin: str, racine: Path):
+    try:
+        if h.command == "GET":
+            return 200, {"ok": True, **gemini_appli.etat()}
+        c = lire_json(h, 5000)
+        if chemin == "/api/gemini/transcrire":
+            m, relatif = str(c.get("m") or ""), str(c.get("fichier") or "")
+            d = dossier_matiere(racine, m)
+            pdf = (d / relatif).resolve() if d else None
+            if not (pdf and pdf.is_relative_to((d / "Mes cours" / "_originaux").resolve()) and pdf.suffix.lower() == ".pdf" and pdf.is_file()):
+                return 400, {"ok": False, "erreur": "manuscrit introuvable"}
+            chap = ((lire_liens(d) or {}).get("documents", {}).get(relatif) or {}).get("chapitre", "")
+            parties = parties_du_chapitre(m, chap)
+            contexte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
+            return 200, {"ok": True, "tache": gemini_appli.lancer(pdf, essai_gemini(m, d, relatif), contexte)}
+        if c.get("effacer"):
+            gemini_appli.CONFIG.unlink(missing_ok=True)
+            return 200, {"ok": True, **gemini_appli.etat()}
+        if c.get("cle"):
+            return 200, {"ok": True, **gemini_appli.enregistrer_cle(str(c["cle"]))}
+        return 200, {"ok": True, **gemini_appli.choisir_modele(str(c.get("modele") or ""))}
+    except gemini_appli.ErreurGemini as e:
+        return 400, {"ok": False, "erreur": str(e)}
+    except (ValueError, TypeError):
+        return 400, {"ok": False, "erreur": "demande illisible"}
 
 
 def lire_json(h, limite=100_000):
@@ -766,6 +804,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/suggestions", "/api/importer", "/api/matiere"):
         code, rep = sources(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin in ("/api/gemini", "/api/gemini/transcrire"):
+        code, rep = gemini(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/site", "/api/appli", "/api/publier", "/api/mise-a-jour", "/api/prive"):
         code, rep = gestion(h, chemin, racine)

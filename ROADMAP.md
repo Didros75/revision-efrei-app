@@ -37,12 +37,11 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - API simple (`/api/evenements`) pour un futur projet domotique.
 - Ajout depuis le téléphone, même PC éteint : boîte GitHub privée `mystudies-boite`, relevée par le PC toutes les 5 min.
 
-## 6. Transcriptions `.md`
-- MarkItDown pour Word, PowerPoint et PDF texte.
-- Google AI Studio (Gemini, clé gratuite) pour le manuscrit et les PDF pleins de formules, avec une consigne stricte : fidèle, rien d'inventé, passages illisibles signalés `[illisible]`, structure gardée, formules en LaTeX.
-- Test d'abord : Gemini contre Claude sur « Espaces vectoriels ».
-- À chaque ajout + une fois pour les anciens cours. Bouton « Réessayer » si ça rate.
-- Clé saisie dans Paramètres, gardée sur le PC hors OneDrive et hors git.
+## 6. Transcriptions `.md` (en cours)
+- Point de retour : tag git `avant-markitdown` + copie des extraits et transcriptions dans `%LOCALAPPDATA%\RevisionEfrei\sauvegardesvant-markitdown.zip`.
+- MarkItDown : testé, pas branché. Tes Word/PowerPoint (LAC) n'ont aucune formule ; les maths sont en PDF et manuscrits, où il n'apporte rien. Gain réel : titres de diapo et description des images. À reprendre seulement si tu le veux.
+- ✅ Gemini : clé dans Réglages (gardée sur le PC, hors OneDrive et git), choix du modèle, bouton « Transcrire avec Gemini » sur un manuscrit. Le résultat va dans `Mes cours/_essais/<nom> (Gemini).md`, jamais à la place de celui de Claude ; boutons Claude | Gemini pour comparer ; « Réessayer » si ça rate.
+- À faire après ta comparaison sur « Espaces vectoriels » : si Gemini convient, l'utiliser à chaque ajout de manuscrit, puis transcrire les anciens manuscrits pas encore transcrits (en montrant le nombre avant).
 
 ## 7. Génération
 - « Générer une correction » à côté des feuilles d'exercices et des DE. Priorité : corrections, TD et TP fournis ; puis les `.md` du cours. Étiquette « générée ».

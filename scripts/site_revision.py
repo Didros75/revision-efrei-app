@@ -289,6 +289,8 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                 "titre": f.stem, "chemin": rel, "manuscrit": True,
                 "original": en_pdf(f, sortie / "files" / m_slug / "mes-cours", sortie),
                 "md": images_markdown(lire(md), mc, sortie, m_slug) if md.exists() else "",
+                # essai de transcription par Gemini (appli PC seulement), à comparer avec celle de Claude
+                "essai": "" if public else lire(mc / "_essais" / (f.stem + " (Gemini).md")),
                 "chapitre": (res["liens"].get(rel) or {}).get("chapitre", ""), "exercices": (res["liens"].get(rel) or {}).get("exercices", []),
             })
     for f in sorted(mc.glob("*")) if mc.is_dir() else []:

@@ -1,0 +1,199 @@
+"""Gemini (Google AI Studio, clé gratuite) : transcription des cours manuscrits, sans toucher à la limite Claude.
+
+La clé est saisie dans Réglages et gardée sur ce PC seulement (%LOCALAPPDATA%\\RevisionEfrei\\gemini.json),
+hors OneDrive et hors git. Elle part dans l'en-tête x-goog-api-key, jamais dans une adresse (ni dans le journal).
+Le PDF est envoyé par lots de pages ; l'appli écrit elle-même les repères [[page N]] qui synchronisent le défilement.
+"""
+
+import base64
+import io
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+import claude_appli
+
+CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" / "gemini.json"
+API = "https://generativelanguage.googleapis.com/v1beta"
+PAGES_PAR_LOT = 4
+
+CONSIGNE = """Tu transcris un cours MANUSCRIT (notes d'étudiant écrites à la main, exportées de OneNote en PDF) en Markdown.
+Règles strictes :
+- Recopie fidèlement ce qui est écrit, dans le même ordre, avec les mêmes titres, définitions, théorèmes, exemples et exercices. N'invente rien, ne résume pas, ne corrige pas le fond.
+- Formules en LaTeX : $…$ dans le texte, $$…$$ seules sur leur ligne. Garde exactement les notations de l'auteur.
+- Titres → titres Markdown ; listes → listes ; tableaux → tableaux Markdown ; schémas → refaits simplement (bloc ```mermaid, ou tableau / dessin texte).
+- Un passage que tu ne peux pas lire avec certitude : *[illisible]*. Un mot deviné : *[mot ?]*. Ne comble jamais un trou avec ce qui « devrait » être écrit.
+- Pas de phrase d'introduction ni de conclusion à toi : seulement la transcription."""
+
+
+class ErreurGemini(Exception):
+    pass
+
+
+# ---------- clé et modèle ----------
+def lire_config() -> dict:
+    try:
+        c = json.loads(CONFIG.read_text(encoding="utf-8"))
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ecrire_config(c: dict):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(c), encoding="utf-8")
+
+
+def etat() -> dict:
+    """Ce que l'interface peut voir : jamais la clé, seulement ses 4 derniers caractères."""
+    c = lire_config()
+    return {"configuree": bool(c.get("cle")), "fin": (c.get("cle") or "")[-4:], "modele": c.get("modele", ""), "modeles": c.get("modeles", [])}
+
+
+def appel(chemin: str, cle: str, corps: dict | None = None, timeout: int = 300) -> dict:
+    req = urllib.request.Request(f"{API}/{chemin}", data=json.dumps(corps).encode("utf-8") if corps is not None else None,
+                                 headers={"x-goog-api-key": cle, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
+        except (ValueError, OSError):
+            msg = ""
+        raise ErreurGemini(f"{e.code} {msg}".strip()) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise ErreurGemini(f"pas de réponse de Google ({e})") from None
+
+
+def modeles(cle: str) -> list[str]:
+    """Les modèles Gemini qui savent générer du texte, pour cette clé (la liste change avec le temps : on ne la fige pas)."""
+    l = appel("models?pageSize=200", cle, timeout=30).get("models", [])
+    noms = [m["name"].removeprefix("models/") for m in l if "generateContent" in m.get("supportedGenerationMethods", [])]
+    return sorted((n for n in noms if n.startswith("gemini") and not re.search(r"tts|image|embedding|live|audio|robotics|computer", n)),
+                  key=version, reverse=True)
+
+
+def version(nom: str) -> tuple:
+    v = re.search(r"gemini-(\d+(?:\.\d+)?)", nom)
+    return (float(v.group(1)) if v else 0, "preview" not in nom and "exp" not in nom, nom)
+
+
+def modele_defaut(liste: list[str]) -> str:
+    """Le « flash » stable le plus récent (quota gratuit large), sinon le premier."""
+    stables = [n for n in liste if "flash" in n and "lite" not in n and "preview" not in n and "exp" not in n and not re.search(r"-\d{3}$", n)]
+    return (stables or liste or [""])[0]
+
+
+def enregistrer_cle(cle: str) -> dict:
+    cle = cle.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,100}", cle):
+        raise ErreurGemini("ça ne ressemble pas à une clé Google AI Studio")
+    l = modeles(cle)  # vérifie la clé
+    if not l:
+        raise ErreurGemini("clé acceptée, mais aucun modèle Gemini disponible")
+    ecrire_config({"cle": cle, "modele": modele_defaut(l), "modeles": l})
+    return etat()
+
+
+def choisir_modele(modele: str) -> dict:
+    c = lire_config()
+    if modele not in c.get("modeles", []):
+        raise ErreurGemini("modèle inconnu")
+    c["modele"] = modele
+    ecrire_config(c)
+    return etat()
+
+
+# ---------- transcription ----------
+def lots(pdf: Path) -> list[tuple[int, int, bytes]]:
+    """Le PDF coupé en lots de pages : (première page, dernière page, PDF du lot)."""
+    from pypdf import PdfReader, PdfWriter
+    lecteur = PdfReader(str(pdf))
+    n, res = len(lecteur.pages), []
+    for debut in range(0, n, PAGES_PAR_LOT):
+        w = PdfWriter()
+        for p in lecteur.pages[debut:debut + PAGES_PAR_LOT]:
+            w.add_page(p)
+        b = io.BytesIO()
+        w.write(b)
+        res.append((debut + 1, min(debut + PAGES_PAR_LOT, n), b.getvalue()))
+    return res
+
+
+def generer(cle: str, modele: str, consigne: str, pdf: bytes, attente=time.sleep) -> str:
+    corps = {"system_instruction": {"parts": [{"text": CONSIGNE}]},
+             "contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(pdf).decode()}},
+                                                     {"text": consigne}]}],
+             "generationConfig": {"temperature": 0}}
+    for essai in range(5):
+        try:
+            r = appel(f"models/{modele}:generateContent", cle, corps)
+            break
+        except ErreurGemini as e:
+            m = str(e)
+            if not m.startswith(("429", "500", "503")) or "PerDay" in m or "per day" in m.lower() or essai == 4:
+                if m.startswith("429"):
+                    raise ErreurGemini("quota gratuit de Gemini épuisé pour aujourd'hui (ou trop de demandes) : réessaie plus tard. " + m[:200]) from None
+                raise
+            attente(20 * (essai + 1))  # trop de demandes à la minute : on patiente
+    cand = (r.get("candidates") or [{}])[0]
+    texte = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []))
+    if not texte.strip():
+        raise ErreurGemini(f"réponse vide (raison : {cand.get('finishReason') or r.get('promptFeedback', {}).get('blockReason', '?')})")
+    return texte.strip()
+
+
+def nettoyer(texte: str) -> str:
+    """Enlève un éventuel bloc ```markdown autour de la réponse."""
+    t = re.sub(r"^```(?:markdown|md)?\s*\n", "", texte.strip())
+    return re.sub(r"\n```\s*$", "", t)
+
+
+def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=time.sleep) -> str:
+    morceaux = []
+    tous = lots(pdf)
+    for i, (a, b, donnees) in enumerate(tous, 1):
+        ev({"type": "texte", "texte": f"Pages {a} à {b} sur {tous[-1][1]}…"})
+        consigne = (f"Ces pages sont les pages {a} à {b} du manuscrit.\n"
+                    f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
+                    + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
+        t = nettoyer(generer(cle, modele, consigne, donnees, attente))
+        for n in range(a, b + 1):  # chaque repère doit y être, sinon le défilement synchronisé se décale
+            if not re.search(rf"^\s*\[\[\s*page\s+{n}\s*\]\]\s*$", t, re.M | re.I):
+                t = (f"[[page {n}]]\n\n" + t) if n == a else t + f"\n\n[[page {n}]]\n\n*[page non séparée par Gemini : son contenu est peut-être au-dessus]*"
+        morceaux.append(t)
+    return "\n\n".join(morceaux)
+
+
+def lancer(pdf: Path, sortie: Path, contexte: str) -> str:
+    """Transcrit en arrière-plan (même suivi que les tâches Claude : GET /api/taches/<id>). N'écrit `sortie` qu'à la fin."""
+    c = lire_config()
+    if not c.get("cle"):
+        raise ErreurGemini("ajoute d'abord ta clé Google AI Studio dans Réglages")
+    tid = uuid.uuid4().hex[:12]
+    t = {"id": tid, "action": "transcrire-gemini", "etat": "en-cours", "evenements": [], "texte": "", "session": None, "debut": time.time()}
+    claude_appli._taches[tid] = t
+
+    def travail():
+        ev = t["evenements"].append
+        try:
+            md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev)
+            entete = (f"# {pdf.stem}\n\n*Transcription d'un cours manuscrit OneNote par Gemini ({c['modele']}). "
+                      f"Source : {pdf.name}. Date : {time.strftime('%d/%m/%Y')}.*\n\n")
+            sortie.parent.mkdir(parents=True, exist_ok=True)
+            sortie.write_text(entete + md + "\n", encoding="utf-8")
+            t["etat"] = "fini"
+        except Exception as e:  # noqa: BLE001 — l'erreur est montrée dans l'appli (sans la clé : elle n'est jamais dans un message)
+            ev({"type": "erreur", "texte": f"Gemini : {e}"[:400]})
+            t["etat"] = "erreur"
+        ev({"type": "fin", "etat": t["etat"]})
+
+    threading.Thread(target=travail, daemon=True).start()
+    return tid

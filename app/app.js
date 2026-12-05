@@ -1785,14 +1785,26 @@
     if (c) liensHaut.push('<a class="bouton-lien" href="#/m/' + m.id + '/tout">Tout le chapitre</a>');
     liensHaut.push(outilsDoc(m, 'mesCours', k));
     liensHaut.push(boutonCorbeille(fichiersDoc('mesCours', d), d.titre));
-    var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + liensHaut.join('') + '</div>';
-    if (!d.manuscrit || !d.md) {
+    // Transcriptions : celle de Claude et, à comparer, l'essai de Gemini (Mes cours/_essais).
+    var versions = [];
+    if (d.md) versions.push(['claude', 'Claude', d.md]);
+    if (d.essai) versions.push(['gemini', 'Gemini', d.essai]);
+    var v = versions.filter(function (x) { return x[0] === vueTranscription; })[0] || versions[0];
+    if (APPLI_PC && d.manuscrit && d.original) {
+      if (versions.length > 1) liensHaut.push('<span class="segment mini">' + versions.map(function (x) {
+        return '<button data-version="' + x[0] + '"' + (x === v ? ' class="actif"' : '') + '>' + x[1] + '</button>';
+      }).join('') + '</span>');
+      liensHaut.push('<button class="bouton second" id="essai-gemini" title="Transcription gratuite par Gemini, rangée à part pour comparer">' + (d.essai ? 'Refaire avec Gemini' : 'Transcrire avec Gemini') + '</button>');
+    }
+    var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + liensHaut.join('') + '</div><div id="gemini-suivi"></div>';
+    if (!d.manuscrit || !v) {
       vue.innerHTML = '<div class="colonne">' + barre + (d.manuscrit ? '<div class="bandeau">Transcription pas encore faite : elle apparaîtra ici, à côté du manuscrit.</div>' : '') +
         '<div id="doc" class="pdf"></div></div>';
+      brancherGemini(m, d, k);
       if (d.original) afficherPdf(document.getElementById('doc'), d.original, d.original);
       return;
     }
-    vue.innerHTML = '<div class="scinde fixe"><div class="volet fiche">' + barre + '<article class="contenu">' + lierRefs(rendre(reperes(d.md)), m) + '</article></div>' +
+    vue.innerHTML = '<div class="scinde fixe"><div class="volet fiche">' + barre + '<article class="contenu">' + lierRefs(rendre(reperes(v[2])), m) + '</article></div>' +
       '<div class="volet cours" data-k="mesCours:' + k + '"><div class="barre-volet"><strong>Mon manuscrit</strong> · <span>p. 1</span></div><div class="pdf"></div></div></div>';
     document.body.classList.add('en-scinde');
     window.scrollTo(0, 0);
@@ -1801,6 +1813,38 @@
     var gauche = vue.querySelector('.volet.fiche'), droite = vue.querySelector('.volet.cours'), boite = droite.querySelector('.pdf');
     afficherPdf(boite, d.original, d.original);
     synchroniser(gauche, droite);
+    brancherGemini(m, d, k);
+  }
+  var vueTranscription = 'claude';
+  function brancherGemini(m, d, k) {
+    vue.querySelectorAll('[data-version]').forEach(function (b) { b.onclick = function () { vueTranscription = b.dataset.version; pageMoi(m, k); }; });
+    var b = document.getElementById('essai-gemini'), z = document.getElementById('gemini-suivi');
+    if (!b) return;
+    b.onclick = function () {
+      b.disabled = true;
+      z.innerHTML = '<div class="bandeau">Gemini transcrit ton manuscrit (gratuit, ça ne touche pas à ta limite Claude). La transcription de Claude n’est pas modifiée. <span id="gemini-etape"></span></div>';
+      fetch('/api/gemini/transcrire', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ m: m.chemin, fichier: d.chemin }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.erreur);
+          var erreur = '';
+          return suivreTache(j.tache, function (ev) {
+            var e = document.getElementById('gemini-etape');
+            if (ev.type === 'texte' && e) e.textContent = ev.texte;
+            if (ev.type === 'erreur') erreur = ev.texte;
+          }).then(function (etat) {
+            if (etat !== 'fini') throw new Error(erreur || 'arrêté');
+            vueTranscription = 'gemini';
+            bandeauClaude('<strong>Transcription Gemini finie</strong><br>' + esc(d.titre) + ' : choisis Claude ou Gemini en haut pour comparer.', 10000);
+            return rechargerDonnees();
+          });
+        })
+        .catch(function (err) {
+          if (!document.body.contains(z)) return;
+          b.disabled = false; b.textContent = 'Réessayer avec Gemini';
+          z.innerHTML = '<div class="bandeau urgent"><strong>Pas transcrit.</strong> ' + esc(err.message) + '</div>';
+        });
+    };
   }
   function synchroniser(gauche, droite) {
     var calme = 0;
@@ -2090,6 +2134,7 @@
       nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
       (APPLI_PC ? '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
+        '<h2 class="rubrique">Gemini (Google AI Studio)</h2><div class="contenu bilan" id="reg-gemini"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Appli</h2><div class="contenu bilan" id="reg-appli"><p class="info">Chargement…</p></div>' +
         '<p class="info">Ta progression (cartes, scores des QCM) est dans tes dossiers de cours, comme pour le mod.</p>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
@@ -2116,7 +2161,7 @@
       inp.oninput = function () { changerReglage(inp.dataset.libre, inp.value); };
       inp.onchange = function () { pageReglages(); };
     });
-    if (APPLI_PC) { reglageSite(); reglageAppli(); }
+    if (APPLI_PC) { reglageSite(); reglageGemini(); reglageAppli(); }
     var bj = document.getElementById('reg-jeton-ok');
     if (bj) bj.onclick = function () {
       ecrire(CLE_JETON, document.getElementById('reg-jeton').value.trim());
@@ -2148,6 +2193,36 @@
         fetch('/api/publier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(reglageSite);
       };
     });
+  }
+  // Clé Google AI Studio : gardée sur ce PC (pas dans OneDrive ni sur GitHub) ; l'appli n'en revoit que les 4 derniers caractères.
+  function reglageGemini() {
+    var z = document.getElementById('reg-gemini');
+    if (!z) return;
+    function poster(corps) {
+      return fetch('/api/gemini', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.erreur); return j; });
+    }
+    function afficher(g, msg) {
+      z.innerHTML = '<p class="info">Sert à transcrire tes manuscrits gratuitement, sans toucher à ta limite Claude. ' +
+        'Sur l’offre gratuite, Google peut se servir de ce que tu envoies pour améliorer ses produits.</p>' +
+        (g.configuree ? '<p>Clé enregistrée (…' + esc(g.fin) + ').</p><label class="champ">Modèle<select id="gm-modele">' + g.modeles.map(function (x) {
+          return '<option' + (x === g.modele ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label>' : '') +
+        '<label class="champ">' + (g.configuree ? 'Remplacer la clé' : 'Ta clé (aistudio.google.com, « Get API key »)') +
+        '<input type="password" id="gm-cle" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>' +
+        '<div class="boutons"><button class="bouton second" id="gm-ok">Enregistrer et tester</button>' + (g.configuree ? '<button class="bouton second" id="gm-effacer">Effacer la clé</button>' : '') + '</div>' +
+        '<p class="info" id="gm-msg">' + esc(msg || '') + '</p>';
+      var sel = document.getElementById('gm-modele');
+      if (sel) sel.onchange = function () { poster({ modele: sel.value }).then(function (j) { afficher(j, 'Modèle choisi.'); }).catch(function (e) { afficher(g, e.message); }); };
+      document.getElementById('gm-ok').onclick = function () {
+        var cle = document.getElementById('gm-cle').value.trim();
+        if (!cle) return;
+        document.getElementById('gm-msg').textContent = 'Test de la clé…';
+        poster({ cle: cle }).then(function (j) { afficher(j, 'Clé bonne : ' + j.modeles.length + ' modèles disponibles.'); }).catch(function (e) { afficher(g, e.message); });
+      };
+      var bx = document.getElementById('gm-effacer');
+      if (bx) bx.onclick = function () { if (confirm('Effacer la clé Gemini de ce PC ?')) poster({ effacer: true }).then(function (j) { afficher(j, 'Clé effacée.'); }); };
+    }
+    fetch('/api/gemini').then(function (r) { return r.json(); }).then(function (g) { afficher(g); });
   }
   function reglageAppli() {
     var z = document.getElementById('reg-appli');
