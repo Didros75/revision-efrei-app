@@ -1,6 +1,8 @@
 # Installe ou met a jour l'appli MyStudies (dossier RevisionEfrei) (relancer = mise a jour).
 # Une ligne : gh api repos/Didros75/revision-efrei-app/contents/installer.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 $ErrorActionPreference = 'Stop'
+# Mise a jour lancee depuis l'appli (sans fenetre) : tout est note dans un journal, pour voir ce qui a rate.
+if ($env:REVISION_SANS_FENETRE) { Start-Transcript -Path "$env:LOCALAPPDATA\RevisionEfrei\mise-a-jour.txt" -Force | Out-Null }
 $dest = "$env:LOCALAPPDATA\Programs\RevisionEfrei"
 
 foreach ($c in 'git', 'gh', 'py') {
@@ -10,6 +12,13 @@ $ErrorActionPreference = 'Continue'  # PowerShell 5 : sinon un message de gh sur
 gh auth status *> $null
 $connecte = $LASTEXITCODE -eq 0
 if ($connecte) { gh auth setup-git *> $null }  # git utilise le compte de gh : pas de mot de passe demande (le depot est prive)
+# Sans console (bouton de l'appli), git n'obtient pas le compte via gh : on lui passe le jeton de gh, pour ce processus seulement.
+$jeton = (gh auth token 2>$null | Out-String).Trim()
+if ($jeton) {
+    $env:GIT_CONFIG_COUNT = '1'
+    $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
+    $env:GIT_CONFIG_VALUE_0 = 'AUTHORIZATION: basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$jeton"))
+}
 $ErrorActionPreference = 'Stop'
 if (-not $connecte) { throw "GitHub n'est pas connecte sur ce PC : tape  gh auth login  (GitHub.com, navigateur), puis relance cette ligne." }
 $env:GIT_TERMINAL_PROMPT = '0'  # jamais de question cachee qui bloquerait la mise a jour depuis l'appli
