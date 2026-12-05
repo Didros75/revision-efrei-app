@@ -6,6 +6,8 @@ import os
 import socket
 import subprocess
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import boite_github
@@ -53,12 +55,23 @@ class Serveur(ThreadingHTTPServer):
         super().server_bind()
 
 
+def redemarrer():
+    """Nouveau dossier des cours : un nouveau serveur attend que celui-ci libère le port, puis le remplace."""
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--attendre"], cwd=os.path.dirname(os.path.abspath(__file__)))
+    threading.Timer(0.5, os._exit, (0,)).start()  # après la réponse à la fenêtre
+
+
 if __name__ == "__main__":
-    try:
-        serveur = Serveur(("127.0.0.1", PORT), Pont)
-    except OSError:
+    for essai in range(40 if "--attendre" in sys.argv else 1):
+        try:
+            serveur = Serveur(("127.0.0.1", PORT), Pont)
+            break
+        except OSError:
+            time.sleep(0.5)
+    else:
         raise SystemExit(0)  # déjà lancé
     sans_fenetre()
+    serveur_appli.redemarrer = redemarrer
     os.chdir(RACINE)
     boite_github.demarrer(RACINE)  # événements ajoutés depuis le téléphone
     serveur.serve_forever()

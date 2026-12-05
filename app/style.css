@@ -741,7 +741,6 @@ a.notion-ress:hover { color: var(--accent-texte); }
 /* Bouton + : année → module → matière */
 .aj-choix { display: grid; gap: 8px; margin: 4px 0 16px; }
 .aj-etape { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .82em; font-weight: 650; color: var(--doux); text-transform: none; }
-.aj-n { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .9em; color: #fff; background: var(--accent); }
 .aj-annees { display: flex; flex-wrap: wrap; gap: 6px; }
 .aj-puce { font: inherit; cursor: pointer; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); }
 .aj-puce[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
@@ -811,3 +810,5 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .aj-sems:empty { display: none; }
 .aj-sem { padding: 4px 14px; font-size: .9em; }
 .mc-carte:has(.mc-archiver) .mc-sem-a-choisir { margin-bottom: 26px; }
+/* Réglages : chemin du dossier des cours sur toute la largeur */
+#dos-chemin { flex: 1; min-width: 0; }

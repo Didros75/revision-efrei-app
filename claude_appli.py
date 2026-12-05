@@ -16,7 +16,21 @@ import time
 import uuid
 from pathlib import Path
 
-RACINE = Path(os.environ.get("MYSTUDIES_RACINE") or Path.home() / "OneDrive" / "Documents" / "Claude_Modes")
+RACINE_DEFAUT = Path.home() / "OneDrive" / "Documents" / "Claude_Modes"
+# Dossier des cours choisi dans Réglages : gardé sur ce PC (pas dans les cours, qu'il sert justement à trouver).
+DOSSIER_CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" / "dossier.json"
+
+
+def lire_racine() -> Path:
+    if os.environ.get("MYSTUDIES_RACINE"):
+        return Path(os.environ["MYSTUDIES_RACINE"])
+    try:
+        return Path(json.loads(DOSSIER_CONFIG.read_text(encoding="utf-8"))["racine"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return RACINE_DEFAUT
+
+
+RACINE = lire_racine()
 SCRIPTS = Path(__file__).resolve().with_name("scripts")
 OUTILS_LECTURE = {"Read", "Glob", "Grep", "LS"}
 OUTILS_ECRITURE = {"Write", "Edit", "MultiEdit", "NotebookEdit"}

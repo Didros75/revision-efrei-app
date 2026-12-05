@@ -1912,9 +1912,9 @@
     var liste = ANNEES.concat(Object.keys(annees).filter(function (x) { return ANNEES.indexOf(x) < 0; })).sort(function (x, y) { return rangAnnee(x) - rangAnnee(y) || x.localeCompare(y, 'fr'); });
     var avec = liste.filter(function (x) { return annees[x]; }), vu = lire(CLE_VUE_COURS, {});
     var a = annees[vu.annee] ? vu.annee : avec[avec.length - 1], sem = semestreChoisi(a), mod = null, choisie = null;
-    corps.innerHTML = '<div class="aj-choix"><div class="aj-etape"><span class="aj-n">1</span>Année et semestre</div><div class="aj-annees" role="radiogroup" aria-label="Année"></div><div class="aj-sems" role="radiogroup" aria-label="Semestre"></div>' +
-      '<div class="aj-etape"><span class="aj-n">2</span>Module</div><div class="aj-modules" role="radiogroup" aria-label="Module"></div>' +
-      '<div class="aj-etape"><span class="aj-n">3</span>Matière</div><div class="aj-matieres"></div></div><div class="aj-form"></div>';
+    corps.innerHTML = '<div class="aj-choix"><div class="aj-etape">Année et semestre</div><div class="aj-annees" role="radiogroup" aria-label="Année"></div><div class="aj-sems" role="radiogroup" aria-label="Semestre"></div>' +
+      '<div class="aj-etape">Module</div><div class="aj-modules" role="radiogroup" aria-label="Module"></div>' +
+      '<div class="aj-etape">Matière</div><div class="aj-matieres"></div></div><div class="aj-form"></div>';
     var zA = corps.querySelector('.aj-annees'), zS = corps.querySelector('.aj-sems'), zM = corps.querySelector('.aj-modules'), zMat = corps.querySelector('.aj-matieres'), zF = corps.querySelector('.aj-form');
     function puce(cls, attr, val, texte, actif, extra, inactif) {
       return '<button type="button" class="' + cls + '" ' + attr + '="' + esc(val) + '" role="radio" aria-checked="' + !!actif + '"' + (extra || '') + (inactif ? ' disabled' : '') + '>' + texte + '</button>';
@@ -1930,10 +1930,10 @@
         return puce('aj-mod', 'data-aj-mod', d, '<span>' + esc(d) + '</span><span class="aj-mod-n">' + n + '</span>', d === mod, ' style="--pole:' + couleurPole(d) + '"');
       }).join('');
       var l = parMod[mod] || [];
-      zMat.innerHTML = l.length ? l.map(function (m) {
+      zMat.innerHTML = l.map(function (m) {
         return '<button type="button" class="aj-mat' + (m === choisie ? ' choisie' : '') + '" data-aj-mat="' + m.id + '" style="--pole:' + couleurPole(m.domaine) + '"><strong>' + esc(m.nom) + '</strong>' +
           '<span>' + esc([m.cours.length ? m.cours.length + ' cours' : '', m.mesCours.length ? pluriel(m.mesCours.length, 'note') : '', m.exercices.length ? pluriel(m.exercices.length, 'exercice') : ''].filter(Boolean).join(' · ') || 'vide') + '</span></button>';
-      }).join('') + tuileNouvelleMatiere(a, mod, 'aj-nouvelle', sem) : tuileNouvelleMatiere(a, mod, 'aj-nouvelle', sem) + '<p class="info">Pas encore de matière ici : crée-la avec +.</p>';
+      }).join('') + tuileNouvelleMatiere(a, mod, 'aj-nouvelle', sem);
     }
     function prendre(m) {
       choisie = m;
@@ -2950,11 +2950,14 @@
       '<h2 class="rubrique">Effets légers</h2>' + choix('effets', [['1', 'Activés'], ['0', 'Désactivés']]) +
       '<p class="info">Apparition douce des pages, cartes qui bougent un peu au survol. Toujours coupés si Windows demande de réduire les animations.</p>' +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
-      (APPLI_PC ? '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
+      (APPLI_PC ? '<h2 class="rubrique">Dossier de tes cours</h2><div class="contenu bilan" id="reg-dossier"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Claude</h2><div class="contenu bilan" id="reg-claude"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Gemini (Google AI Studio)</h2><div class="contenu bilan" id="reg-gemini"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Appli</h2><div class="contenu bilan" id="reg-appli"><p class="info">Chargement…</p></div>' +
-        '<p class="info">Ta progression (cartes, scores des QCM) est dans tes dossiers de cours, comme pour le mod.</p>' :
+        '<p class="info">Ta progression (cartes, scores des QCM) est dans tes dossiers de cours, comme pour le mod.</p>' +
+        '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
+        '<h2 class="rubrique">Désinstaller</h2><div class="contenu bilan"><p class="info">Enlève l’appli de ce PC (icônes, serveur en fond, fichiers de l’appli). Tes cours et tes documents restent sur le PC, rien n’y est supprimé.</p>' +
+        '<div class="boutons"><button class="bouton danger" id="reg-desinstaller">Désinstaller l’appli</button></div></div>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
       '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
       '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu"><p class="info">Colle ton jeton GitHub (accès à la boîte « mystudies-boite » seulement). Il reste sur ce téléphone. Les événements ajoutés arrivent sur le PC à son prochain allumage.</p>' +
@@ -2979,7 +2982,7 @@
       inp.oninput = function () { changerReglage(inp.dataset.libre, inp.value); };
       inp.onchange = function () { pageReglages(); };
     });
-    if (APPLI_PC) { reglageSite(); reglageClaude(); reglageGemini(); reglageAppli(); }
+    if (APPLI_PC) { reglageDossier(); reglageSite(); reglageClaude(); reglageGemini(); reglageAppli(); reglageDesinstaller(); }
     var bj = document.getElementById('reg-jeton-ok');
     if (bj) bj.onclick = function () {
       ecrire(CLE_JETON, document.getElementById('reg-jeton').value.trim());
@@ -2990,6 +2993,62 @@
         msg.textContent = 'Le jeton voit la boîte : le + apparaît dans « À venir » à l’accueil.';
         chargerEvenementsBoite();
       }).catch(function (err) { msg.textContent = err.message; });
+    };
+  }
+  // Attend que le serveur se coupe puis réponde de nouveau, et recharge la page (mise à jour, nouveau dossier des cours).
+  function rechargerApresRelance() {
+    var t0 = Date.now(), coupe = false;
+    (function attendre() {
+      fetch('/ping', { cache: 'no-store' })
+        .then(function () { if (coupe || Date.now() - t0 > 180000) location.reload(); else setTimeout(attendre, 1000); })
+        .catch(function () { coupe = true; setTimeout(attendre, 1000); });
+    })();
+  }
+  // Dossier des cours (celui qui contient Cours, souvent Claude_Modes) : gardé sur ce PC ; le serveur se relance dessus.
+  function reglageDossier() {
+    var z = document.getElementById('reg-dossier');
+    if (!z) return;
+    function poster(corps) {
+      return fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.erreur); return j; });
+    }
+    fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (k) {
+      z.innerHTML = '<p class="info">Le dossier qui contient « Cours » (souvent Claude_Modes). L’appli lit et range tes cours dedans. Le mod Claude Code garde son propre réglage.</p>' +
+        '<div class="champs-ligne"><input type="text" id="dos-chemin" spellcheck="false" aria-label="Dossier de tes cours" value="' + esc(k.racine) + '"' + (k.force ? ' disabled' : '') + '>' +
+        '<button class="bouton second" id="dos-parcourir"' + (k.force ? ' disabled' : '') + '>Parcourir…</button></div>' +
+        '<div class="boutons"><button class="bouton second" id="dos-ok"' + (k.force ? ' disabled' : '') + '>Utiliser ce dossier</button></div>' +
+        '<p class="info" id="dos-msg">' + (k.force ? 'Dossier imposé au lancement (MYSTUDIES_RACINE).' : '') + '</p>';
+      var inp = document.getElementById('dos-chemin'), msg = document.getElementById('dos-msg');
+      document.getElementById('dos-parcourir').onclick = function () {
+        msg.textContent = 'Une fenêtre Windows s’ouvre pour choisir le dossier…';
+        poster({ choisir: true }).then(function (j) { if (j.chemin) inp.value = j.chemin; msg.textContent = j.chemin ? 'Clique « Utiliser ce dossier » pour confirmer.' : ''; })
+          .catch(function (e) { msg.textContent = e.message; });
+      };
+      document.getElementById('dos-ok').onclick = function () {
+        var b = this, v = inp.value.trim();
+        if (!v || v === k.racine) { msg.textContent = 'C’est déjà ce dossier.'; return; }
+        b.disabled = true;
+        poster({ racine: v }).then(function (j) {
+          if (j.relance) { msg.textContent = 'Dossier changé. L’appli se relance dessus…'; rechargerApresRelance(); }
+          else msg.textContent = 'Dossier gardé : il servira au prochain lancement de l’appli.';
+        }).catch(function (e) { b.disabled = false; msg.textContent = e.message; });
+      };
+    });
+  }
+  // Désinstaller : le serveur lance desinstaller.ps1 (copié hors du dossier de l'appli), qui ne touche jamais aux cours.
+  function reglageDesinstaller() {
+    var b = document.getElementById('reg-desinstaller');
+    if (!b) return;
+    b.onclick = function () {
+      if (!confirm('Désinstaller MyStudies de ce PC ?\n\nL’appli, ses icônes et son serveur seront enlevés. Tes cours et tes documents restent sur le PC.\n\nPour la remettre : relance la ligne d’installation.')) return;
+      b.disabled = true; b.textContent = 'Désinstallation…';
+      fetch('/api/desinstaller', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.erreur);
+          vue.innerHTML = '<p class="vide">MyStudies se désinstalle. La fenêtre va se fermer. Tes cours et tes documents restent sur le PC.</p>';
+        })
+        .catch(function (err) { b.disabled = false; b.textContent = 'Désinstaller l’appli'; alert(err.message); });
     };
   }
   // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
@@ -3076,13 +3135,7 @@
           .then(function (r) { return r.json(); })
           .then(function (j) {
             if (!j.ok) throw new Error(j.erreur);
-            // L'installateur coupe le pont puis le relance : on attend qu'il s'arrête, puis qu'il réponde de nouveau, et on recharge.
-            var t0 = Date.now(), coupe = false;
-            (function attendre() {
-              fetch('/ping', { cache: 'no-store' })
-                .then(function () { if (coupe || Date.now() - t0 > 180000) location.reload(); else setTimeout(attendre, 1000); })
-                .catch(function () { coupe = true; setTimeout(attendre, 1000); });
-            })();
+            rechargerApresRelance();  // l'installateur coupe le pont puis le relance
           })
           .catch(function (err) { b.disabled = false; b.textContent = 'Mettre à jour l’appli'; alert(err.message); });
       };

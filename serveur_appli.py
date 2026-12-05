@@ -9,8 +9,10 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zlib
@@ -949,6 +951,43 @@ def python_console() -> str:
     return str(p if p.exists() else sys.executable)
 
 
+redemarrer = None  # posé par pont_mystudies : relance le serveur sur le nouveau dossier des cours
+
+
+def dossier_cours(h, racine: Path):
+    """GET : le dossier des cours. POST {choisir: true} : fenêtre Windows pour en choisir un (rien n'est changé).
+    POST {racine} : le garder (dossier qui contient Cours, ou dossier vide où Cours est créé), puis relancer le serveur."""
+    if h.command != "POST":
+        return 200, {"racine": str(racine), "defaut": str(claude_appli.RACINE_DEFAUT), "force": bool(os.environ.get("MYSTUDIES_RACINE"))}
+    try:
+        corps = lire_json(h, 5000)
+    except ValueError:
+        return 400, {"ok": False, "erreur": "demande illisible"}
+    if corps.get("choisir"):
+        code = ("import sys, tkinter as t; from tkinter import filedialog as f; r = t.Tk(); r.withdraw(); r.attributes('-topmost', 1); "
+                "print(f.askdirectory(initialdir=sys.argv[1], title='Dossier de tes cours (celui qui contient Cours)'))")
+        try:
+            r = subprocess.run([python_console(), "-c", code, str(racine)], capture_output=True, text=True, encoding="utf-8",
+                               timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired):
+            return 500, {"ok": False, "erreur": "la fenêtre de choix n'a pas pu s'ouvrir : colle le chemin à la main"}
+        return 200, {"ok": True, "chemin": str(Path(r.stdout.strip())) if r.stdout.strip() else ""}
+    d = Path(str(corps.get("racine") or "").strip().strip('"'))
+    if not d.is_absolute() or not d.is_dir():
+        return 400, {"ok": False, "erreur": "ce dossier n'existe pas (colle un chemin complet, ex. C:\\Users\\…\\Claude_Modes)"}
+    if d.name.lower() == "cours" and not (d / "Cours").is_dir():
+        d = d.parent  # on a choisi Cours lui-même : on garde le dossier qui le contient
+    if not (d / "Cours").is_dir():
+        if any(d.iterdir()):
+            return 400, {"ok": False, "erreur": "ce dossier n'a pas de sous-dossier « Cours » : choisis celui qui le contient (souvent Claude_Modes), ou un dossier vide"}
+        (d / "Cours").mkdir()
+    claude_appli.DOSSIER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    ecrire_json(claude_appli.DOSSIER_CONFIG, {"racine": str(d.resolve())})
+    if redemarrer:
+        redemarrer()
+    return 200, {"ok": True, "racine": str(d.resolve()), "relance": bool(redemarrer)}
+
+
 def lire_config_site(racine: Path) -> dict:
     try:
         c = json.loads((racine / "_site-config.json").read_text(encoding="utf-8"))
@@ -984,6 +1023,8 @@ def gestion(h, chemin: str, racine: Path):
                            capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         v, _, date = r.stdout.strip().partition("|")
         return 200, {"version": v, "date": date}
+    if chemin == "/api/dossier":
+        return dossier_cours(h, racine)
     if h.command != "POST":
         return 405, {"ok": False}
     if chemin == "/api/publier":
@@ -999,6 +1040,15 @@ def gestion(h, chemin: str, racine: Path):
         subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(APP.parent / "installer.ps1")],
                          env={**os.environ, "REVISION_SANS_FENETRE": "1", "GIT_TERMINAL_PROMPT": "0"},
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # sans DETACHED_PROCESS : sinon git/gh/py ouvrent chacun une fenêtre
+        return 200, {"ok": True}
+    if chemin == "/api/desinstaller":
+        if any(t["etat"] == "en-cours" for t in claude_appli._taches.values()) or _publication["etat"] == "en-cours":
+            return 409, {"ok": False, "erreur": "Claude ou la publication travaille encore : attends la fin, puis réessaie."}
+        # Copie dans %TEMP% : le script supprime le dossier de l'appli. Les cours (racine) ne sont jamais touchés.
+        script = Path(tempfile.gettempdir()) / "desinstaller_mystudies.ps1"
+        shutil.copyfile(APP.parent / "desinstaller.ps1", script)
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Racine", str(racine)],
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         return 200, {"ok": True}
     if chemin == "/api/prive":
         d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
@@ -1107,7 +1157,7 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin == "/api/transcriptions":
         code, rep = suivi(h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/site", "/api/appli", "/api/publier", "/api/mise-a-jour", "/api/prive"):
+    elif chemin in ("/api/site", "/api/appli", "/api/dossier", "/api/publier", "/api/mise-a-jour", "/api/desinstaller", "/api/prive"):
         code, rep = gestion(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":

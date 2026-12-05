@@ -224,6 +224,34 @@ class Tests(unittest.TestCase):
         for mauvais in ("", "..", "a/b", "a\\b", "_cache", ".git", "C:", "x" * 81):
             self.assertFalse(serveur_appli.nom_valide(mauvais), mauvais)
 
+    def test_dossier_des_cours(self):
+        import json, os, tempfile
+        from unittest import mock
+        import claude_appli
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            conf = t / "lad" / "dossier.json"
+            (t / "cm" / "Cours").mkdir(parents=True)
+            (t / "plein").mkdir(); (t / "plein" / "x.txt").write_text("x")
+            (t / "vide").mkdir()
+
+            def poster(corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin="/api/dossier")
+                serveur_appli.traiter(h, "/api/dossier", t / "cm")
+                return (h.code,)
+
+            with mock.patch.object(claude_appli, "DOSSIER_CONFIG", conf), mock.patch.object(serveur_appli, "redemarrer", None):
+                self.assertEqual(poster({"racine": str(t / "absent")})[0], 400)
+                self.assertEqual(poster({"racine": "relatif"})[0], 400)
+                self.assertEqual(poster({"racine": str(t / "plein")})[0], 400)  # pas de Cours et pas vide
+                self.assertFalse(conf.exists())
+                self.assertEqual(poster({"racine": str(t / "cm" / "Cours")})[0], 200)  # Cours lui-même → son parent
+                self.assertEqual(json.loads(conf.read_text(encoding="utf-8")), {"racine": str((t / "cm").resolve())})
+                self.assertEqual(poster({"racine": str(t / "vide")})[0], 200)  # vide → Cours créé
+                self.assertTrue((t / "vide" / "Cours").is_dir())
+                with mock.patch.dict(os.environ, {"MYSTUDIES_RACINE": ""}):
+                    self.assertEqual(claude_appli.lire_racine(), (t / "vide").resolve())
+
     def test_semestre_d_une_matiere(self):
         import json, tempfile
         import site_revision
