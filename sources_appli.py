@@ -1,4 +1,4 @@
-"""Cours pas encore ajoutés, trouvés sur le PC : OneNote (bloc-notes synchronisés par OneDrive), Claude_Modes/À ranger, Téléchargements.
+"""Cours pas encore ajoutés, trouvés sur le PC : OneNote (bloc-notes synchronisés par OneDrive), <dossier des cours>/À ranger, Téléchargements.
 
 Rien n'est déplacé ici : on liste, on associe à une matière (d'après les noms), et on lit le contenu au moment d'ajouter.
 """

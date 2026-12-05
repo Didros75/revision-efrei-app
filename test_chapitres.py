@@ -83,7 +83,7 @@ class Groupes(unittest.TestCase):
         import json, os, subprocess, tempfile
         with tempfile.TemporaryDirectory() as t:
             racine, sortie = Path(t) / "CM", Path(t) / "site"
-            m = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            m = racine / "Ingé 1" / "Maths" / "Crypto"
             for rel in ("Cours/Public.pdf", "Cours/SecretProf.pdf", "Mes cours/MaNoteSecrete.pdf", "DE/TD1 secret.pdf"):
                 (m / rel).parent.mkdir(parents=True, exist_ok=True)
                 (m / rel).write_bytes(b"%PDF-1.1\n%%EOF")

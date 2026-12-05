@@ -84,7 +84,7 @@ class Tests(unittest.TestCase):
         import serveur_appli
         from test_serveur_appli import FausseRequete
         racine = Path(self.t.name)
-        d = racine / "Cours" / "P2" / "Maths" / "Algo"
+        d = racine / "P2" / "Maths" / "Algo"
         (d / "Mes cours" / "_originaux").mkdir(parents=True)
         (d / "secret.pdf").write_bytes(b"%PDF")
         g.ecrire_config({"cle": "AIzaFAUSSECLE_pour_les_tests_9999", "modele": "m", "modeles": ["m"]})
@@ -135,7 +135,7 @@ class Tests(unittest.TestCase):
         import serveur_appli
         import importer
         racine = Path(self.t.name)
-        d = racine / "Cours" / "P2" / "Maths" / "Algo"
+        d = racine / "P2" / "Maths" / "Algo"
         (d / "Cours").mkdir(parents=True)
         (d / "Mes cours").mkdir()
         pdf(2, d / "Cours" / "Ch1.pdf")

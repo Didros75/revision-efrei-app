@@ -1,7 +1,7 @@
 """Construit le site de révision puis le publie sur GitHub Pages, avec TON compte GitHub (gh déjà connecté).
 
-Usage : py publier_site.py <dossier Claude_Modes> <nom du dépôt>
-Le site est construit dans <Claude_Modes>/_site, qui devient un dépôt git (branche main) relié à
+Usage : py publier_site.py <dossier des cours> <nom du dépôt>
+Le site est construit dans <dossier des cours>/_site, qui devient un dépôt git (branche main) relié à
 github.com/<toi>/<nom du dépôt>. Les commits sont faits sous ton identité git, sans co-auteur.
 Aucune IA : 0 token. Répond une ligne JSON : {"ok": bool, "url": "...", "message": "..."}.
 """
@@ -26,7 +26,7 @@ def fin(ok, **k):
 
 def main():
     if len(sys.argv) < 3:
-        fin(False, message="Usage : publier_site.py <Claude_Modes> <depot>")
+        fin(False, message="Usage : publier_site.py <dossier des cours> <depot>")
     racine, depot = Path(sys.argv[1]), sys.argv[2].strip()
     site = racine / "_site"
 

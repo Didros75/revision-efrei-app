@@ -1,9 +1,9 @@
 """Claude dans l'appli : chat mode Cours et tâches (transcription…), sans fenêtre, avec le compte Claude de Melvin.
 
 Une tâche tourne dans un fil à part ; l'interface lit son avancement (GET /api/taches/<id>?depuis=N).
-Règles (CLAUDE.md) : Claude lit tout Claude_Modes, écrit seulement dans Claude_Modes/Cours, ne lance que les scripts du mod.
+Règles (CLAUDE.md) : Claude lit et écrit seulement dans le dossier des cours (CoursMyStudies), ne lance que les scripts de l'appli.
 Coût : la part de la limite 5 h utilisée est mesurée avant/après chaque tâche (RateLimitEvent) et gardée dans
-Claude_Modes/_mesures-appli.json, pour afficher « ≈ N % de la limite 5 h » avant les actions coûteuses.
+<dossier des cours>/_mesures-appli.json, pour afficher « ≈ N % de la limite 5 h » avant les actions coûteuses.
 """
 
 import json
@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
-RACINE_DEFAUT = Path.home() / "OneDrive" / "Documents" / "Claude_Modes"
+RACINE_DEFAUT = Path.home() / "OneDrive" / "Documents" / "CoursMyStudies"
 # Dossier des cours choisi dans Réglages : gardé sur ce PC (pas dans les cours, qu'il sert justement à trouver).
 DOSSIER_CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" / "dossier.json"
 
@@ -56,10 +56,10 @@ def autorise(outil: str, entree: dict) -> str | None:
         return None
     if outil in OUTILS_LECTURE:
         chemin = entree.get("file_path") or entree.get("path") or str(RACINE)
-        return None if dans(chemin, RACINE) else "Lecture permise seulement dans Claude_Modes."
+        return None if dans(chemin, RACINE) else "Lecture permise seulement dans le dossier des cours."
     if outil in OUTILS_ECRITURE:
         chemin = entree.get("file_path") or entree.get("notebook_path") or ""
-        return None if chemin and dans(chemin, RACINE / "Cours") else "Écriture permise seulement dans Claude_Modes/Cours."
+        return None if chemin and dans(chemin, RACINE) else "Écriture permise seulement dans le dossier des cours."
     if outil in ("Bash", "PowerShell"):  # Claude utilise PowerShell sous Windows : mêmes deux commandes permises
         cmd = str(entree.get("command", ""))
         if re.search(r"[;&|<>`$\n]", cmd):
@@ -72,9 +72,9 @@ def autorise(outil: str, entree: dict) -> str | None:
         # Seulement les deux commandes dont l'appli a besoin, sur des fichiers de Cours (pas publier_site, site_revision, ranger… :
         # ils publient, déplacent ou effacent ailleurs).
         script = Path(mots[1]).resolve() if len(mots) >= 2 and mots[0] in ("py", "python") else None
-        if script == (SCRIPTS / "exporter.py").resolve() and len(mots) == 3 and dans(mots[2], RACINE / "Cours"):
+        if script == (SCRIPTS / "exporter.py").resolve() and len(mots) == 3 and dans(mots[2], RACINE):
             return None
-        if script == (SCRIPTS / "importer.py").resolve() and len(mots) == 4 and mots[2] == "extraire" and dans(mots[3], RACINE / "Cours"):
+        if script == (SCRIPTS / "importer.py").resolve() and len(mots) == 4 and mots[2] == "extraire" and dans(mots[3], RACINE):
             return None
         return (f"Seules ces commandes sont permises, sans « cd » ni « && » : py \"{SCRIPTS / 'exporter.py'}\" \"<fichier .md dans Cours>\" "
                 f"et py \"{SCRIPTS / 'importer.py'}\" extraire \"<fichier dans Cours>\".")
@@ -163,7 +163,7 @@ def contexte_cours(matiere: str, dossier_matiere: Path, cles: list[str], titres:
     lignes.append("Avant de répondre à une question de cours : lis la fiche du chapitre si elle existe (dossier Fiches), puis les pages utiles du texte du cours. "
                   "Base ta réponse sur ces documents, cite [fichier, p. N] ; marque « complément hors cours » ce qui n'y est pas. "
                   "Les exercices et DE servent d'exemples et d'entraînement, pas de source de cours.")
-    lignes.append(f"Tu peux lire tout {RACINE}, écrire seulement dans {RACINE / 'Cours'}, et lancer seulement les scripts de {SCRIPTS} avec py.")
+    lignes.append(f"Tu peux lire et écrire seulement dans {RACINE}, et lancer seulement les scripts de {SCRIPTS} avec py.")
     return "\n".join(lignes)
 
 

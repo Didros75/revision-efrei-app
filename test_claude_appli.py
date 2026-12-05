@@ -14,33 +14,34 @@ class Permissions(unittest.TestCase):
     def non(self, outil, entree):
         self.assertIsNotNone(c.autorise(outil, entree), (outil, entree))
 
-    def test_lecture_partout_dans_claude_modes_seulement(self):
-        self.ok("Read", {"file_path": str(R / "Projets" / "x" / "notes.md")})
-        self.ok("Grep", {"pattern": "RSA"})  # sans chemin : le dossier Claude_Modes
+    def test_lecture_seulement_dans_le_dossier_des_cours(self):
+        self.ok("Read", {"file_path": str(R / "P2" / "x" / "notes.md")})
+        self.ok("Grep", {"pattern": "RSA"})  # sans chemin : le dossier des cours
+        self.non("Read", {"file_path": str(R.parent / "Claude_Modes" / "Projets" / "a.md")})  # le mode Projet du mod
         self.non("Read", {"file_path": r"C:\Users\chaig\.ssh\id_rsa"})
         self.non("Read", {"file_path": str(R / ".." / ".." / "secret.txt")})
 
-    def test_ecriture_seulement_dans_cours(self):
-        self.ok("Write", {"file_path": str(R / "Cours" / "Ingé 1" / "Info" / "IML" / "Fiches" / "f.md")})
-        self.ok("Edit", {"file_path": str(R / "Cours" / "a.md")})
-        self.non("Write", {"file_path": str(R / "Projets" / "a.md")})
-        self.non("Write", {"file_path": str(R / "Cours" / ".." / "a.md")})
+    def test_ecriture_seulement_dans_le_dossier_des_cours(self):
+        self.ok("Write", {"file_path": str(R / "Ingé 1" / "Info" / "IML" / "Fiches" / "f.md")})
+        self.ok("Edit", {"file_path": str(R / "a.md")})
+        self.non("Write", {"file_path": str(R.parent / "a.md")})
+        self.non("Write", {"file_path": str(R / ".." / "a.md")})
         self.non("Edit", {"file_path": r"C:\Windows\win.ini"})
         self.non("Write", {})
 
     def test_seulement_les_scripts_du_mod(self):
-        self.ok("Bash", {"command": f'py "{S / "importer.py"}" extraire "{R / "Cours" / "a.pdf"}"'})
-        self.ok("Bash", {"command": f'py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'})
-        self.ok("PowerShell", {"command": f'py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'})
+        self.ok("Bash", {"command": f'py "{S / "importer.py"}" extraire "{R / "a.pdf"}"'})
+        self.ok("Bash", {"command": f'py "{S / "exporter.py"}" "{R / "a.md"}"'})
+        self.ok("PowerShell", {"command": f'py "{S / "exporter.py"}" "{R / "a.md"}"'})
         self.non("PowerShell", {"command": "Get-ChildItem -Recurse C:/Users"})
         self.non("PowerShell", {"command": f'py "{S / "publier_site.py"}" "{R}" x'})
         for mauvais in ("rm -rf C:/", f'py "{S / "importer.py"}" x && del C:\\x', f'py "{S / "importer.py"}" > C:/x',
                         'py C:/autre/script.py', f'powershell -c "{S / "importer.py"}"', f'py "{S / ".." / "evil.py"}"', "py -c \"import os\"",
                         # scripts du mod qui publient, effacent ou déplacent hors de Cours
                         f'py "{S / "publier_site.py"}" "{R}" Revision-Efrei', f'py "{S / "site_revision.py"}" "{R}" C:/Users/chaig/Documents',
-                        f'py "{S / "importer.py"}" ranger "{R / "Cours" / "a.pdf"}" C:/Users/chaig',
-                        f'py "{S / "importer.py"}" extraire C:/Users/chaig/Documents/a.pdf', f'py "{S / "exporter.py"}" "{R / "Projets" / "a.md"}"',
-                        f'cd "{R}" && py "{S / "exporter.py"}" "{R / "Cours" / "a.md"}"'):
+                        f'py "{S / "importer.py"}" ranger "{R / "a.pdf"}" C:/Users/chaig',
+                        f'py "{S / "importer.py"}" extraire C:/Users/chaig/Documents/a.pdf', f'py "{S / "exporter.py"}" "{R.parent / "a.md"}"',
+                        f'cd "{R}" && py "{S / "exporter.py"}" "{R / "a.md"}"'):
             self.non("Bash", {"command": mauvais})
 
     def test_outils_inconnus_refuses(self):
@@ -79,7 +80,7 @@ class Couts(unittest.TestCase):
 
 class Generer(unittest.TestCase):
     """Les fichiers demandés à Claude ont les noms que site_revision lit (sinon rien ne s'affiche)."""
-    D = R / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+    D = R / "Ingé 1" / "Maths" / "Crypto"
     CH = [{"cle": "|Lectures2627_S5|3", "titre": "RSA", "texte": "C:/x/ch03.md"}]
     Q = __import__("time").strptime("2026-12-03 14:05:09", "%Y-%m-%d %H:%M:%S")
 

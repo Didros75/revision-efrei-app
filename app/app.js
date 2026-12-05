@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var D = window.DONNEES || { matieres: [], maj: '' };
-  var APPLI_PC = !window.DONNEES; // servie par le pont : tout est lu en direct dans Claude_Modes
+  var APPLI_PC = !window.DONNEES; // servie par le pont : tout est lu en direct dans le dossier des cours
   var etatIA = { moteur: 'claude', configuree: false };  // qui transcrit les manuscrits (Réglages), lu au démarrage
   var vue = document.getElementById('vue');
   var titre = document.getElementById('titre');
@@ -277,7 +277,7 @@
         clearTimeout(minuterie);
         copier(cmd);
         bandeauClaude('<strong>Commande copiée</strong><br><code>' + esc(cmd) + '</code><br>Colle-la dans Claude (Ctrl+V) puis Entrée.' +
-          '<br><span class="info">Pour que le bouton ouvre Claude tout seul : ouvre Claude dans Claude_Modes (le mod lance le « pont »), ou Menu Cours → Site → « Lancer le pont au démarrage de Windows ». Si Chrome demande l’accès aux appareils du réseau local, clique « Autoriser ».</span>', 20000);
+          '<br><span class="info">Pour que le bouton ouvre Claude tout seul : ouvre l’appli MyStudies sur ton PC (son serveur tourne en fond). Si Chrome demande l’accès aux appareils du réseau local, clique « Autoriser ».</span>', 20000);
       });
   });
   var contexteClaude = { m: null, cours: null, pages: [] };
@@ -1023,7 +1023,7 @@
       if (plus) plus.onclick = function () { trouvesTous = !trouvesTous; remplirTrouves(); };
     });
   }
-  // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : Cours/<année>/<domaine>/<nom>, puis on y ajoute la page.
+  // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : <année>/<domaine>/<nom>, puis on y ajoute la page.
   function creerMatiere(nom, element) {
     var annees = ANNEES.slice(), domaines = POLES.slice();
     Object.keys(D.modules || {}).forEach(function (a) { D.modules[a].forEach(function (d) { if (domaines.indexOf(d) < 0) domaines.push(d); }); });
@@ -1504,7 +1504,7 @@
     });
   }
 
-  // Synchronisation : quand un fichier change dans Claude_Modes/Cours (mod, Claude, explorateur…), l'appli suit.
+  // Synchronisation : quand un fichier change dans le dossier des cours (Claude, explorateur…), l'appli suit.
   // Pages de listes : remises à jour sur place. Lecture, cartes, QCM : rien ne bouge, un bandeau propose d'actualiser.
   function pageCalme() {
     var p = morceaux();
@@ -1859,7 +1859,7 @@
     fenetreAjout.showModal();
   };
 
-  // Carte en pointillé « Nouvelle matière » dans un module (Cours/<année>/<module>/<nom>) : un clic ouvre le champ du nom.
+  // Carte en pointillé « Nouvelle matière » dans un module (<année>/<module>/<nom>) : un clic ouvre le champ du nom.
   function boutonNouvelleMatiere(d) {
     return '<button type="button" class="nv-plus"><strong>Nouvelle matière</strong><span>dans ' + esc(d) + '</span></button>';
   }
@@ -2504,7 +2504,7 @@
             ? 'Claude s’ouvre et transcrit ton cours. Le site se mettra à jour tout seul quand ce sera fini (quelques minutes) : la note apparaîtra ici, à côté de sa transcription.'
             : 'Le site se met à jour tout seul (environ une minute) : ton document apparaîtra ici.') + '</div>';
         }).catch(function () {
-          form.innerHTML = '<div class="bandeau urgent"><strong>Ton PC n’a pas répondu.</strong><br>Ouvre Claude dans Claude_Modes (le mod lance le « pont »), autorise Chrome à accéder aux applications de cet appareil, puis réessaie.</div>';
+          form.innerHTML = '<div class="bandeau urgent"><strong>Ton PC n’a pas répondu.</strong><br>Ouvre l’appli MyStudies sur ton PC, autorise Chrome à accéder aux applications de cet appareil, puis réessaie.</div>';
         });
       };
     }
@@ -3004,7 +3004,7 @@
         .catch(function () { coupe = true; setTimeout(attendre, 1000); });
     })();
   }
-  // Dossier des cours (celui qui contient Cours, souvent Claude_Modes) : gardé sur ce PC ; le serveur se relance dessus.
+  // Dossier des cours (celui qui contient P1, P2…, ex. CoursMyStudies) : gardé sur ce PC ; le serveur se relance dessus.
   function reglageDossier() {
     var z = document.getElementById('reg-dossier');
     if (!z) return;
@@ -3013,7 +3013,7 @@
         .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.erreur); return j; });
     }
     fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (k) {
-      z.innerHTML = '<p class="info">Le dossier qui contient « Cours » (souvent Claude_Modes). L’appli lit et range tes cours dedans. Le mod Claude Code garde son propre réglage.</p>' +
+      z.innerHTML = '<p class="info">Le dossier qui contient tes années (P1, P2…). L’appli lit et range tes cours dedans.</p>' +
         '<div class="champs-ligne"><input type="text" id="dos-chemin" spellcheck="false" aria-label="Dossier de tes cours" value="' + esc(k.racine) + '"' + (k.force ? ' disabled' : '') + '>' +
         '<button class="bouton second" id="dos-parcourir"' + (k.force ? ' disabled' : '') + '>Parcourir…</button></div>' +
         '<div class="boutons"><button class="bouton second" id="dos-ok"' + (k.force ? ' disabled' : '') + '>Utiliser ce dossier</button></div>' +
@@ -3521,7 +3521,7 @@
       majTranscriptions();
     }).catch(function (e) {
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
-        '<br>Vérifie que Claude_Modes est bien dans OneDrive\\Documents, puis recharge la page (F5).</div>';
+        '<br>Vérifie le dossier de tes cours dans Réglages, puis recharge la page (F5).</div>';
     });
   } else { route(); chargerEvenementsBoite(); }
 

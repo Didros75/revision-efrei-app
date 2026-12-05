@@ -1,6 +1,6 @@
 """Routes de l'appli PC, servies par pont_mystudies.py : /app/…, /api/donnees, /files/…
 
-Tout est relu dans Claude_Modes/Cours à chaque demande de /api/donnees : les fichiers restent la seule source de vérité.
+Tout est relu dans le dossier des cours à chaque demande de /api/donnees : les fichiers restent la seule source de vérité.
 Les PDF à afficher (copies, Word/PowerPoint convertis) vont dans un cache local, refait seulement si le fichier change.
 Rien ne sort du PC : le pont n'écoute que 127.0.0.1.
 """
@@ -58,14 +58,14 @@ def fichier(h, racine: Path, rel: str):
     envoyer(h, 200, p.read_bytes(), type_)
 
 
-# ---------- données en direct : relues seulement quand un fichier de Claude_Modes/Cours change ----------
+# ---------- données en direct : relues seulement quand un fichier du dossier des cours change ----------
 _construction = threading.Lock()  # site_revision.construire n'est pas réentrant (listes globales)
 _etat = {"empreinte": None, "gen": 0, "donnees": None, "fond": False}
 
 
 def empreinte(racine: Path) -> str:
-    """Résumé de tous les fichiers de Cours (nom, taille, date) : change dès qu'on ajoute, modifie, renomme ou supprime."""
-    n, somme, pile = 0, 0, [str(racine / "Cours")]
+    """Résumé de tous les fichiers des cours (nom, taille, date) : change dès qu'on ajoute, modifie, renomme ou supprime."""
+    n, somme, pile = 0, 0, [str(racine)]
     while pile:
         try:
             entrees = os.scandir(pile.pop())
@@ -74,7 +74,8 @@ def empreinte(racine: Path) -> str:
         with entrees:
             for e in entrees:
                 if e.is_dir(follow_symlinks=False):
-                    if e.name != "_conversations":  # chat et périmètre : pas des cours, l'appli n'a pas à se relire
+                    # chat, site construit, fichiers à ranger : pas des cours, l'appli n'a pas à se relire
+                    if e.name not in ("_conversations", "_site", ".git") and not (e.name in site_revision.RESERVES and Path(e.path).parent == racine):
                         pile.append(e.path)
                         # un dossier compte aussi : une matière qui vient d'être créée (vide) doit apparaître
                         somme = (somme + zlib.crc32(f"{e.path}|d".encode("utf-8", "replace"))) % 2**64
@@ -124,13 +125,18 @@ def donnees(racine: Path) -> dict:
 
 
 def dossier_matiere(racine: Path, m: str) -> Path | None:
-    """« Ingé 1/Maths/Crypto » → son dossier dans Claude_Modes/Cours, s'il existe (et seulement là)."""
+    """« Ingé 1/Maths/Crypto » → son dossier dans le dossier des cours, s'il existe (et seulement là)."""
     morceaux = m.split("/")
-    if len(m) > 200 or len(morceaux) != 3 or any(x in ("", ".", "..") or re.search(r'[\\:*?"<>|]', x) for x in morceaux):
+    if len(m) > 200 or len(morceaux) != 3 or any(x in ("", ".", "..") or re.search(r'[\\:*?"<>|]', x) for x in morceaux) or not annee_possible(morceaux[0]):
         return None
-    cours = (racine / "Cours").resolve()
+    cours = racine.resolve()
     d = cours.joinpath(*morceaux).resolve()
     return d if d.is_relative_to(cours) and d.is_dir() else None
+
+
+def annee_possible(nom: str) -> bool:
+    """Une année (P1, Ingé 1…), jamais un dossier de l'appli (_site, À ranger…) qui est à côté."""
+    return not nom.startswith(("_", ".")) and nom not in site_revision.RESERVES
 
 
 def enregistrer_chapitres(h, racine: Path):
@@ -674,34 +680,34 @@ def supprimer_matiere(h, racine: Path):
         archives = lire_archives(racine)
         reste = [x for x in archives if x != m and not x.startswith(m + "/")]
         if reste != archives:
-            ecrire_json(racine / "Cours" / "_archives.json", reste)
+            ecrire_json(racine / "_archives.json", reste)
     return 200, {"ok": True}
 
 
 def lire_archives(racine: Path) -> list:
     try:
-        a = json.loads((racine / "Cours" / "_archives.json").read_text(encoding="utf-8"))
+        a = json.loads((racine / "_archives.json").read_text(encoding="utf-8"))
         return [x for x in a if isinstance(x, str)] if isinstance(a, list) else []
     except (OSError, ValueError):
         return []
 
 
 def archiver(h, racine: Path):
-    """POST /api/archiver, corps {chemin: « année[/module[/matière[/document]]] » depuis Cours, archive: bool}."""
+    """POST /api/archiver, corps {chemin: « année[/module[/matière[/document]]] » depuis le dossier des cours, archive: bool}."""
     try:
         corps = lire_json(h, 5000)
         rel = str(corps["chemin"]).strip("/")
         morceaux = rel.split("/")
-        assert 0 < len(rel) <= 500 and not any(x in ("", ".", "..") or re.search(r'[\\:*?"<>|]', x) for x in morceaux)
+        assert 0 < len(rel) <= 500 and not any(x in ("", ".", "..") or re.search(r'[\\:*?"<>|]', x) for x in morceaux) and annee_possible(morceaux[0])
     except (ValueError, KeyError, AssertionError):
         return 400, {"ok": False, "erreur": "chemin refusé"}
-    cours = (racine / "Cours").resolve()
+    cours = racine.resolve()
     p = cours.joinpath(*morceaux).resolve()
     if not p.is_relative_to(cours) or p == cours or not p.exists():
         return 400, {"ok": False, "erreur": "introuvable"}
     with _verrou:
         archives = [x for x in lire_archives(racine) if x != rel]
-        ecrire_json(racine / "Cours" / "_archives.json", archives + ([rel] if corps.get("archive") else []))
+        ecrire_json(racine / "_archives.json", archives + ([rel] if corps.get("archive") else []))
     return 200, {"ok": True}
 
 
@@ -737,7 +743,7 @@ def enregistrer_modules(h, racine: Path):
         assert len({n.lower() for n in noms}) == len(noms)
     except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
         return 400, {"ok": False, "erreur": "noms refusés (pas vides, pas deux fois le même, pas de / \\ : * ? \" < > |)"}
-    dossier = racine / "Cours" / annee
+    dossier = racine / annee
     gardes = {a for a, _ in mods if a}
 
     def matieres_de(nom):
@@ -745,7 +751,7 @@ def enregistrer_modules(h, racine: Path):
         return [x for x in d.iterdir() if x.is_dir() and not x.name.startswith(("_", "."))] if d.is_dir() else []
     with _verrou:
         try:
-            tout = json.loads((racine / "Cours" / "_modules.json").read_text(encoding="utf-8"))
+            tout = json.loads((racine / "_modules.json").read_text(encoding="utf-8"))
             tout = tout if isinstance(tout, dict) else {}
         except (OSError, ValueError):
             tout = {}
@@ -765,9 +771,9 @@ def enregistrer_modules(h, racine: Path):
                 archives = [f"{annee}/{nom}" + x[len(vieux):] if x == vieux or x.startswith(vieux + "/") else x for x in archives]
                 change = True
         if change:
-            ecrire_json(racine / "Cours" / "_archives.json", archives)
+            ecrire_json(racine / "_archives.json", archives)
         tout[annee] = [n for _, n in mods]
-        ecrire_json(racine / "Cours" / "_modules.json", tout)
+        ecrire_json(racine / "_modules.json", tout)
     return 200, {"ok": True}
 
 
@@ -811,8 +817,7 @@ TYPES_EVENEMENT = ("TP", "Contrôle de cours", "CE", "DE", "Présentation", "Aut
 
 
 def fichiers_evenements(racine: Path) -> list[Path]:
-    cours = racine / "Cours"
-    return [cours / "_echeances.json"] + sorted(cours.glob("*/*/*/_echeances.json"))
+    return [racine / "_echeances.json"] + sorted(f for f in racine.glob("*/*/*/_echeances.json") if annee_possible(f.parent.parent.parent.name))
 
 
 def lire_liste(f: Path) -> list | None:
@@ -829,7 +834,7 @@ def lire_liste(f: Path) -> list | None:
 def liste_evenements(racine: Path) -> list[dict]:
     l = []
     for f in fichiers_evenements(racine):
-        m = "" if f.parent.name == "Cours" and f.parent.parent == racine else f.parent.relative_to(racine / "Cours").as_posix()
+        m = "" if f.parent == racine else f.parent.relative_to(racine).as_posix()
         for e in lire_liste(f) or []:
             if isinstance(e, dict) and e.get("date") and e.get("titre"):
                 l.append({"id": str(e.get("id", "")), "titre": str(e["titre"]), "date": str(e["date"]), "heure": str(e.get("heure", "")),
@@ -865,7 +870,7 @@ def enregistrer_evenement(racine: Path, c) -> tuple[int, dict]:
             heure, matiere, cours = str(c.get("heure") or ""), str(c.get("matiere") or ""), str(c.get("cours") or "")[:400]
             datetime.date.fromisoformat(date)
             assert titre and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and re.fullmatch(r"(\d{2}:\d{2})?", heure) and ".." not in cours.split("/")
-            cible = (dossier_matiere(racine, matiere) if matiere else racine / "Cours")
+            cible = (dossier_matiere(racine, matiere) if matiere else racine)
             assert cible and cible.is_dir()
     except (ValueError, KeyError, AssertionError, TypeError, AttributeError):
         return 400, {"ok": False, "erreur": "événement refusé (nom, date ou matière)"}
@@ -956,7 +961,7 @@ redemarrer = None  # posé par pont_mystudies : relance le serveur sur le nouvea
 
 def dossier_cours(h, racine: Path):
     """GET : le dossier des cours. POST {choisir: true} : fenêtre Windows pour en choisir un (rien n'est changé).
-    POST {racine} : le garder (dossier qui contient Cours, ou dossier vide où Cours est créé), puis relancer le serveur."""
+    POST {racine} : le garder (le dossier qui contient les années P1, P2…), puis relancer le serveur."""
     if h.command != "POST":
         return 200, {"racine": str(racine), "defaut": str(claude_appli.RACINE_DEFAUT), "force": bool(os.environ.get("MYSTUDIES_RACINE"))}
     try:
@@ -965,7 +970,7 @@ def dossier_cours(h, racine: Path):
         return 400, {"ok": False, "erreur": "demande illisible"}
     if corps.get("choisir"):
         code = ("import sys, tkinter as t; from tkinter import filedialog as f; r = t.Tk(); r.withdraw(); r.attributes('-topmost', 1); "
-                "print(f.askdirectory(initialdir=sys.argv[1], title='Dossier de tes cours (celui qui contient Cours)'))")
+                "print(f.askdirectory(initialdir=sys.argv[1], title='Dossier de tes cours (celui qui contient P1, P2…)'))")
         try:
             r = subprocess.run([python_console(), "-c", code, str(racine)], capture_output=True, text=True, encoding="utf-8",
                                timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -974,13 +979,7 @@ def dossier_cours(h, racine: Path):
         return 200, {"ok": True, "chemin": str(Path(r.stdout.strip())) if r.stdout.strip() else ""}
     d = Path(str(corps.get("racine") or "").strip().strip('"'))
     if not d.is_absolute() or not d.is_dir():
-        return 400, {"ok": False, "erreur": "ce dossier n'existe pas (colle un chemin complet, ex. C:\\Users\\…\\Claude_Modes)"}
-    if d.name.lower() == "cours" and not (d / "Cours").is_dir():
-        d = d.parent  # on a choisi Cours lui-même : on garde le dossier qui le contient
-    if not (d / "Cours").is_dir():
-        if any(d.iterdir()):
-            return 400, {"ok": False, "erreur": "ce dossier n'a pas de sous-dossier « Cours » : choisis celui qui le contient (souvent Claude_Modes), ou un dossier vide"}
-        (d / "Cours").mkdir()
+        return 400, {"ok": False, "erreur": "ce dossier n'existe pas (colle un chemin complet, ex. C:\\Users\\…\\CoursMyStudies)"}
     claude_appli.DOSSIER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
     ecrire_json(claude_appli.DOSSIER_CONFIG, {"racine": str(d.resolve())})
     if redemarrer:
@@ -1092,12 +1091,12 @@ def sources(h, chemin: str, racine: Path):
         corps = lire_json(h, 20_000)
     except ValueError:
         return 400, {"ok": False}
-    if chemin == "/api/matiere":  # nouvelle matière : Cours/<année>/<domaine>/<nom>, et son semestre
+    if chemin == "/api/matiere":  # nouvelle matière : <dossier des cours>/<année>/<domaine>/<nom>, et son semestre
         parts = [str(corps.get(k, "")).strip() for k in ("annee", "domaine", "nom")]
         sem = str(corps.get("semestre") or "")
-        if not all(nom_valide(x) for x in parts) or (sem and not RE_SEMESTRE.fullmatch(sem)):
+        if not all(nom_valide(x) for x in parts) or not annee_possible(parts[0]) or (sem and not RE_SEMESTRE.fullmatch(sem)):
             return 400, {"ok": False, "erreur": "nom refusé (pas de / \\ : * ? \" < > |)"}
-        d = (racine / "Cours").joinpath(*parts)
+        d = racine.joinpath(*parts)
         d.mkdir(parents=True, exist_ok=True)
         if sem:
             with _verrou:

@@ -48,7 +48,7 @@ class Tests(unittest.TestCase):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d = racine / "Ingé 1" / "Maths" / "Crypto"
             d.mkdir(parents=True)
             (d / "_liens.json").write_text(json.dumps({"documents": {"Mes cours/n.pdf": {"chapitre": "auto:1", "exercices": []}}}), encoding="utf-8")
 
@@ -75,7 +75,7 @@ class Tests(unittest.TestCase):
         from urllib.parse import quote
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d = racine / "Ingé 1" / "Info" / "IML"
             d.mkdir(parents=True)
             m = quote("Ingé 1/Info/IML")
 
@@ -121,7 +121,7 @@ class Tests(unittest.TestCase):
         import tempfile, threading
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d = racine / "Ingé 1" / "Info" / "IML"
             d.mkdir(parents=True)
             (d / "a.pdf").write_bytes(b"1")
             appels, fini = [], threading.Event()
@@ -160,7 +160,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(serveur_appli.apres({"boite": 4}, False, j), {"boite": 1, "prochaine": "2026-12-04"})
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d = racine / "Ingé 1" / "Info" / "IML"
             d.mkdir(parents=True)
 
             def poster(route, corps):
@@ -181,7 +181,7 @@ class Tests(unittest.TestCase):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as cache:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d = racine / "Ingé 1" / "Info" / "IML"
             (d / "Flashcards").mkdir(parents=True)
             (d / "Flashcards" / "p.json").write_text(json.dumps({"cartes": [{"recto": "Qu'est-ce que RSA ?", "verso": "x"}]}), encoding="utf-8")
             vrai_cache, serveur_appli.CACHE = serveur_appli.CACHE, Path(cache)  # jamais le vrai cache : construire y efface les fichiers inconnus
@@ -201,7 +201,7 @@ class Tests(unittest.TestCase):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Info" / "IML"
+            d = racine / "Ingé 1" / "Info" / "IML"
             d.mkdir(parents=True)
             (d / "_liens.json").write_text(json.dumps({"chapitres": [{"id": "auto:1", "titre": "A", "parties": []}]}), encoding="utf-8")
 
@@ -231,9 +231,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             conf = t / "lad" / "dossier.json"
-            (t / "cm" / "Cours").mkdir(parents=True)
-            (t / "plein").mkdir(); (t / "plein" / "x.txt").write_text("x")
-            (t / "vide").mkdir()
+            (t / "cm" / "P2").mkdir(parents=True)
 
             def poster(corps):
                 h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin="/api/dossier")
@@ -243,14 +241,41 @@ class Tests(unittest.TestCase):
             with mock.patch.object(claude_appli, "DOSSIER_CONFIG", conf), mock.patch.object(serveur_appli, "redemarrer", None):
                 self.assertEqual(poster({"racine": str(t / "absent")})[0], 400)
                 self.assertEqual(poster({"racine": "relatif"})[0], 400)
-                self.assertEqual(poster({"racine": str(t / "plein")})[0], 400)  # pas de Cours et pas vide
                 self.assertFalse(conf.exists())
-                self.assertEqual(poster({"racine": str(t / "cm" / "Cours")})[0], 200)  # Cours lui-même → son parent
+                self.assertEqual(poster({"racine": str(t / "cm")})[0], 200)
                 self.assertEqual(json.loads(conf.read_text(encoding="utf-8")), {"racine": str((t / "cm").resolve())})
-                self.assertEqual(poster({"racine": str(t / "vide")})[0], 200)  # vide → Cours créé
-                self.assertTrue((t / "vide" / "Cours").is_dir())
                 with mock.patch.dict(os.environ, {"MYSTUDIES_RACINE": ""}):
-                    self.assertEqual(claude_appli.lire_racine(), (t / "vide").resolve())
+                    self.assertEqual(claude_appli.lire_racine(), (t / "cm").resolve())
+
+    def test_fichiers_de_l_appli_a_cote_des_annees(self):
+        import json, tempfile
+        import site_revision
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            (racine / "P2" / "Maths" / "Algo").mkdir(parents=True)
+            for x in ("À ranger/a/b", "_site/x/y", "_site/.git/z"):
+                (racine / x).mkdir(parents=True)
+            (racine / "_site-config.json").write_text("{}", encoding="utf-8")
+            (racine / "_modules.json").write_text(json.dumps({"P2": ["Maths", "Physique"]}), encoding="utf-8")
+            d = site_revision.construire(racine, racine / "_sortie", office=False)
+            self.assertEqual([m["chemin"] for m in d["matieres"]], ["P2/Maths/Algo"])
+            self.assertEqual(d["modules"], {"P2": ["Maths", "Physique"]})
+            self.assertIsNone(serveur_appli.dossier_matiere(racine, "_site/x/y"))
+            self.assertIsNone(serveur_appli.dossier_matiere(racine, "À ranger/a/b"))
+            self.assertIsNotNone(serveur_appli.dossier_matiere(racine, "P2/Maths/Algo"))
+            avant = serveur_appli.empreinte(racine)
+            (racine / "_site" / "x" / "nouveau.html").write_text("x", encoding="utf-8")
+            (racine / "À ranger" / "doc.pdf").write_text("x", encoding="utf-8")
+            self.assertEqual(serveur_appli.empreinte(racine), avant)  # publier ou déposer à ranger ne relit pas les cours
+
+            def poster(route, corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin=route)
+                serveur_appli.traiter(h, route, racine)
+                return h.code
+            self.assertEqual(poster("/api/matiere", {"annee": "À ranger", "domaine": "Maths", "nom": "X"}), 400)
+            self.assertEqual(poster("/api/archiver", {"chemin": "_site/x", "archive": True}), 400)
+            self.assertEqual(poster("/api/archiver", {"chemin": "P2/Maths/Algo", "archive": True}), 200)
+            self.assertEqual(json.loads((racine / "_archives.json").read_text(encoding="utf-8")), ["P2/Maths/Algo"])
 
     def test_semestre_d_une_matiere(self):
         import json, tempfile
@@ -264,7 +289,7 @@ class Tests(unittest.TestCase):
                 return h.code
 
             self.assertEqual(poster("/api/matiere", {"annee": "Ingé 1", "domaine": "Maths", "nom": "Crypto", "semestre": "S5"}), 200)
-            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d = racine / "Ingé 1" / "Maths" / "Crypto"
             self.assertEqual(json.loads((d / "_liens.json").read_text(encoding="utf-8")), {"semestre": "S5"})
             self.assertEqual(poster("/api/semestre", {"semestre": "S6"}, "Ingé 1/Maths/Crypto"), 200)
             m = site_revision.construire(racine, racine / "sortie", office=False)["matieres"]
@@ -278,9 +303,9 @@ class Tests(unittest.TestCase):
         import site_revision
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            (racine / "Cours" / "P2" / "Maths" / "Algo" / "Fiches").mkdir(parents=True)
-            (racine / "Cours" / "P2" / "Maths" / "Algo" / "Fiches" / "f.md").write_text("# F", encoding="utf-8")
-            (racine / "Cours" / "_archives.json").write_text(json.dumps(["P2/Maths/Algo"]), encoding="utf-8")
+            (racine / "P2" / "Maths" / "Algo" / "Fiches").mkdir(parents=True)
+            (racine / "P2" / "Maths" / "Algo" / "Fiches" / "f.md").write_text("# F", encoding="utf-8")
+            (racine / "_archives.json").write_text(json.dumps(["P2/Maths/Algo"]), encoding="utf-8")
 
             def poster(corps):
                 h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin="/api/modules")
@@ -289,7 +314,7 @@ class Tests(unittest.TestCase):
 
             # Maths renommé (dossier et archives suivent), Physique retiré (vide), un module ajouté
             self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Maths", "nom": "Mathématiques"}, {"ancien": "", "nom": "Langues"}]}), 200)
-            self.assertTrue((racine / "Cours" / "P2" / "Mathématiques" / "Algo").is_dir())
+            self.assertTrue((racine / "P2" / "Mathématiques" / "Algo").is_dir())
             self.assertEqual(serveur_appli.lire_archives(racine), ["P2/Mathématiques/Algo"])
             d = site_revision.construire(racine, racine / "sortie", office=False)
             self.assertEqual(d["modules"], {"P2": ["Mathématiques", "Langues"]})
@@ -298,13 +323,13 @@ class Tests(unittest.TestCase):
             self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Langues", "nom": "Langues"}]}), 409)
             self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Mathématiques", "nom": "A"}, {"ancien": "", "nom": "a"}]}), 400)
             self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Mathématiques", "nom": "../x"}]}), 400)
-            self.assertTrue((racine / "Cours" / "P2" / "Mathématiques" / "Algo").is_dir())
+            self.assertTrue((racine / "P2" / "Mathématiques" / "Algo").is_dir())
 
     def test_archiver_et_ranger_document(self):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d = racine / "Ingé 1" / "Maths" / "Crypto"
             (d / "DE").mkdir(parents=True)
             (d / "DE" / "td.pdf").write_bytes(b"%PDF")
             (d / "_liens.json").write_text(json.dumps({"documents": {"DE/td.pdf": {"chapitre": "", "exercices": ["x"]}}}), encoding="utf-8")
@@ -341,7 +366,7 @@ class Tests(unittest.TestCase):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d = racine / "Ingé 1" / "Maths" / "Crypto"
             d.mkdir(parents=True)
             code, rep = serveur_appli.ranger(racine, "Ingé 1/Maths/Crypto", {"type": "correction", "x": ["DE/td1.pdf", "DE/td2.pdf"]}, "Corrigé TD.pdf", b"%PDF")
             self.assertEqual((code, rep["fichier"]), (200, "Corrections/Corrigé TD.pdf"))
@@ -359,7 +384,7 @@ class Tests(unittest.TestCase):
         import site_revision
         from pypdf import PdfWriter
         with tempfile.TemporaryDirectory() as t:
-            d = Path(t) / "Cours" / "P2" / "Maths" / "Algo"
+            d = Path(t) / "P2" / "Maths" / "Algo"
             (d / "DE").mkdir(parents=True)
             w = PdfWriter()
             w.add_blank_page(200, 200)
@@ -396,7 +421,7 @@ class Tests(unittest.TestCase):
         racine = Path(__file__).parent / "_essai_notes"
         shutil.rmtree(racine, ignore_errors=True)
         try:
-            d = racine / "Cours" / "P2" / "Maths" / "Algo"
+            d = racine / "P2" / "Maths" / "Algo"
             (d / "Mes cours" / "_originaux").mkdir(parents=True)
             (d / "Ressources").mkdir()
             for n in ("A", "B"):
@@ -462,7 +487,7 @@ class Tests(unittest.TestCase):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d = racine / "Ingé 1" / "Maths" / "Crypto"
             (d / "Fiches").mkdir(parents=True)
             for n in ("RSA.md", "RSA.pdf", "RSA 2.md"):
                 (d / "Fiches" / n).write_text("x", encoding="utf-8")
@@ -485,7 +510,7 @@ class Tests(unittest.TestCase):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d = racine / "Ingé 1" / "Maths" / "Crypto"
             d.mkdir(parents=True)
             (d / "_echeances.json").write_text(json.dumps([{"id": "1", "titre": "Partiel", "date": "2026-12-08", "type": "Examen", "chapitres": ["x"]}]), encoding="utf-8")
 
@@ -500,7 +525,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(json.loads((d / "_echeances.json").read_text(encoding="utf-8")), [])
             l = serveur_appli.liste_evenements(racine)
             self.assertEqual([(e["titre"], e["matiere"]) for e in l], [("Partiel final", ""), ("TP noté", "")])
-            glob = json.loads((racine / "Cours" / "_echeances.json").read_text(encoding="utf-8"))
+            glob = json.loads((racine / "_echeances.json").read_text(encoding="utf-8"))
             self.assertEqual(next(e for e in glob if e["id"] == "1")["chapitres"], ["x"])
             self.assertEqual(poster({"id": "1", "titre": "Partiel final", "date": "2026-12-09", "matiere": "Ingé 1/Maths/Crypto"}), 200)
             self.assertEqual(serveur_appli.liste_evenements(racine)[0]["matiere"], "Ingé 1/Maths/Crypto")
@@ -518,7 +543,6 @@ class Tests(unittest.TestCase):
         import boite_github
         with tempfile.TemporaryDirectory() as t:
             racine = Path(t)
-            (racine / "Cours").mkdir()
             depot = {"evenements/a.json": {"id": "a", "titre": "Oral d’anglais", "type": "Autre", "date": "2026-12-11", "supprimer": True},
                      "evenements/b.json": {"titre": "", "date": "2026-12-11"}}
             effaces = []

@@ -1,6 +1,6 @@
 """Construit le site de révision (une petite appli pour téléphone) à partir des dossiers de cours.
 
-Usage : py site_revision.py <dossier Claude_Modes> <dossier de sortie>
+Usage : py site_revision.py <dossier des cours> <dossier de sortie>
 Lit, pour chaque matière : Fiches/*.md, Glossaire.md, Flashcards/*.json, Résumés/*.md, Copies modèles/*.md,
 les sujets d'exercices et DE (dossier DE + fichiers au nom explicite) avec leur texte extrait.
 Écrit : index.html, data.js, sw.js (hors connexion), manifest.webmanifest, icônes, files/ (PDF et images).
@@ -475,6 +475,10 @@ def grouper(m: dict, organisation: list) -> list:
     return [g for g in groupes if g["parties"] or g["perso"]]
 
 
+# Dossiers du dossier des cours qui ne sont pas des années (les fichiers de l'appli commencent par « _ »).
+RESERVES = {"À ranger"}
+
+
 def construire(racine: Path, sortie: Path, office: bool = True, public: bool = False) -> dict:
     """Lit toutes les matières de racine/Cours, prépare leurs PDF dans sortie/files et renvoie les données du site.
     Aussi appelé en direct par l'appli PC (revision-efrei-app/serveur_appli.py). office=False : sans les conversions
@@ -485,10 +489,10 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
     matieres = []
 
     def dossiers(p: Path):
-        return [d for d in sorted(p.iterdir()) if d.is_dir() and not d.name.startswith(("_", "."))] if p.is_dir() else []
+        return [d for d in sorted(p.iterdir()) if d.is_dir() and not d.name.startswith(("_", ".")) and d.name not in RESERVES] if p.is_dir() else []
 
-    # Cours/<année>/<domaine>/<matière>
-    for a in dossiers(racine / "Cours"):
+    # <dossier des cours>/<année>/<domaine>/<matière>
+    for a in dossiers(racine):
         for dom in dossiers(a):
             for d in dossiers(dom):
                 m = matiere(d, sortie, a.name, dom.name, public)
@@ -517,17 +521,17 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
             if f.is_file() and f.resolve() not in UTILISES:
                 f.unlink()
     version = datetime.now().strftime("%Y%m%d%H%M%S")
-    try:  # années, modules, matières ou documents rangés dans « Mes cours archivés » (chemins depuis Cours/)
-        archives = [x for x in json.loads((racine / "Cours" / "_archives.json").read_text(encoding="utf-8")) if isinstance(x, str)]
+    try:  # années, modules, matières ou documents rangés dans « Mes cours archivés » (chemins depuis le dossier des cours)
+        archives = [x for x in json.loads((racine / "_archives.json").read_text(encoding="utf-8")) if isinstance(x, str)]
     except (OSError, ValueError, TypeError):
         archives = []
     try:  # événements sans matière (Cours/_echeances.json)
         evenements = [{"id": str(e.get("id", "")), "titre": e["titre"], "date": e["date"], "type": e.get("type", ""), "heure": e.get("heure", ""), "cours": ""}
-                      for e in json.loads((racine / "Cours" / "_echeances.json").read_text(encoding="utf-8")) if isinstance(e, dict) and e.get("date") and e.get("titre")]
+                      for e in json.loads((racine / "_echeances.json").read_text(encoding="utf-8")) if isinstance(e, dict) and e.get("date") and e.get("titre")]
     except (OSError, ValueError, TypeError):
         evenements = []
     try:  # modules choisis pour chaque année (Cours/_modules.json) ; sinon Maths, Physique, Informatique, Formation générale
-        modules = {a: [x for x in l if isinstance(x, str)] for a, l in json.loads((racine / "Cours" / "_modules.json").read_text(encoding="utf-8")).items() if isinstance(l, list)}
+        modules = {a: [x for x in l if isinstance(x, str)] for a, l in json.loads((racine / "_modules.json").read_text(encoding="utf-8")).items() if isinstance(l, list)}
     except (OSError, ValueError, TypeError, AttributeError):
         modules = {}
     return {"version": version, "maj": datetime.now().strftime("%d/%m/%Y à %Hh%M"), "matieres": matieres, "enAttente": en_attente, "archives": archives,
@@ -545,7 +549,7 @@ def main():
             print(json.dumps({"ok": False, "avertissement": f"{type(err).__name__}: {err}"}, ensure_ascii=True))
         return
     if len(sys.argv) < 3:
-        print(json.dumps({"ok": False, "avertissement": "Usage : site_revision.py <Claude_Modes> <sortie>"}))
+        print(json.dumps({"ok": False, "avertissement": "Usage : site_revision.py <dossier des cours> <sortie>"}))
         return
     racine, sortie = Path(sys.argv[1]), Path(sys.argv[2])
     try:
