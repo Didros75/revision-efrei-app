@@ -701,6 +701,53 @@ def archiver(h, racine: Path):
     return 200, {"ok": True}
 
 
+def enregistrer_modules(h, racine: Path):
+    """POST /api/modules, corps {annee, modules: [{ancien, nom}]} : modules d'une année, dans l'ordre (Cours/_modules.json).
+    Un module renommé renomme son dossier ; un module retiré doit être vide de matières."""
+    try:
+        corps = lire_json(h, 20_000)
+        annee = str(corps["annee"]).strip()
+        mods = [(str(x.get("ancien") or "").strip(), str(x["nom"]).strip()) for x in corps["modules"]]
+        noms = [n for _, n in mods]
+        assert nom_valide(annee) and 1 <= len(mods) <= 12 and all(nom_valide(n) for n in noms)
+        assert all(not a or nom_valide(a) for a, _ in mods)
+        assert len({n.lower() for n in noms}) == len(noms)
+    except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
+        return 400, {"ok": False, "erreur": "noms refusés (pas vides, pas deux fois le même, pas de / \\ : * ? \" < > |)"}
+    dossier = racine / "Cours" / annee
+    gardes = {a for a, _ in mods if a}
+
+    def matieres_de(nom):
+        d = dossier / nom
+        return [x for x in d.iterdir() if x.is_dir() and not x.name.startswith(("_", "."))] if d.is_dir() else []
+    with _verrou:
+        try:
+            tout = json.loads((racine / "Cours" / "_modules.json").read_text(encoding="utf-8"))
+            tout = tout if isinstance(tout, dict) else {}
+        except (OSError, ValueError):
+            tout = {}
+        avant = tout.get(annee) if isinstance(tout.get(annee), list) else []
+        existants = [d.name for d in dossier.iterdir() if d.is_dir() and not d.name.startswith(("_", "."))] if dossier.is_dir() else []
+        for nom in set(avant) | set(existants):
+            if nom not in gardes and matieres_de(nom):
+                return 409, {"ok": False, "erreur": f"« {nom} » contient encore des matières : déplace-les ou archive-les d'abord."}
+        for ancien, nom in mods:  # vérifié avant de toucher au disque
+            if ancien and ancien != nom and (dossier / ancien).is_dir() and (dossier / nom).exists() and ancien.lower() != nom.lower():
+                return 409, {"ok": False, "erreur": f"Un dossier « {nom} » existe déjà en {annee}."}
+        archives, change = lire_archives(racine), False
+        for ancien, nom in mods:
+            if ancien and ancien != nom and (dossier / ancien).is_dir():
+                (dossier / ancien).rename(dossier / nom)
+                vieux = f"{annee}/{ancien}"
+                archives = [f"{annee}/{nom}" + x[len(vieux):] if x == vieux or x.startswith(vieux + "/") else x for x in archives]
+                change = True
+        if change:
+            ecrire_json(racine / "Cours" / "_archives.json", archives)
+        tout[annee] = [n for _, n in mods]
+        ecrire_json(racine / "Cours" / "_modules.json", tout)
+    return 200, {"ok": True}
+
+
 def ranger_document(h, racine: Path):
     """POST /api/document?m=, corps {chemin (dans la matière), chapitre: id ou "", chapitreNouveau: titre}. Écrit _liens.json → documents."""
     d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
@@ -1038,9 +1085,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document") and h.command == "POST":
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/modules") and h.command == "POST":
         code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
-                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document}[chemin](h, racine)
+                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/modules": enregistrer_modules}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":
         code, rep = evenements(h, racine)

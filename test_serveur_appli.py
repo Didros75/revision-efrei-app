@@ -224,6 +224,33 @@ class Tests(unittest.TestCase):
         for mauvais in ("", "..", "a/b", "a\\b", "_cache", ".git", "C:", "x" * 81):
             self.assertFalse(serveur_appli.nom_valide(mauvais), mauvais)
 
+    def test_modules_d_une_annee(self):
+        import json, tempfile
+        import site_revision
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            (racine / "Cours" / "P2" / "Maths" / "Algo" / "Fiches").mkdir(parents=True)
+            (racine / "Cours" / "P2" / "Maths" / "Algo" / "Fiches" / "f.md").write_text("# F", encoding="utf-8")
+            (racine / "Cours" / "_archives.json").write_text(json.dumps(["P2/Maths/Algo"]), encoding="utf-8")
+
+            def poster(corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin="/api/modules")
+                serveur_appli.traiter(h, "/api/modules", racine)
+                return h.code
+
+            # Maths renommé (dossier et archives suivent), Physique retiré (vide), un module ajouté
+            self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Maths", "nom": "Mathématiques"}, {"ancien": "", "nom": "Langues"}]}), 200)
+            self.assertTrue((racine / "Cours" / "P2" / "Mathématiques" / "Algo").is_dir())
+            self.assertEqual(serveur_appli.lire_archives(racine), ["P2/Mathématiques/Algo"])
+            d = site_revision.construire(racine, racine / "sortie", office=False)
+            self.assertEqual(d["modules"], {"P2": ["Mathématiques", "Langues"]})
+            self.assertEqual([m["chemin"] for m in d["matieres"]], ["P2/Mathématiques/Algo"])
+            # refusé : retirer un module qui a des matières, deux fois le même nom, un nom interdit
+            self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Langues", "nom": "Langues"}]}), 409)
+            self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Mathématiques", "nom": "A"}, {"ancien": "", "nom": "a"}]}), 400)
+            self.assertEqual(poster({"annee": "P2", "modules": [{"ancien": "Mathématiques", "nom": "../x"}]}), 400)
+            self.assertTrue((racine / "Cours" / "P2" / "Mathématiques" / "Algo").is_dir())
+
     def test_archiver_et_ranger_document(self):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:

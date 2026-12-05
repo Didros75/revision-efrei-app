@@ -664,9 +664,6 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .mc-annee-l { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 150px; padding: 5px; display: flex; flex-direction: column;
   background: var(--feuille); border: 1px solid var(--trait); border-radius: 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, .25); }
 .mc-annee-l[hidden] { display: none; }
-.mc-annee-l button { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 8px; }
-.mc-annee-l button:hover, .mc-annee-l button:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.mc-annee-l button[aria-current] { font-weight: 650; color: var(--accent); }
 .mc-modules { display: flex; gap: 6px; padding: 5px; margin: 0 0 18px; border-radius: 16px; background: color-mix(in srgb, var(--encre) 6%, transparent); }
 .mc-mod { all: unset; box-sizing: border-box; cursor: pointer; flex: 1 1 0; min-width: 0; height: 54px; padding: 0 12px; border-radius: 12px;
   display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--doux); font-size: .95em; white-space: nowrap;
@@ -700,7 +697,6 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .mc-carte:hover .mc-archiver, .mc-archiver:focus-visible { opacity: .7; }
 .mc-lien:has(+ .mc-archiver) { padding-bottom: 24px; }
 .mc-vide { grid-column: 1 / -1; padding: 26px; text-align: center; color: var(--doux); border: 1px dashed var(--trait); border-radius: 16px; }
-.mc-gerer { display: flex; justify-content: flex-end; gap: 16px; margin: 18px 0 0; font-size: .85em; opacity: .75; }
 @keyframes mc-entree-d { from { opacity: 0; transform: translateX(60px); } to { opacity: 1; transform: none; } }
 @keyframes mc-entree-g { from { opacity: 0; transform: translateX(-60px); } to { opacity: 1; transform: none; } }
 @keyframes mc-sortie-g { to { opacity: 0; transform: translateX(-50px); } }
@@ -713,3 +709,31 @@ a.notion-ress:hover { color: var(--accent-texte); }
   .mc-cartes { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .mc-mod, .mc-carte { transition: none; } .mc-carte:hover { transform: none; } }
+
+/* Menu des années : une ligne par année (P1 → Ingé 3), ⋯ pour archiver l'année ou modifier ses modules */
+.mc-annee-l { min-width: 240px; }
+.mc-an-ligne { display: flex; align-items: center; gap: 4px; }
+:where(.mc-annee-l) button { all: unset; box-sizing: border-box; cursor: pointer; border-radius: 8px; }
+:where(.mc-annee-l) button:hover, :where(.mc-annee-l) button:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.mc-an-nom { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 12px; }
+.mc-an-nom[aria-current] { font-weight: 650; color: var(--accent); }
+.mc-an-n { font-size: .78em; font-weight: 400; color: var(--doux); }
+.mc-an-plus { width: 34px; height: 34px; text-align: center; font-size: 1.1em; line-height: 34px; color: var(--doux); }
+.mc-an-plus[aria-expanded="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mc-an-options { display: flex; flex-direction: column; margin: 0 0 4px 12px; padding-left: 8px; border-left: 2px solid var(--trait); }
+.mc-an-options[hidden] { display: none; }
+.mc-an-options button { padding: 7px 10px; font-size: .9em; }
+.mc-an-options .mc-an-archiver { color: #c0504a; }
+/* Fenêtre « Modules de l'année » */
+.fenetre-modules { width: min(460px, 92vw); border: 1px solid var(--trait); border-radius: 16px; padding: 20px; background: var(--feuille); color: var(--encre); }
+.fenetre-modules::backdrop { background: rgba(0, 0, 0, .45); }
+.fenetre-modules h2 { margin: 0 0 4px; font-size: 1.15em; }
+.fm-liste { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
+.fm-ligne { display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 4px solid var(--pole); border-radius: 0; }
+.fm-ligne input { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--trait); background: var(--papier); color: var(--encre); }
+.fm-ligne input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fm-petit { font: inherit; width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--trait); background: var(--feuille); color: var(--encre); cursor: pointer; }
+.fm-petit:disabled { opacity: .35; cursor: default; }
+.fm-n { flex: none; min-width: 72px; text-align: right; font-size: .8em; color: var(--doux); }
+.fm-retirer { flex: none; min-width: 72px; color: #c0504a; cursor: pointer; }
+.fenetre-modules .boutons { display: flex; justify-content: flex-end; gap: 8px; }

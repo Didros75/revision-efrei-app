@@ -1025,7 +1025,8 @@
   }
   // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : Cours/<année>/<domaine>/<nom>, puis on y ajoute la page.
   function creerMatiere(nom, element) {
-    var annees = [], domaines = POLES.slice();
+    var annees = ANNEES.slice(), domaines = POLES.slice();
+    Object.keys(D.modules || {}).forEach(function (a) { D.modules[a].forEach(function (d) { if (domaines.indexOf(d) < 0) domaines.push(d); }); });
     D.matieres.forEach(function (m) { if (annees.indexOf(m.annee) < 0) annees.push(m.annee); if (domaines.indexOf(m.domaine) < 0) domaines.push(m.domaine); });
     var corps = document.getElementById('ajout-corps');
     document.querySelector('#fenetre-ajout h2').textContent = 'Nouvelle matière';
@@ -1065,7 +1066,12 @@
   // Modules : toujours dans cet ordre, chacun son icône et sa couleur (les autres domaines prennent la couleur du thème).
   var POLES = ['Maths', 'Physique', 'Informatique', 'Formation générale'];
   var COULEURS_POLES = ['#4f7fe0', '#8b67d6', '#24a08a', '#d0637f'];
-  function couleurPole(d) { return COULEURS_POLES[POLES.indexOf(d)] || 'var(--accent)'; }
+  var COULEURS_AUTRES = ['#e0883a', '#3aa3c9', '#b39a2c', '#c45ad1', '#5a9f52', '#d05a5a'];
+  function couleurPole(d) {
+    if (POLES.indexOf(d) >= 0) return COULEURS_POLES[POLES.indexOf(d)];
+    for (var h = 0, i = 0; i < String(d || '').length; i++) h = (h * 31 + d.charCodeAt(i)) >>> 0;
+    return d ? COULEURS_AUTRES[h % COULEURS_AUTRES.length] : 'var(--accent)';
+  }
   function iconePole(d) { return '<span class="pole-ic" style="--pole:' + couleurPole(d) + '">' + icone(ICONES['pole' + POLES.indexOf(d)] ? 'pole' + POLES.indexOf(d) : 'dossier') + '</span>'; }
   // Les matières qui ont un contrôle proche passent en premier.
   function ordreMatieres() {
@@ -1147,37 +1153,49 @@
 
   // Icône livre : tous les cours. Une année à la fois (menu), une barre avec les modules, les matières du module en cartes.
   var CLE_VUE_COURS = 'revisions-vue-cours-v1';
+  var ANNEES = ['P1', 'P2', 'Ingé 1', 'Ingé 2', 'Ingé 3'];
   function rangAnnee(x) { var n = parseInt((x.match(/\d+/) || [0])[0], 10); return (/^ing/i.test(x) ? 10 : 0) + n; }
+  // Modules d'une année : ceux choisis (Cours/_modules.json), sinon les 4 de base ; plus un dossier qui a des matières sans y être.
+  function modulesDe(a, matieresAnnee) {
+    var l = ((D.modules || {})[a] || POLES).slice();
+    Object.keys(matieresAnnee || {}).sort().forEach(function (d) { if (l.indexOf(d) < 0) l.push(d); });
+    return l;
+  }
   function pageMatieres() {
     entete('Mes cours', true);
-    if (!D.matieres.length) { vue.innerHTML = '<p class="vide">Pas de matière en cours.</p>' + basArchives(); return; }
     var annees = {};
     ordreMatieres().forEach(function (m) {
       var a = m.annee || 'Mes cours', d = m.domaine || POLES[3];
       annees[a] = annees[a] || {};
       (annees[a][d] = annees[a][d] || []).push(m);
     });
-    var liste = Object.keys(annees).sort(function (a, b) { return rangAnnee(b) - rangAnnee(a) || a.localeCompare(b, 'fr'); });
-    var etat = lire(CLE_VUE_COURS, {}), a = annees[etat.annee] ? etat.annee : liste[0];
-    var mods = POLES.concat(Object.keys(annees[a]).filter(function (d) { return POLES.indexOf(d) < 0; }).sort());
+    var liste = ANNEES.concat(Object.keys(annees).filter(function (x) { return ANNEES.indexOf(x) < 0; })).sort(function (x, y) { return rangAnnee(x) - rangAnnee(y) || x.localeCompare(y, 'fr'); });
+    var avecMatieres = liste.filter(function (x) { return annees[x]; });
+    var etat = lire(CLE_VUE_COURS, {}), a = liste.indexOf(etat.annee) >= 0 ? etat.annee : avecMatieres[avecMatieres.length - 1] || 'P1';
+    var parMod = annees[a] || {}, mods = modulesDe(a, parMod);
     var mod = (etat.modules || {})[a];
-    if (mods.indexOf(mod) < 0 || !(annees[a][mod] || []).length) mod = mods.filter(function (d) { return (annees[a][d] || []).length; })[0];
+    if (mods.indexOf(mod) < 0) mod = mods.filter(function (d) { return (parMod[d] || []).length; })[0] || mods[0];
     var s = lireSuivi(), gerer = APPLI_PC;
+    function compte(x) { return Object.keys(annees[x] || {}).reduce(function (n, d) { return n + annees[x][d].length; }, 0); }
     vue.innerHTML = '<div class="mc">' +
-      '<div class="mc-annee"><button class="mc-annee-b" aria-haspopup="true" aria-expanded="false">' + esc(a) + (liste.length > 1 ? '<span class="mc-fleche" aria-hidden="true">▾</span>' : '') + '</button>' +
-      '<div class="mc-annee-l" role="menu" hidden>' + liste.map(function (x) { return '<button role="menuitem" data-annee="' + esc(x) + '"' + (x === a ? ' aria-current="true"' : '') + '>' + esc(x) + '</button>'; }).join('') + '</div></div>' +
+      '<div class="mc-annee"><button class="mc-annee-b" aria-haspopup="true" aria-expanded="false">' + esc(a) + '<span class="mc-fleche" aria-hidden="true">▾</span></button>' +
+      '<div class="mc-annee-l" hidden>' + liste.map(function (x) {
+        var n = compte(x);
+        return '<div class="mc-an-ligne"><button class="mc-an-nom" data-annee="' + esc(x) + '"' + (x === a ? ' aria-current="true"' : '') + '>' + esc(x) +
+          '<span class="mc-an-n">' + (n ? pluriel(n, 'matière') : 'vide') + '</span></button>' +
+          (gerer ? '<button class="mc-an-plus" data-plus="' + esc(x) + '" aria-label="Options de ' + esc(x) + '" aria-expanded="false">⋯</button>' : '') + '</div>' +
+          (gerer ? '<div class="mc-an-options" data-options="' + esc(x) + '" hidden><button data-modifier="' + esc(x) + '">Modifier les modules</button>' +
+            (n ? boutonArchiver(x, 'l’année ' + x, '', 'mc-an-archiver', 'Archiver l’année') : '') + '</div>' : '');
+      }).join('') + '</div></div>' +
       '<div class="mc-modules" role="tablist" aria-label="Modules">' + mods.map(function (d) {
-        var n = (annees[a][d] || []).length;
+        var n = (parMod[d] || []).length;
         return '<button role="tab" class="mc-mod" data-mod="' + esc(d) + '" style="--pole:' + couleurPole(d) + '" aria-selected="' + (d === mod) + '"><span class="mc-mod-nom">' + esc(d) + '</span><span class="mc-mod-n">' + n + '</span></button>';
       }).join('') + '</div>' +
       '<div class="mc-piste"><div class="mc-cartes" id="mc-cartes"></div></div>' +
-      (gerer ? '<div class="mc-gerer"><span id="mc-arch-mod"></span>' + boutonArchiver(a, 'l’année ' + a, '', 'bouton-lien', 'Archiver l’année ' + a) + '</div>' : '') +
       '</div>' + basArchives();
     function cartes(d, sens) {
-      var z = document.getElementById('mc-cartes'), l = annees[a][d] || [];
+      var z = document.getElementById('mc-cartes'), l = parMod[d] || [];
       var html = l.length ? l.map(function (m) { return carteMatiere(m, s, gerer); }).join('') : '<div class="mc-vide">Pas encore de matière dans ce module en ' + esc(a) + '.</div>';
-      var g = document.getElementById('mc-arch-mod');
-      if (g) g.innerHTML = l.length ? boutonArchiver(a + '/' + d, d + ' (' + a + ')', '', 'bouton-lien', 'Archiver le module ' + d) : '';
       var anim = sens && reglages().effets !== '0' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!anim) { z.innerHTML = html; return; }
       z.style.animation = 'mc-sortie-' + (sens > 0 ? 'g' : 'd') + ' .16s ease-in forwards';
@@ -1205,17 +1223,82 @@
       };
     });
     var bA = vue.querySelector('.mc-annee-b'), lA = vue.querySelector('.mc-annee-l');
-    bA.onclick = function () { if (liste.length < 2) return; lA.hidden = !lA.hidden; bA.setAttribute('aria-expanded', !lA.hidden); };
-    lA.onclick = function (e) {
-      var b = e.target.closest('[data-annee]');
+    function fermerAnnees() { lA.hidden = true; bA.setAttribute('aria-expanded', 'false'); }
+    bA.onclick = function () { lA.hidden = !lA.hidden; bA.setAttribute('aria-expanded', !lA.hidden); };
+    lA.addEventListener('click', function (e) {
+      var plus = e.target.closest('[data-plus]'), modif = e.target.closest('[data-modifier]'), b = e.target.closest('[data-annee]');
+      if (plus) {
+        var o = lA.querySelector('[data-options="' + CSS.escape(plus.dataset.plus) + '"]'), ouvrir = o.hidden;
+        lA.querySelectorAll('.mc-an-options').forEach(function (x) { x.hidden = true; });
+        lA.querySelectorAll('[data-plus]').forEach(function (x) { x.setAttribute('aria-expanded', 'false'); });
+        o.hidden = !ouvrir; plus.setAttribute('aria-expanded', ouvrir);
+        return;
+      }
+      if (modif) { fermerAnnees(); return modifierModules(modif.dataset.modifier, annees[modif.dataset.modifier] || {}); }
       if (!b) return;
       var x = lire(CLE_VUE_COURS, {}); x.annee = b.dataset.annee; ecrire(CLE_VUE_COURS, x);
       pageMatieres();
-    };
+    });
     document.addEventListener('mousedown', function fermer(e) {
       if (!lA.isConnected) return document.removeEventListener('mousedown', fermer);
-      if (!lA.hidden && !e.target.closest('.mc-annee')) { lA.hidden = true; bA.setAttribute('aria-expanded', 'false'); }
+      if (!lA.hidden && !e.target.closest('.mc-annee')) fermerAnnees();
     });
+  }
+  // Modifier les modules d'une année : renommer, ajouter, retirer (s'il n'a pas de matière), changer l'ordre.
+  function modifierModules(a, parMod) {
+    var lignes = modulesDe(a, parMod).map(function (d) { return { ancien: d, nom: d, n: (parMod[d] || []).length }; });
+    var f = document.createElement('dialog');
+    f.className = 'fenetre-modules';
+    f.setAttribute('aria-label', 'Modules de ' + a);
+    document.body.appendChild(f);
+    f.addEventListener('close', function () { f.remove(); });
+    f.addEventListener('click', function (e) { if (e.target === f) f.close(); });
+    function dessiner() {
+      f.innerHTML = '<h2>Modules de ' + esc(a) + '</h2><p class="info">Renomme, ajoute, retire ou change l’ordre. Un module qui a des matières ne peut pas être retiré.</p>' +
+        '<div class="fm-liste">' + lignes.map(function (l, i) {
+          return '<div class="fm-ligne" style="--pole:' + couleurPole(l.nom) + '"><input data-i="' + i + '" value="' + esc(l.nom) + '" maxlength="80" aria-label="Nom du module ' + (i + 1) + '">' +
+            '<button class="fm-petit" data-haut="' + i + '" aria-label="Monter"' + (i ? '' : ' disabled') + '>↑</button>' +
+            '<button class="fm-petit" data-bas="' + i + '" aria-label="Descendre"' + (i < lignes.length - 1 ? '' : ' disabled') + '>↓</button>' +
+            (l.n ? '<span class="fm-n">' + pluriel(l.n, 'matière') + '</span>' : '<button class="bouton-lien fm-retirer" data-retirer="' + i + '">Retirer</button>') + '</div>';
+        }).join('') + '</div>' +
+        '<button class="bouton second" id="fm-ajouter">Ajouter un module</button>' +
+        '<p class="erreur" id="fm-erreur"></p><div class="boutons"><button class="bouton second" id="fm-annuler">Annuler</button><button class="bouton" id="fm-ok">Enregistrer</button></div>';
+      f.querySelectorAll('input[data-i]').forEach(function (inp) { inp.oninput = function () { lignes[+inp.dataset.i].nom = inp.value; }; });
+      f.querySelectorAll('[data-haut],[data-bas]').forEach(function (b) {
+        b.onclick = function () {
+          var i = +(b.dataset.haut || b.dataset.bas), j = b.dataset.haut !== undefined ? i - 1 : i + 1, x = lignes[i];
+          lignes[i] = lignes[j]; lignes[j] = x; dessiner();
+          var c = f.querySelector('[data-' + (b.dataset.haut !== undefined ? 'haut' : 'bas') + '="' + j + '"]');
+          if (c && !c.disabled) c.focus();
+        };
+      });
+      f.querySelectorAll('[data-retirer]').forEach(function (b) { b.onclick = function () { lignes.splice(+b.dataset.retirer, 1); dessiner(); }; });
+      document.getElementById('fm-ajouter').onclick = function () {
+        lignes.push({ ancien: '', nom: '', n: 0 }); dessiner();
+        var l = f.querySelectorAll('input[data-i]'); l[l.length - 1].focus();
+      };
+      document.getElementById('fm-annuler').onclick = function () { f.close(); };
+      document.getElementById('fm-ok').onclick = enregistrer;
+    }
+    function enregistrer() {
+      var err = document.getElementById('fm-erreur'), noms = lignes.map(function (l) { return l.nom.trim(); });
+      if (!noms.length) { err.textContent = 'Garde au moins un module.'; return; }
+      if (noms.some(function (n) { return !n; })) { err.textContent = 'Donne un nom à chaque module.'; return; }
+      if (noms.some(function (n, i) { return noms.map(function (x) { return x.toLowerCase(); }).indexOf(n.toLowerCase()) !== i; })) { err.textContent = 'Deux modules ont le même nom.'; return; }
+      var ok = document.getElementById('fm-ok');
+      ok.disabled = true;
+      fetch('/api/modules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ annee: a, modules: lignes.map(function (l) { return { ancien: l.ancien, nom: l.nom.trim() }; }) }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.erreur);
+          f.close();
+          var v = lire(CLE_VUE_COURS, {}); v.annee = a; ecrire(CLE_VUE_COURS, v);
+          return rechargerDonnees();
+        })
+        .catch(function (e) { ok.disabled = false; err.textContent = 'Pas enregistré : ' + e.message; });
+    }
+    dessiner();
+    f.showModal();
   }
   function basArchives() {
     return (D.archives || []).length ? '<div class="bas-archives"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '';

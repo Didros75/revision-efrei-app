@@ -522,8 +522,12 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
                       for e in json.loads((racine / "Cours" / "_echeances.json").read_text(encoding="utf-8")) if isinstance(e, dict) and e.get("date") and e.get("titre")]
     except (OSError, ValueError, TypeError):
         evenements = []
+    try:  # modules choisis pour chaque année (Cours/_modules.json) ; sinon Maths, Physique, Informatique, Formation générale
+        modules = {a: [x for x in l if isinstance(x, str)] for a, l in json.loads((racine / "Cours" / "_modules.json").read_text(encoding="utf-8")).items() if isinstance(l, list)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        modules = {}
     return {"version": version, "maj": datetime.now().strftime("%d/%m/%Y à %Hh%M"), "matieres": matieres, "enAttente": en_attente, "archives": archives,
-            "evenements": evenements}
+            "evenements": evenements, "modules": modules}
 
 
 def main():
