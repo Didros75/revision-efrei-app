@@ -637,3 +637,11 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .menu-ia[hidden] { display: none; }
 .menu-ia button { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 6px; font-size: .92em; }
 .menu-ia button:hover, .menu-ia button:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* Grand écran : la liste des notions passe à droite du cours, en colonne */
+@media (min-width: 1180px) {
+  .colonne.avec-notions { max-width: 1140px; display: grid; grid-template-columns: minmax(0, 900px) 220px; gap: 0 20px; align-items: start; }
+  .colonne.avec-notions > * { grid-column: 1; }
+  .colonne.avec-notions > .notions-cours { grid-column: 2; grid-row: 1 / span 9; flex-direction: column; align-items: stretch; margin: 0; }
+  .colonne.avec-notions > .notions-cours .bouton-lien { text-align: left; }
+}
+.notions-cours[hidden] { display: none; }

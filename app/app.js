@@ -1792,6 +1792,7 @@
   function notionsDuCours(m, k, boite, page) {
     var z = document.getElementById('notions-cours'), chaps = (m.chapitres || []).filter(function (x) { return x.cours === k && (x.notions || []).length; });
     if (!z || !chaps.length) return;
+    z.parentNode.classList.add('avec-notions');
     var actuel = null;
     function montrer(p) {
       var ch = chaps.filter(function (x) { return p >= x.debut && p <= x.fin; })[0] || null;
