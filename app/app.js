@@ -602,7 +602,9 @@
       annees[a] = annees[a] || {};
       (annees[a][d] = annees[a][d] || []).push(m);
     });
-    var listeAnnees = Object.keys(annees).sort(function (a, b) { return b.localeCompare(a, 'fr', { numeric: true }); });
+    // L'année en cours d'abord : Ingé 3, Ingé 2, Ingé 1, puis P2, P1.
+    function rang(x) { var n = parseInt((x.match(/\d+/) || [0])[0], 10); return (/^ing/i.test(x) ? 10 : 0) + n; }
+    var listeAnnees = Object.keys(annees).sort(function (a, b) { return rang(b) - rang(a) || a.localeCompare(b, 'fr'); });
     function tuile(m) {
       var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
       var bouts = [];
