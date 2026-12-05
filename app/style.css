@@ -462,3 +462,15 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .archive-bloc .cartes-mat { margin-left: 0; }
 .bouton .ic { margin-right: 6px; vertical-align: -3px; color: currentColor; }
 .carte-mat-titre { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bas-archives { display: flex; justify-content: center; margin: 32px 0 8px; }
+.carte-mat-boite { position: relative; display: flex; }
+.carte-mat-boite > .carte-mat { flex: 1; padding-bottom: 30px; }
+.icone.archiver-mat { position: absolute; right: 6px; bottom: 6px; }
+.carte-mat-boite:hover .icone.archiver-mat { opacity: 1; }
+.archive-tete .icone.mini { margin-left: 0; opacity: 1; }
+/* ---------- corrections ---------- */
+.champ.feuilles, .feuilles { display: flex; flex-direction: column; gap: 4px; }
+.feuilles label, .champ.feuilles label { display: flex; gap: 8px; align-items: center; }
+.choix-correction { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border: 1px solid var(--trait); border-radius: 10px; background: var(--feuille); }
+.choix-correction .info { margin: 0; width: 100%; }
+.corrige-de { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0; }

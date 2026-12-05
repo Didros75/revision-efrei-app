@@ -170,8 +170,9 @@ AJOUTS = {
     "onenote": ("Mes cours/_originaux", {".pdf"}),
     "perso": ("Mes cours", {".pdf", ".docx", ".pptx"}),
     "fiche": ("Fiches", {".pdf", ".docx"}),
+    "correction": ("Corrections", {".pdf", ".docx", ".pptx"}),
 }
-OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours"}
+OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections"}
 IMPORTER = Path(site_revision.__file__).with_name("importer.py")
 
 
@@ -234,8 +235,11 @@ def ranger(racine: Path, m: str, params: dict, nom: str, donnees: bytes):
             perso = liens.setdefault("chapitresPerso", [])
             if not any(c.get("id") == chap for c in perso if isinstance(c, dict)):
                 perso.append({"id": chap, "titre": nouveau})
-        exos = [str(x)[:300] for x in params.get("x") or []][:10]
-        if genre != "fiche" and (chap or exos):
+        exos = [str(x)[:300] for x in params.get("x") or []][:30]
+        if genre == "correction":  # les feuilles qu'elle corrige (une ou plusieurs)
+            liens.setdefault("documents", {})[relatif] = {"chapitre": chap, "corrige": exos}
+            ecrire_liens(d, liens)
+        elif genre != "fiche" and (chap or exos):
             liens.setdefault("documents", {})[relatif] = {"chapitre": chap, "exercices": exos}
             ecrire_liens(d, liens)
     if params.get("preparer") in ("1", True) and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : la transcription s'en charge
@@ -455,7 +459,11 @@ def ranger_document(h, racine: Path):
             if not any(isinstance(c, dict) and c.get("id") == chap for c in perso):
                 perso.append({"id": chap, "titre": nouveau})
         docs = liens.setdefault("documents", {})
-        docs[rel] = {**(docs.get(rel) if isinstance(docs.get(rel), dict) else {}), "chapitre": chap}
+        avant = docs.get(rel) if isinstance(docs.get(rel), dict) else {}
+        if isinstance(corps.get("corrige"), list):  # seulement les feuilles corrigées ; le chapitre ne bouge pas
+            docs[rel] = {**avant, "corrige": [str(x)[:400] for x in corps["corrige"]][:30]}
+        else:
+            docs[rel] = {**avant, "chapitre": chap}
         ecrire_liens(d, liens)
     return 200, {"ok": True, "chapitre": chap}
 

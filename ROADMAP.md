@@ -26,7 +26,7 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - Ranger un fichier sans chapitre dans un chapitre (ou en créer un).
 - Archiver un document, une matière, un module ou une année. Bouton « Mes cours archivés » en bas de la page des cours.
 
-## 4. Corrections
+## 4. ✅ Corrections
 - Catégorie « Correction » dans le +, dossier `Corrections` de la matière.
 - Lien correction → une ou plusieurs feuilles (dans `_liens.json`). La correction apparaît aussi à côté de chaque feuille liée.
 - « Afficher la correction » en écran partagé ; s'il y en a plusieurs, on choisit.

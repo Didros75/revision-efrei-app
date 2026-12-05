@@ -630,7 +630,8 @@
       if (nbEx) bouts.push(pluriel(nbEx, 'exercice'));
       // L'étiquette « à revoir » sur la ligne du nom : le texte garde toute la largeur de la carte.
       return '<a class="carte-mat" href="#/m/' + m.id + '">' + iconePole(m.domaine) + '<span class="carte-mat-txt"><span class="carte-mat-titre"><strong>' + esc(m.nom) + '</strong>' +
-        (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') + '</span><span class="meta">' + esc(bouts.join(', ') || 'Vide pour l’instant') + '</span></span></a>';
+        (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') + '</span><span class="meta">' + esc(bouts.join(', ') || 'Vide pour l’instant') + '</span></span></a>' +
+        (gerer ? boutonArchiver(m.chemin, m.nom, '', 'icone mini archiver-mat') : '');
     }
     listeAnnees.forEach(function (a, ia) {
       var cleA = 'a:' + a, ouverteA = plis[cleA] === undefined ? ia === 0 : plis[cleA];
@@ -645,7 +646,7 @@
         html += '<details class="pli domaine" style="--pole:' + couleurPole(d) + '" data-cle="' + esc(cleD) + '"' + (plis[cleD] !== false ? ' open' : '') + '><summary>' + iconePole(d) +
           '<span class="pole-nom">' + esc(d) + '</span><span class="meta">' + pluriel(l.length, 'matière') + '</span>' + (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
           (gerer ? boutonArchiver(a + '/' + d, d + ' (' + a + ')', '', 'icone mini') : '') +
-          '</summary><div class="cartes-mat">' + l.map(tuile).join('') + '</div></details>';
+          '</summary><div class="cartes-mat">' + l.map(function (m) { return gerer ? '<div class="carte-mat-boite">' + tuile(m) + '</div>' : tuile(m); }).join('') + '</div></details>';
       });
       html += '</details>';
     });
@@ -660,20 +661,20 @@
   function pageMatieres() {
     entete('Mes cours', true);
     vue.innerHTML = (D.matieres.length ? blocMatieres(lireSuivi(), APPLI_PC) : '<p class="vide">Pas de matière en cours.</p>') +
-      ((D.archives || []).length ? '<div class="boutons centre"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '');
+      ((D.archives || []).length ? '<div class="bas-archives"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '');
     brancherPlis();
   }
   // Mes cours archivés : ce qui est rangé, avec « Sortir des archives ».
   function pageArchives() {
     entete('Mes cours archivés', true);
-    var tous = D.matieres.concat(D.archivees || []), html = '', GENRES = ['cours', 'mesCours', 'exercices', 'fiches', 'resumes', 'copies'];
+    var tous = D.matieres.concat(D.archivees || []), html = '', GENRES = ['cours', 'mesCours', 'exercices', 'fiches', 'resumes', 'copies', 'corrections'];
     voirArchives = true;
     (D.archives || []).slice().sort().forEach(function (x) {
       var p = x.split('/');
       if (p.length <= 3) {
         var ms = (D.archivees || []).filter(function (m) { return m.chemin === x || m.chemin.indexOf(x + '/') === 0; });
-        html += '<section class="archive-bloc"><div class="archive-tete"><strong>' + esc(p.join(' › ')) + '</strong><span class="meta">' +
-          ['Année', 'Module', 'Matière'][p.length - 1] + '</span>' + boutonArchiver(x, p[p.length - 1], '', 'bouton second') + '</div>' +
+        html += '<section class="archive-bloc"><div class="archive-tete">' + boutonArchiver(x, p[p.length - 1], '', 'icone mini') + '<strong>' + esc(p.join(' › ')) + '</strong><span class="meta">' +
+          ['Année', 'Module', 'Matière'][p.length - 1] + '</span></div>' +
           (ms.length ? '<div class="cartes-mat">' + ms.map(function (m) {
             return '<a class="carte-mat" style="--pole:' + couleurPole(m.domaine) + '" href="#/m/' + m.id + '">' + iconePole(m.domaine) + '<span class="carte-mat-txt"><strong>' + esc(m.nom) + '</strong><span class="meta">' + esc(m.annee + ', ' + m.domaine) + '</span></span></a>';
           }).join('') + '</div>' : '') + '</section>';
@@ -683,7 +684,7 @@
       if (!m) return;
       var rel = x.slice(m.chemin.length + 1), tuile = '';
       GENRES.forEach(function (g) { (m[g] || []).forEach(function (d, k) { if (!tuile && d.chemin === rel) tuile = tuileDoc(m, { g: g, k: k }); }); });
-      html += '<section class="archive-bloc"><div class="archive-tete"><span class="meta">' + esc(m.nom) + '</span>' + boutonArchiver(x, rel, '', 'bouton second') + '</div>' +
+      html += '<section class="archive-bloc"><div class="archive-tete">' + boutonArchiver(x, rel, '', 'icone mini') + '<span class="meta">' + esc(m.nom) + '</span></div>' +
         (tuile ? '<div class="grille">' + tuile + '</div>' : '<p class="info">' + esc(rel) + '</p>') + '</section>';
     });
     voirArchives = false;
@@ -702,7 +703,7 @@
     entete(m.nom, true);
     onglet = ANCIENS[onglet] || onglet;
     if (!ONGLETS.some(function (o) { return o[0] === onglet; })) onglet = 'tout';
-    var nb = { cm: m.cours.length, mes: m.mesCours.length, exos: sujetsProf(m).length + m.copies.length,
+    var nb = { cm: m.cours.length, mes: m.mesCours.length, exos: sujetsProf(m).length + m.copies.length + (m.corrections || []).length,
       revisions: m.fiches.length + m.resumes.length + (m.cartes.length ? 1 : 0), entrainements: m.qcm.length + blancs(m).length };
     var html = '<nav class="onglets" aria-label="Rubriques de la matière">' + ONGLETS.map(function (o) {
       return '<button data-o="' + o[0] + '"' + (o[0] === onglet ? ' class="actif" aria-current="page"' : '') + '>' + o[1] +
@@ -748,7 +749,8 @@
       return;
     }
     corps.innerHTML = liste(sujetsProf(m).map(function (it) { return tuileDoc(m, it); })
-      .concat(m.copies.map(function (c, k) { return tuileDoc(m, { g: 'copies', k: k }); })), 'Pas encore de sujet d’exercices, de TP ou de DE dans cette matière.');
+      .concat(m.copies.map(function (c, k) { return tuileDoc(m, { g: 'copies', k: k }); })), 'Pas encore de sujet d’exercices, de TP ou de DE dans cette matière.') +
+      ((m.corrections || []).length ? '<h2 class="rubrique">Corrections</h2>' + liste(m.corrections.map(function (c, k) { return tuileDoc(m, { g: 'corrections', k: k }); }), '') : '');
   }
 
   // Tout : un chapitre replié par ligne ; dedans, cours du prof, mes cours et exercices séparés par des traits.
@@ -972,10 +974,12 @@
     ['perso', 'Mon cours tapé', '.pdf,.docx,.pptx'],
     ['exos', 'Exercices, TP, TD ou DE du prof', '.pdf,.docx,.pptx'],
     ['fiche', 'Fiche de révision', '.pdf,.docx'],
-    ['perso', 'Autre document à moi', '.pdf,.docx,.pptx']
+    ['perso', 'Autre document à moi', '.pdf,.docx,.pptx'],
+    ['correction', 'Une correction (d’exercices, d’un TP ou d’un DE)', '.pdf,.docx,.pptx']
   ];
   function typeProbable(nom) {
     if (/\.pptx$/i.test(nom)) return 0;
+    if (/corrig|correction|solution/i.test(nom)) return 6;
     if (explicite(nom)) return 3;
     if (/onenote|manuscrit|notes?\b/i.test(nom)) return 1;
     if (/fiche/i.test(nom)) return 4;
@@ -1031,6 +1035,10 @@
         '<label class="champ" id="aj-exo-l">TP ou feuille d’exercices liée<select id="aj-exo"><option value="">Aucune</option>' +
         m.exercices.filter(function (e) { return e.chemin; }).map(function (e) { return '<option value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' selected' : '') + '>' + esc(e.titre) + '</option>'; }).join('') +
         '</select></label>' +
+        '<fieldset class="champ feuilles" id="aj-corrige-l"><legend>Elle corrige (une ou plusieurs feuilles, facultatif)</legend>' +
+        (m.exercices.filter(function (e) { return e.chemin; }).map(function (e) {
+          return '<label><input type="checkbox" class="aj-corrige" value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' checked' : '') + '> ' + esc(e.titre) + '</label>';
+        }).join('') || '<p class="info">Pas encore de feuille d’exercices dans cette matière : tu pourras la lier plus tard.</p>') + '</fieldset>' +
         '<label class="case"><input type="checkbox" id="aj-preparer" checked> Préparer pour le mode Cours (découpage en chapitres par script, sans IA)</label>' +
         '<p class="info" id="aj-info"></p>' +
         '<div class="boutons"><button class="bouton" id="aj-ok">Ajouter</button><button class="bouton second" id="aj-non">Choisir un autre fichier</button></div>';
@@ -1039,7 +1047,8 @@
         var i = +form.querySelector('[name="aj-type"]:checked').value, t = TYPES_AJOUT[i][0];
         form.querySelector('#aj-dossier-l').hidden = t !== 'prof';
         form.querySelector('#aj-chap-l').hidden = t === 'fiche';
-        form.querySelector('#aj-exo-l').hidden = t === 'fiche' || t === 'exos';
+        form.querySelector('#aj-exo-l').hidden = t === 'fiche' || t === 'exos' || t === 'correction';
+        form.querySelector('#aj-corrige-l').hidden = t !== 'correction';
         var ok = TYPES_AJOUT[i][2].split(',').some(function (e) { return f.name.toLowerCase().slice(-e.length) === e; });
         form.querySelector('#aj-info').textContent = !ok ? 'Ce type de document doit être un ' + TYPES_AJOUT[i][2].replace(/\./g, '').toUpperCase().replace(/,/g, ' ou ') + '.'
           : t === 'onenote' ? 'Claude transcrit ton manuscrit à côté de l’original' + (pc.estimations.transcrire ? ' : ' + texteCout(pc.estimations.transcrire) + '.' : ' (coût mesuré la première fois).') : '';
@@ -1052,16 +1061,18 @@
       form.querySelector('#aj-ok').onclick = function () {
         var t = TYPES_AJOUT[+form.querySelector('[name="aj-type"]:checked').value][0];
         var nouveau = selChap.value === '__nouveau__' ? form.querySelector('#aj-nouveau').value.trim() : '';
+        var liees = t === 'correction' ? [].map.call(form.querySelectorAll('.aj-corrige:checked'), function (c) { return c.value; })
+          : t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? [form.querySelector('#aj-exo').value] : [];
         if (selChap.value === '__nouveau__' && !nouveau) { form.querySelector('#aj-nouveau').focus(); return; }
         var q = '?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(f.name) + '&type=' + t +
           (t === 'prof' ? '&dossier=' + encodeURIComponent(form.querySelector('#aj-dossier').value) : '') +
           (t !== 'fiche' && !nouveau ? '&chap=' + encodeURIComponent(selChap.value) : '') + (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '') +
-          (t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? '&x=' + encodeURIComponent(form.querySelector('#aj-exo').value) : '') +
+          liees.map(function (x) { return '&x=' + encodeURIComponent(x); }).join('') +
           (form.querySelector('#aj-preparer').checked ? '&preparer=1' : '');
         // Les choix sont lus AVANT de remplacer le formulaire par le message d'attente.
         var choix = { source: src && src.source, id: src && src.id, titre: src && src.titre, m: m.chemin, type: t, dossier: t === 'prof' ? form.querySelector('#aj-dossier').value : '',
           chap: t !== 'fiche' && !nouveau ? selChap.value : '', chapNouveau: nouveau,
-          x: t !== 'fiche' && t !== 'exos' && form.querySelector('#aj-exo').value ? [form.querySelector('#aj-exo').value] : [],
+          x: liees,
           preparer: form.querySelector('#aj-preparer').checked };
         form.innerHTML = '<p class="info">' + (src && src.source === 'onenote' ? 'OneNote exporte la page en PDF…' : 'Ajout de « ' + esc(f.name) + ' »…') + '</p>';
         var arret = new AbortController(), minuteur = setTimeout(function () { arret.abort(); }, 180000);  // jamais d'attente sans fin
@@ -1245,7 +1256,10 @@
         (d.corrige ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
-      vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + outilsDoc(m, genre, i) + (APPLI_PC && d.chemin && genre !== 'exercices' ? boutonCorbeille([d.chemin], d.titre) : '') + '</div>');
+      vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + outilsDoc(m, genre, i) +
+        (APPLI_PC && d.chemin && genre !== 'exercices' ? boutonCorbeille([d.chemin], d.titre) : '') + '</div>' +
+        (genre === 'corrections' ? feuillesCorrigees(m, i) : ''));
+      brancherCorrection(m);
       diagrammes(vue);
       var bc = document.getElementById('voir-corrige');
       if (bc) bc.onclick = function () {
@@ -1259,9 +1273,11 @@
     vue.innerHTML = '<div class="colonne">' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (d.chemin ? boutonCorbeille([d.chemin], d.titre) : '') + outilsDoc(m, genre, i) + '</div></div>';
+      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + (d.chemin ? boutonCorbeille([d.chemin], d.titre) : '') + outilsDoc(m, genre, i) + '</div>' +
+      (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, d.fichier, d.fichier);
+    brancherCorrection(m);
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
         vue.querySelectorAll('.segment button').forEach(function (x) { x.classList.toggle('actif', x === b); });
@@ -1382,13 +1398,63 @@
   }
   var SECTIONS_CHAP = [['tout', 'Tout'], ['cm', 'Cours magistral'], ['mes', 'Mes cours'], ['exos', 'Exercices'], ['reviser', 'Réviser']];
   var voirArchives = false;
+  // Les corrections (dossier Corrections) qui corrigent cette feuille : leurs numéros dans m.corrections.
+  function correctionsDe(m, chemin) {
+    var l = [];
+    (m.corrections || []).forEach(function (c, k) { if (chemin && (c.corrige || []).indexOf(chemin) >= 0 && !docArchive(m, c.chemin)) l.push(k); });
+    return l;
+  }
+  function boutonCorrection(m, chemin) {
+    var l = correctionsDe(m, chemin);
+    return l.length ? '<button class="bouton" id="voir-correction" data-k="' + l.join(',') + '">Afficher la correction' + (l.length > 1 ? ' (' + l.length + ')' : '') + '</button>' : '';
+  }
+  // Écran partagé : la feuille à gauche, la correction à droite ; s'il y en a plusieurs, on choisit d'abord.
+  function brancherCorrection(m) {
+    var b = document.getElementById('voir-correction');
+    if (!b) return;
+    b.onclick = function () {
+      var l = b.dataset.k.split(',').map(Number);
+      if (l.length === 1) return scinder(m, l[0], 1, 'corrections');
+      var menu = document.getElementById('choix-correction');
+      if (menu) return menu.remove();
+      b.insertAdjacentHTML('afterend', '<div class="choix-correction" id="choix-correction" role="menu"><p class="info">Quelle correction ?</p>' + l.map(function (k) {
+        return '<button class="bouton second" role="menuitem" data-k="' + k + '">' + esc(m.corrections[k].titre) + '</button>';
+      }).join('') + '</div>');
+      document.querySelectorAll('#choix-correction [data-k]').forEach(function (x) {
+        x.onclick = function () { document.getElementById('choix-correction').remove(); scinder(m, +x.dataset.k, 1, 'corrections'); };
+      });
+    };
+  }
+  // Page d'une correction (PC) : les feuilles qu'elle corrige, à cocher.
+  function feuillesCorrigees(m, k) {
+    var c = m.corrections[k], feuilles = m.exercices.filter(function (e) { return e.chemin && !e.blanc; });
+    var liees = feuilles.filter(function (e) { return (c.corrige || []).indexOf(e.chemin) >= 0; });
+    var html = '<div class="corrige-de"><span class="etiquette">Corrige</span>' + (liees.length ? liees.map(function (e) {
+      return '<a class="bouton-lien" href="#/m/' + m.id + '/doc/exercices/' + m.exercices.indexOf(e) + '">' + esc(e.titre) + '</a>';
+    }).join('') : '<span class="meta">aucune feuille liée</span>') + '</div>';
+    if (APPLI_PC && feuilles.length) html += '<details class="sous"><summary>Changer les feuilles corrigées</summary><div class="feuilles">' + feuilles.map(function (e) {
+      return '<label><input type="checkbox" class="corrige-case" value="' + esc(e.chemin) + '"' + (liees.indexOf(e) >= 0 ? ' checked' : '') + '> ' + esc(e.titre) + '</label>';
+    }).join('') + '</div></details>';
+    return html;
+  }
+  vue.addEventListener('change', function (e) {
+    if (!e.target.classList || !e.target.classList.contains('corrige-case')) return;
+    var p = morceaux(), m = matiere(p[1]), c = m && m.corrections[+p[4]];
+    if (!c) return;
+    var l = [].map.call(vue.querySelectorAll('.corrige-case:checked'), function (x) { return x.value; });
+    fetch('/api/document?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chemin: c.chemin, corrige: l }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.erreur); return rechargerDonnees(); })
+      .catch(function (err) { alert('Pas changé : ' + err.message); });
+  });
   function tuileDoc(m, it, extra) {
     var d = m[it.g][it.k], h, et;
     if (!voirArchives && docArchive(m, d.chemin)) return '';
     extra = it.extra || extra;
     if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
     else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
-    else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof'; }
+    else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
+    else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
     return '<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>';
   }

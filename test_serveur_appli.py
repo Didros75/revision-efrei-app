@@ -261,6 +261,22 @@ class Tests(unittest.TestCase):
 
             self.assertEqual(poster("/api/supprimer-matiere", {}, "Ingé 1/Maths/.."), 400)
 
+    def test_correction_liee_a_plusieurs_feuilles(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            d.mkdir(parents=True)
+            code, rep = serveur_appli.ranger(racine, "Ingé 1/Maths/Crypto", {"type": "correction", "x": ["DE/td1.pdf", "DE/td2.pdf"]}, "Corrigé TD.pdf", b"%PDF")
+            self.assertEqual((code, rep["fichier"]), (200, "Corrections/Corrigé TD.pdf"))
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["documents"]["Corrections/Corrigé TD.pdf"]["corrige"], ["DE/td1.pdf", "DE/td2.pdf"])
+            h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/document?m=Ingé 1/Maths/Crypto",
+                              corps=json.dumps({"chemin": "Corrections/Corrigé TD.pdf", "corrige": ["DE/td2.pdf"]}).encode())
+            serveur_appli.traiter(h, "/api/document", racine)
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["documents"]["Corrections/Corrigé TD.pdf"], {"chapitre": "", "corrige": ["DE/td2.pdf"]})
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 
