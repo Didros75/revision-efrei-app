@@ -200,6 +200,9 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
                     f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
                     + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
         t = nettoyer(generer(cle, modele, consigne, donnees, attente, systeme))
+        # chaque lot renumérote ses flèches à partir de 1 : on les rend uniques dans le document
+        # shortcut: une flèche dont les deux bouts sont dans deux lots différents n'est pas dessinée ; à revoir si ça arrive souvent
+        t = re.sub(r"\{(de|vers):(\d+)", lambda x: f"{{{x[1]}:{i * 1000 + int(x[2])}", t)
         for n in range(a, b + 1):  # chaque repère doit y être, sinon le défilement synchronisé se décale
             if not re.search(rf"^\s*\[\[\s*page\s+{n}\s*\]\]\s*$", t, re.M | re.I):
                 t = (f"[[page {n}]]\n\n" + t) if n == a else t + f"\n\n[[page {n}]]\n\n*[page non séparée par Gemini : son contenu est peut-être au-dessus]*"

@@ -59,8 +59,8 @@ class Tests(unittest.TestCase):
             if len(appels) == 1:
                 raise g.ErreurGemini("429 Resource exhausted")  # trop de demandes à la minute : on réessaie
             if "pages 1 à 4" in appels[-1]:
-                return {"candidates": [{"content": {"parts": [{"text": "```markdown\n[[page 1]]\nA\n[[page 2]]\nB\n[[page 4]]\nD\n```"}]}}]}
-            return {"candidates": [{"content": {"parts": [{"text": "E et F sans repères"}]}}]}
+                return {"candidates": [{"content": {"parts": [{"text": "```markdown\n[[page 1]]\nA\n[[page 2]]\nB\n[[page 4]]\nD {de:1}x{/de} {vers:1}y{/vers}\n```"}]}}]}
+            return {"candidates": [{"content": {"parts": [{"text": "E et F sans repères {de:1}z{/de}"}]}}]}
         g.appel = faux
         md = g.transcrire_pdf(f, "k", "gemini-x", "", lambda e: None, attentes.append)
         self.assertEqual(attentes, [20])
@@ -68,6 +68,7 @@ class Tests(unittest.TestCase):
         for n in range(1, 7):
             self.assertEqual(md.count(f"[[page {n}]]"), 1, n)
         self.assertLess(md.index("[[page 5]]"), md.index("E et F"))
+        self.assertEqual((md.count("{de:1001}"), md.count("{vers:1001}"), md.count("{de:2001}"), md.count("{/de}")), (1, 1, 1, 2))  # flèches uniques par lot
 
     def test_quota_du_jour(self):
         f = Path(self.t.name) / "m.pdf"
