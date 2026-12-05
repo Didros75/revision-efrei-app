@@ -20,11 +20,14 @@ def pdf(n: int, f: Path):
 class Tests(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory()
-        self.vrai = (g.CONFIG, g.appel)
+        import serveur_appli
+        self.vrai = (g.CONFIG, g.appel, serveur_appli.SUIVI)
         g.CONFIG = Path(self.t.name) / "gemini.json"
+        serveur_appli.SUIVI = Path(self.t.name) / "transcriptions.json"  # jamais le vrai suivi
 
     def tearDown(self):
-        g.CONFIG, g.appel = self.vrai
+        import serveur_appli
+        g.CONFIG, g.appel, serveur_appli.SUIVI = self.vrai
         self.t.cleanup()
 
     def test_modele_par_defaut(self):
@@ -92,21 +95,40 @@ class Tests(unittest.TestCase):
             h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/transcrire", corps=corps)
             serveur_appli.traiter(h, "/api/transcrire", racine)
             self.assertEqual(h.code, 400, fichier)
-        # Gemini : sans transcription, il écrit la principale ; s'il y en a une, la sienne va à part (essai)
+        # Gemini : sans transcription, il écrit la principale ; la principale de Claude reste, la sienne va à part
         pdf(1, d / "Mes cours" / "_originaux" / "EV.pdf")
-        lances = []
-        vrai = g.lancer
-        g.lancer = lambda p, sortie, ctx, apres=None: lances.append((sortie.relative_to(d).as_posix(), apres is not None)) or "t"
+        lances, claude = [], []
+        vrais = (g.lancer, serveur_appli.transcrire)
+        g.lancer = lambda p, sortie, ctx, apres=None: lances.append((sortie.relative_to(d).as_posix(), apres is not None)) or f"g{len(lances)}"
+        serveur_appli.transcrire = lambda d_, m, rel, chap, exos, sortie=None: claude.append(sortie and sortie.relative_to(d).as_posix()) or "c1"
+        ev = {"m": "P2/Maths/Algo", "fichier": "Mes cours/_originaux/EV.pdf"}
         try:
-            for _ in range(2):
-                c, r = serveur_appli.transcrire_manuscrit(racine, {"m": "P2/Maths/Algo", "fichier": "Mes cours/_originaux/EV.pdf"})
-                self.assertEqual(c, 200)
-                (d / "Mes cours" / "EV.md").write_text("# EV", encoding="utf-8")
-            c, r = serveur_appli.transcrire_manuscrit(racine, {"m": "P2/Maths/Algo", "fichier": "Mes cours/_originaux/EV.pdf", "moteur": "claude"})
-            self.assertEqual(c, 400)  # Claude ne réécrit pas une transcription existante
+            self.assertEqual(serveur_appli.transcrire_manuscrit(racine, ev)[0], 200)
+            (d / "Mes cours" / "EV.md").write_text("# EV *Transcription d'un cours manuscrit OneNote.*", encoding="utf-8")  # faite par Claude
+            self.assertEqual(serveur_appli.transcrire_manuscrit(racine, ev)[0], 200)
+            self.assertEqual(serveur_appli.transcrire_manuscrit(racine, {**ev, "moteur": "claude"})[0], 200)  # Claude retranscrit la sienne
         finally:
-            g.lancer = vrai
+            g.lancer, serveur_appli.transcrire = vrais
         self.assertEqual(lances, [("Mes cours/EV.md", True), ("Mes cours/_essais/EV (Gemini).md", False)])
+        self.assertEqual(claude, [None])
+        # suivi : sans tâche vivante (PC éteint, appli relancée), une transcription en cours devient « coupée »
+        l = serveur_appli.etat_transcriptions()
+        self.assertEqual([(x["moteur"], x["etat"]) for x in l], [("gemini", "coupee")])  # une seule ligne par manuscrit
+        h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/transcriptions", corps=json.dumps({"id": l[0]["id"], "action": "annuler"}).encode())
+        serveur_appli.traiter(h, "/api/transcriptions", racine)
+        self.assertEqual((h.code, serveur_appli.etat_transcriptions()), (200, []))
+        # « Utiliser la version Gemini » : les deux fichiers s'échangent
+        (d / "Mes cours" / "_essais" / "EV (Gemini).md").parent.mkdir(exist_ok=True)
+        (d / "Mes cours" / "_essais" / "EV (Gemini).md").write_text("# EV *… par Gemini (m) …*", encoding="utf-8")
+        vrai_apres = serveur_appli.apres_transcription
+        serveur_appli.apres_transcription = lambda md: None
+        try:
+            self.assertEqual(serveur_appli.garder_version(racine, {**ev, "moteur": "gemini"})[0], 200)
+        finally:
+            serveur_appli.apres_transcription = vrai_apres
+        self.assertEqual(serveur_appli.moteur_de(d / "Mes cours" / "EV.md"), "gemini")
+        self.assertEqual(serveur_appli.moteur_de(d / "Mes cours" / "_essais" / "EV (Claude).md"), "claude")
+        self.assertFalse((d / "Mes cours" / "_essais" / "EV (Gemini).md").exists())
 
     def test_moteur(self):
         self.assertEqual(g.moteur(), "claude")  # pas de clé : Claude

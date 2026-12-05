@@ -153,10 +153,12 @@ def contexte_cours(matiere: str, dossier_matiere: Path, cles: list[str], titres:
     return "\n".join(lignes)
 
 
-def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: str, chapitre_texte: str, exos: list[str]) -> str:
-    """Mêmes règles que le mod (register.tsx, transcrireManuscrit), sans la publication du site (étape 9)."""
+def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: str, chapitre_texte: str, exos: list[str], sortie: Path | None = None) -> str:
+    """Mêmes règles que le mod (register.tsx, transcrireManuscrit), sans la publication du site (étape 9).
+    `sortie` : une autre place que la transcription principale (version de Claude à côté de celle de Gemini) : ni PDF ni index."""
     pdf = dossier_matiere / relatif
-    md = dossier_matiere / "Mes cours" / (Path(relatif).stem + ".md")
+    principal = dossier_matiere / "Mes cours" / (Path(relatif).stem + ".md")
+    md = sortie or principal
     return (
         f"Ce document est un cours MANUSCRIT, écrit à la main dans OneNote puis exporté en PDF : {pdf}.\n"
         f"Fais-en une transcription claire et FIDÈLE dans {md}.\n"
@@ -166,17 +168,17 @@ def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: 
         "Règles :\n"
         "- au DÉBUT de chaque page du manuscrit, une ligne seule « [[page N]] » (N = numéro de page du PDF) : l'appli s'en sert pour faire défiler le manuscrit et la transcription ensemble ;\n"
         "- recopie ce qui est écrit, dans le même ordre, avec les mêmes titres, définitions, exemples et exercices : n'invente rien, ne résume pas ;\n"
-        "- mises en évidence de l'auteur (ne jamais les ignorer, sans sauter de ligne à l'intérieur) : {rouge}…{/rouge} pour ce qui est écrit dans une autre couleur, "
+        "- mises en évidence de l'auteur (ne jamais les ignorer, sans sauter de ligne à l'intérieur) : {rouge}…{/rouge} (ou {bleu}, {vert}, {orange}, {violet} : la couleur de l'encre) pour ce qui est écrit dans une autre couleur, "
         "{entoure}…{/entoure} pour ce qui est entouré ou encadré, {souligne}…{/souligne} pour ce qui est souligné, {coeur} devant ce qui est marqué « à apprendre » (cœur, étoile), "
-        "une ligne seule {fleche} (ou {fleche: texte}) pour une flèche qui relie deux lignes ; jamais de marque à l'intérieur d'une formule ;\n"
+        "une ligne seule {fleche} (ou {fleche: texte}) pour une flèche qui relie deux lignes ; les marques marchent aussi dans une formule (ex. {rouge}1{/rouge} dans une matrice) ; aucune commande LaTeX hors des $…$ ;\n"
         "- tableaux → tableaux Markdown ; schémas et figures → refaits de façon similaire (bloc mermaid, ou tableau / dessin texte si mermaid ne convient pas) ; formules en LaTeX ($…$ et $$…$$) ;\n"
         "- quand le passage reprend clairement une diapo ou une page du cours du prof, ajoute la référence « [nom du fichier du cours, p. N] » ; "
         "quand c'est la correction d'un exercice, cite l'énoncé « [nom du fichier d'exercices, p. N] » : dans l'appli, ces références ouvrent le document à côté ;\n"
         f"- pour un passage difficile à lire, appuie-toi sur le cours lié et les autres cours de la matière (dossiers _extraits de {dossier_matiere}) ; "
         "quand tu complètes ou devines, signale-le en italique entre crochets : *[complété d'après <cours>, p. N]* ; un passage vraiment illisible : *[illisible]* ;\n"
         "- en haut : « Transcription d'un cours manuscrit OneNote », la source et la date.\n"
-        f"Ensuite : exporte en PDF avec py \"{SCRIPTS / 'exporter.py'}\" \"{md}\", puis indexe-le comme un cours avec py \"{SCRIPTS / 'importer.py'}\" extraire \"{md.with_suffix('.pdf')}\".\n"
-        "Pour finir : seulement le nombre de pages transcrites, et les passages complétés ou illisibles."
+        + (f"Ensuite : exporte en PDF avec py \"{SCRIPTS / 'exporter.py'}\" \"{md}\", puis indexe-le comme un cours avec py \"{SCRIPTS / 'importer.py'}\" extraire \"{md.with_suffix('.pdf')}\".\n" if md == principal else "")
+        + "Pour finir : seulement le nombre de pages transcrites, et les passages complétés ou illisibles."
     )
 
 

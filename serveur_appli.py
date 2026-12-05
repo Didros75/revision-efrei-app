@@ -245,11 +245,11 @@ def ranger(racine: Path, m: str, params: dict, nom: str, donnees: bytes):
             ecrire_liens(d, liens)
     if params.get("preparer") in ("1", True) and ext in (".pdf", ".docx", ".pptx") and genre != "onenote":  # manuscrit : la transcription s'en charge
         subprocess.Popen([sys.executable, str(IMPORTER), "extraire", str(cible)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if genre == "onenote" and gemini_appli.moteur() == "gemini" and ext == ".pdf":  # Gemini (gratuit), choisi dans Réglages
-        code, rep = transcrire_manuscrit(racine, {"m": m, "fichier": relatif})
-        return 200, {"ok": True, "fichier": relatif, "tache": rep.get("tache"), "moteur": "gemini"}
-    if genre == "onenote":  # Claude transcrit le manuscrit, dans l'appli (avancement visible)
-        return 200, {"ok": True, "fichier": relatif, "tache": transcrire(d, m, relatif, chap, exos)}
+    if genre == "onenote":  # l'IA choisie dans Réglages transcrit le manuscrit (avancement visible, relance si coupé)
+        if gemini_appli.moteur() == "gemini":
+            code, rep = transcrire_manuscrit(racine, {"m": m, "fichier": relatif})
+            return 200, {"ok": True, "fichier": relatif, "tache": rep.get("tache"), "moteur": "gemini", **({"erreur_transcription": rep["erreur"]} if code != 200 else {})}
+        return 200, {"ok": True, "fichier": relatif, "tache": transcrire(d, m, relatif, chap, exos), "moteur": "claude"}
     return 200, {"ok": True, "fichier": relatif}
 
 
@@ -272,18 +272,95 @@ def parties_du_chapitre(m: str, chap: str) -> list[str]:
     return next((g["parties"] for g in mat.get("groupes", []) if g["id"] == chap), [chap] if "|" in chap else [])
 
 
-def transcrire(d: Path, m: str, relatif: str, chap: str, exos: list[str]) -> str:
+def transcrire(d: Path, m: str, relatif: str, chap: str, exos: list[str], sortie: Path | None = None) -> str:
     titres = titres_chapitres(m)
     parties = parties_du_chapitre(m, chap)
     texte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
-    consigne = claude_appli.consigne_transcription(d, relatif, titres.get(chap, ""), texte, exos)
-    return claude_appli.lancer("transcrire", consigne, claude_appli.contexte_cours(m, d, parties, titres), d, None)
+    consigne = claude_appli.consigne_transcription(d, relatif, titres.get(chap, ""), texte, exos, sortie)
+    tid = claude_appli.lancer("transcrire", consigne, claude_appli.contexte_cours(m, d, parties, titres), d, None)
+    noter_transcription(tid, m, relatif, "claude")
+    return tid
 
 
-# ---------- Gemini : clé dans Réglages, transcription d'essai à côté de celle de Claude ----------
-def essai_gemini(m: str, d: Path, relatif: str) -> Path:
-    """Où va la transcription Gemini d'un manuscrit : à part, jamais à la place de celle de Claude."""
-    return d / "Mes cours" / "_essais" / (Path(relatif).stem + " (Gemini).md")
+# ---------- transcriptions des manuscrits : Claude ou Gemini (Réglages), suivies même si on change de page ----------
+# La principale : Mes cours/<nom>.md (lue par Claude pour les fiches, corrections…). Celle de l'autre IA, à comparer :
+# Mes cours/_essais/<nom> (Gemini|Claude).md. Une transcription en cours est notée dans transcriptions.json :
+# si le PC s'éteint ou si l'appli redémarre, elle apparaît « coupée » et se relance d'un clic.
+SUIVI = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" / "transcriptions.json"
+_verrou_suivi = threading.Lock()
+NOM_MOTEUR = {"claude": "Claude", "gemini": "Gemini"}
+
+
+def version_a_part(d: Path, relatif: str, moteur: str) -> Path:
+    return d / "Mes cours" / "_essais" / f"{Path(relatif).stem} ({NOM_MOTEUR[moteur]}).md"
+
+
+def moteur_de(md: Path) -> str:
+    try:
+        return "gemini" if "par Gemini (" in md.read_text(encoding="utf-8")[:600] else "claude"
+    except OSError:
+        return "claude"
+
+
+def lire_suivi() -> list:
+    try:
+        l = json.loads(SUIVI.read_text(encoding="utf-8"))
+        return [x for x in l if isinstance(x, dict) and x.get("id")] if isinstance(l, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def ecrire_suivi(l: list):
+    SUIVI.parent.mkdir(parents=True, exist_ok=True)
+    SUIVI.write_text(json.dumps(l, ensure_ascii=False), encoding="utf-8")
+
+
+def noter_transcription(tid: str, m: str, fichier: str, moteur: str):
+    with _verrou_suivi:
+        l = [x for x in lire_suivi() if not (x.get("m") == m and x.get("fichier") == fichier)]
+        l.append({"id": tid, "m": m, "fichier": fichier, "titre": Path(fichier).stem, "moteur": moteur, "etat": "en-cours", "debut": time.time()})
+        ecrire_suivi(l)
+
+
+def etat_transcriptions() -> list:
+    """En cours (avec l'avancement) et coupées. Une transcription finie disparaît de la liste."""
+    with _verrou_suivi:
+        l, garde = lire_suivi(), []
+        for x in l:
+            t = claude_appli._taches.get(x["id"])
+            if x.get("etat") == "en-cours":
+                if t is None:
+                    x.update(etat="coupee", raison="Le PC s'est éteint ou l'appli a redémarré pendant la transcription.")
+                elif t["etat"] == "fini":
+                    continue
+                elif t["etat"] != "en-cours":
+                    erreurs = [e["texte"] for e in t["evenements"] if e.get("type") == "erreur"]
+                    x.update(etat="coupee", raison=(erreurs[-1] if erreurs else "Arrêtée avant la fin.")[:300])
+                else:
+                    p = [e for e in t["evenements"] if e.get("type") == "progres"]
+                    if p:
+                        x.update(fait=p[-1]["fait"], total=p[-1]["total"])
+            garde.append(x)
+        if garde != l:
+            ecrire_suivi(garde)
+        return garde
+
+
+def suivi(h, racine: Path):
+    if h.command == "GET":
+        return 200, {"ok": True, "liste": etat_transcriptions()}
+    try:
+        c = lire_json(h, 2000)
+    except (ValueError, TypeError):
+        return 400, {"ok": False, "erreur": "demande illisible"}
+    x = next((y for y in etat_transcriptions() if y["id"] == str(c.get("id"))), None)
+    if not x or x["etat"] != "coupee":
+        return 404, {"ok": False, "erreur": "transcription introuvable ou encore en cours"}
+    if c.get("action") == "relancer":
+        return transcrire_manuscrit(racine, {"m": x["m"], "fichier": x["fichier"], "moteur": x["moteur"]})
+    with _verrou_suivi:
+        ecrire_suivi([y for y in lire_suivi() if y["id"] != x["id"]])
+    return 200, {"ok": True}
 
 
 def gemini(h, chemin: str, racine: Path):
@@ -293,6 +370,8 @@ def gemini(h, chemin: str, racine: Path):
         c = lire_json(h, 5000)
         if chemin == "/api/transcrire":
             return transcrire_manuscrit(racine, c)
+        if chemin == "/api/transcription/principale":
+            return garder_version(racine, c)
         if c.get("effacer"):
             gemini_appli.CONFIG.unlink(missing_ok=True)
             return 200, {"ok": True, **gemini_appli.etat()}
@@ -315,28 +394,54 @@ def apres_transcription(md: Path):
         subprocess.run([sys.executable, str(IMPORTER), "extraire", str(md.with_suffix(".pdf"))], creationflags=sans, timeout=600)
 
 
-def transcrire_manuscrit(racine: Path, c: dict):
-    """Transcrire un manuscrit de Mes cours/_originaux. Gemini : s'il y a déjà une transcription, la sienne va à part (à comparer)."""
-    m, relatif = str(c.get("m") or ""), str(c.get("fichier") or "")
-    moteur = str(c.get("moteur") or gemini_appli.moteur())
-    d = dossier_matiere(racine, m)
-    pdf = (d / relatif).resolve() if d else None
+def manuscrit(racine: Path, c: dict):
+    """(dossier de la matière, chemin du manuscrit dans la matière, PDF) d'après {m, fichier}, ou None s'il n'est pas dans Mes cours/_originaux."""
+    d = dossier_matiere(racine, str(c.get("m") or ""))
+    pdf = (d / str(c.get("fichier") or "")).resolve() if d else None
     if not (pdf and pdf.is_relative_to((d / "Mes cours" / "_originaux").resolve()) and pdf.suffix.lower() == ".pdf" and pdf.is_file()):
+        return None
+    return d, pdf.relative_to(d.resolve()).as_posix(), pdf
+
+
+def transcrire_manuscrit(racine: Path, c: dict):
+    """Transcrire ou retranscrire avec l'IA choisie. Même IA que la principale : on la remplace ; l'autre IA : à part, pour comparer."""
+    trouve = manuscrit(racine, c)
+    if not trouve:
         return 400, {"ok": False, "erreur": "manuscrit introuvable"}
-    relatif = pdf.relative_to(d.resolve()).as_posix()
+    d, relatif, pdf = trouve
+    m, moteur = str(c["m"]), str(c.get("moteur") or gemini_appli.moteur())
+    if moteur not in NOM_MOTEUR:
+        return 400, {"ok": False, "erreur": "IA inconnue"}
+    if any(x["m"] == m and x["fichier"] == relatif and x["etat"] == "en-cours" for x in etat_transcriptions()):
+        return 409, {"ok": False, "erreur": "ce manuscrit est déjà en train d'être transcrit"}
     principal = d / "Mes cours" / (pdf.stem + ".md")
+    sortie = principal if not principal.exists() or moteur_de(principal) == moteur else version_a_part(d, relatif, moteur)
     doc = (lire_liens(d) or {}).get("documents", {}).get(relatif) or {}
     if moteur == "claude":
-        if principal.exists():
-            return 400, {"ok": False, "erreur": "déjà transcrit : pour comparer, essaie avec Gemini"}
-        return 200, {"ok": True, "tache": transcrire(d, m, relatif, doc.get("chapitre", ""), doc.get("exercices", []))}
-    if moteur != "gemini":
-        return 400, {"ok": False, "erreur": "moteur inconnu"}
+        return 200, {"ok": True, "moteur": moteur, "tache": transcrire(d, m, relatif, doc.get("chapitre", ""), doc.get("exercices", []), None if sortie == principal else sortie)}
     parties = parties_du_chapitre(m, doc.get("chapitre", ""))
     contexte = claude_appli.texte_du_chapitre(d, parties[0]) if parties else ""
-    sortie = essai_gemini(m, d, relatif) if principal.exists() else principal
-    return 200, {"ok": True, "essai": sortie != principal,
-                 "tache": gemini_appli.lancer(pdf, sortie, contexte, None if sortie != principal else lambda: apres_transcription(principal))}
+    tid = gemini_appli.lancer(pdf, sortie, contexte, (lambda: apres_transcription(principal)) if sortie == principal else None)
+    noter_transcription(tid, m, relatif, moteur)
+    return 200, {"ok": True, "moteur": moteur, "tache": tid}
+
+
+def garder_version(racine: Path, c: dict):
+    """« Utiliser cette version » : la version à part devient la principale (lue par Claude), l'ancienne principale passe à part."""
+    trouve = manuscrit(racine, c)
+    moteur = str(c.get("moteur") or "")
+    if not trouve or moteur not in NOM_MOTEUR:
+        return 400, {"ok": False, "erreur": "manuscrit introuvable"}
+    d, relatif, pdf = trouve
+    principal, nouvelle = d / "Mes cours" / (pdf.stem + ".md"), version_a_part(d, relatif, moteur)
+    if not nouvelle.exists():
+        return 404, {"ok": False, "erreur": "pas de version " + NOM_MOTEUR[moteur]}
+    with _verrou:
+        if principal.exists():
+            os.replace(principal, version_a_part(d, relatif, moteur_de(principal)))
+        os.replace(nouvelle, principal)
+    threading.Thread(target=apres_transcription, args=(principal,), daemon=True).start()
+    return 200, {"ok": True}
 
 
 def lire_json(h, limite=100_000):
@@ -834,8 +939,11 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/suggestions", "/api/importer", "/api/matiere"):
         code, rep = sources(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/gemini", "/api/transcrire"):
+    elif chemin in ("/api/gemini", "/api/transcrire", "/api/transcription/principale"):
         code, rep = gemini(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin == "/api/transcriptions":
+        code, rep = suivi(h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/site", "/api/appli", "/api/publier", "/api/mise-a-jour", "/api/prive"):
         code, rep = gestion(h, chemin, racine)

@@ -413,10 +413,21 @@
   appliquerReglages();
 
   // Formules : mises de côté avant Markdown (sinon les _ et * deviennent de l'italique), puis rendues par KaTeX.
+  // Marques des transcriptions écrites DANS une formule : traduites en LaTeX (sinon KaTeX affiche « rouge1/rouge »).
+  var COULEURS = { rouge: '#e5484d', bleu: '#3e8ed0', vert: '#30a46c', orange: '#f76b15', violet: '#8e4ec6', couleur: '#e5484d' };
+  function marquesTex(tex) {
+    return tex
+      .replace(/\{(rouge|bleu|vert|orange|violet|couleur)\}([\s\S]*?)\{\/\1\}/g, function (_, c, x) { return '\\textcolor{' + COULEURS[c] + '}{' + x + '}'; })
+      .replace(/\{entoure\}([\s\S]*?)\{\/entoure\}/g, function (_, x) { return '\\boxed{' + x + '}'; })
+      .replace(/\{souligne\}([\s\S]*?)\{\/souligne\}/g, function (_, x) { return '\\underline{' + x + '}'; })
+      .replace(/\{coeur\}/g, '\\textcolor{#e5484d}{\\heartsuit}')
+      .replace(/\{fleche(?::[^{}]*)?\}/g, '\\downarrow');
+  }
   function formules(md) {
     var morceaux = [];
     function garder(tex, bloc) {
       var html;
+      tex = marquesTex(tex);
       try { html = window.katex ? katex.renderToString(tex, { displayMode: bloc, throwOnError: false }) : esc(tex); }
       catch (e) { html = esc(tex); }
       morceaux.push(html);
@@ -430,16 +441,18 @@
   }
   function rendre(md, enLigne) {
     var f = formules(md || '');
-    var html = window.marked ? (enLigne ? marked.parseInline(f.md) : marked.parse(f.md)) : '<pre>' + esc(f.md) + '</pre>';
+    var html = window.marked ? (enLigne ? marked.parseInline(sansQuad(f.md)) : marked.parse(sansQuad(f.md))) : '<pre>' + esc(f.md) + '</pre>';
     return f.remettre(annotations(html));
   }
   // Marques des transcriptions (consigne de Claude et de Gemini) : {rouge}…{/rouge}, {entoure}…, {souligne}…, {coeur}, {fleche: texte}.
   // Appliquées au HTML déjà produit (texte échappé, formules mises de côté) : rien d'autre ne peut s'y glisser.
+  // \quad et \qquad écrits hors d'une formule (les formules sont déjà mises de côté) : de simples espaces.
+  function sansQuad(md) { return md.replace(/\\q?quad\b/g, ' '); }
   function annotations(html) {
     return html
       .replace(/\n?\{fleche(?::\s*([^{}]*?))?\}\n?/g, function (_, t) { return '<span class="ann-fleche"><span aria-hidden="true">↓</span>' + (t ? ' <em>' + t + '</em>' : '') + '</span>'; })
-      .replace(/\{(rouge|entoure|souligne)\}/g, '<span class="ann-$1">')
-      .replace(/\{\/(rouge|entoure|souligne)\}/g, '</span>')
+      .replace(/\{(rouge|bleu|vert|orange|violet|couleur|entoure|souligne)\}/g, '<span class="ann-$1">')
+      .replace(/\{\/(rouge|bleu|vert|orange|violet|couleur|entoure|souligne)\}/g, '</span>')
       .replace(/\{coeur\}/g, '<span class="ann-coeur" title="À apprendre par cœur">♥</span>');
   }
   function diagrammes(racine) {
@@ -1261,13 +1274,10 @@
           if (src) trouves.quand = 0;  // la liste des trouvés change
           if (!j.ok) throw new Error(j.erreur);
           form.innerHTML = '<div class="bandeau ok"><strong>Ajouté : ' + esc(j.fichier) + '</strong>' +
-            (j.tache ? '<br>' + (j.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' transcrit ton manuscrit. Tu peux fermer cette fenêtre : la transcription apparaîtra à côté du manuscrit quand elle sera finie.<ul class="pc-outils" id="aj-avancement"></ul>' : '') +
+            (j.tache ? '<br>' + (j.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' transcrit ton manuscrit : l’avancement est en bas à droite. Tu peux fermer cette fenêtre.' : '') +
+            (j.erreur_transcription ? '<br>Transcription pas lancée : ' + esc(j.erreur_transcription) : '') +
             '</div><div class="boutons"><button class="bouton second" id="aj-autre">Ajouter un autre fichier</button></div>';
-          if (j.tache) suivreTache(j.tache, function (ev) {
-            var ul = document.getElementById('aj-avancement'), ligne = ev.type === 'fin' ? (ev.etat === 'fini' ? 'Transcription finie. ' + texteCout(ev.cout || 0) : 'Arrêté.') : ev.texte;
-            if (ul && ligne) ul.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'erreur' || ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(String(ligne).slice(0, 200)) + '</li>');
-            if (ev.type === 'fin') bandeauClaude('<strong>' + (ev.etat === 'fini' ? 'Transcription finie' : 'Transcription arrêtée') + '</strong><br>' + esc(j.fichier), 10000);
-          });
+          if (j.tache) majTranscriptions();
           form.querySelector('#aj-autre').onclick = function () { formulaireAjout(matiere(m.id) || m, corps); };
           if (zt) zt.remove();
           return rechargerDonnees();
@@ -1803,29 +1813,30 @@
       m.exercices.forEach(function (e, j) { if (e.chemin === chemin) menu.push('<a href="#" class="ref" data-g="exercices" data-c="' + j + '" data-p="1">Exercices : ' + esc(e.titre) + '</a>'); });
     });
     if (c) menu.push('<a href="#/m/' + m.id + '/tout">Tout le chapitre</a>');
-    // Transcriptions : la principale (Claude, ou Gemini s'il l'a faite) et l'essai de Gemini à comparer (Mes cours/_essais).
-    var versions = [];
-    if (d.md) versions.push(['principale', /Gemini \(/.test(d.md.slice(0, 400)) ? 'Gemini' : 'Claude', d.md]);
-    if (d.essai) versions.push(['essai', 'Essai Gemini', d.essai]);
+    // Transcriptions : la principale (lue par Claude pour les fiches…) et celle de l'autre IA, à comparer (Mes cours/_essais).
+    var principale = d.md ? (/par Gemini \(/.test(d.md.slice(0, 600)) ? 'Gemini' : 'Claude') : '';
+    var versions = d.md ? [[principale, d.md, true]] : [];
+    Object.keys(d.essais || {}).forEach(function (ia) { if (ia !== principale) versions.push([ia, d.essais[ia], false]); });
     var v = masquerTranscription ? null : versions.filter(function (x) { return x[0] === vueTranscription; })[0] || versions[0];
     if (APPLI_PC && d.manuscrit && d.original) {
-      if (!d.md) menu.push('<button id="transcrire" data-moteur="">Transcrire avec ' + (etatIA.moteur === 'gemini' ? 'Gemini' : 'Claude') + '</button>');
-      else if (etatIA.configuree) menu.push('<button id="transcrire" data-moteur="gemini">' + (d.essai ? 'Refaire l’essai Gemini' : 'Essayer avec Gemini (à comparer)') + '</button>');
+      menu.push('<button id="transcrire" title="Avec ' + (etatIA.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' (choix dans Réglages)">' + (d.md ? 'Retranscrire' : 'Transcrire') + '</button>');
+      if (v && !v[2]) menu.push('<button id="garder-version" data-ia="' + v[0] + '" title="Celle que Claude lit pour les fiches, corrections…">Utiliser la version ' + v[0] + '</button>');
     }
     if (versions.length) menu.push('<button id="masquer-trans">' + (masquerTranscription ? 'Afficher la transcription' : 'Masquer la transcription') + '</button>');
     menu.push(outilsDoc(m, 'mesCours', k), boutonCorbeille(fichiersDoc('mesCours', d), d.titre, true));
     var choixVersion = v && versions.length > 1 ? '<span class="segment mini">' + versions.map(function (x) {
-      return '<button data-version="' + x[0] + '"' + (x === v ? ' class="actif"' : '') + '>' + x[1] + '</button>';
+      return '<button data-version="' + x[0] + '"' + (x === v ? ' class="actif"' : '') + '>' + x[0] + '</button>';
     }).join('') + '</span>' : '';
-    var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + choixVersion + menuDoc(menu) + '</div><div id="gemini-suivi"></div>';
+    var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + choixVersion + menuDoc(menu) + '</div>' +
+      '<div id="trans-suivi" data-m="' + esc(m.chemin) + '" data-f="' + esc(d.chemin || '') + '"></div>';
     if (!d.manuscrit || !v) {
       vue.innerHTML = '<div class="colonne">' + barre + (d.manuscrit && !versions.length ? '<div class="bandeau">Transcription pas encore faite : elle apparaîtra ici, à côté du manuscrit.</div>' : '') +
         '<div id="doc" class="pdf"></div></div>';
-      brancherGemini(m, d, k);
+      brancherTranscription(m, d, k);
       if (d.original) afficherPdf(document.getElementById('doc'), d.original, d.original);
       return;
     }
-    vue.innerHTML = '<div class="scinde fixe"><div class="volet fiche">' + barre + '<article class="contenu">' + lierRefs(rendre(reperes(v[2])), m) + '</article></div>' +
+    vue.innerHTML = '<div class="scinde fixe"><div class="volet fiche">' + barre + '<article class="contenu">' + lierRefs(rendre(reperes(v[1])), m) + '</article></div>' +
       '<div class="volet cours" data-k="mesCours:' + k + '"><div class="barre-volet"><strong>Mon manuscrit</strong> · <span>p. 1</span></div><div class="pdf"></div></div></div>';
     document.body.classList.add('en-scinde');
     window.scrollTo(0, 0);
@@ -1834,44 +1845,89 @@
     var gauche = vue.querySelector('.volet.fiche'), droite = vue.querySelector('.volet.cours'), boite = droite.querySelector('.pdf');
     afficherPdf(boite, d.original, d.original);
     synchroniser(gauche, droite);
-    brancherGemini(m, d, k);
+    brancherTranscription(m, d, k);
   }
-  var vueTranscription = 'principale', masquerTranscription = false;
-  function brancherGemini(m, d, k) {
+  var vueTranscription = '', masquerTranscription = false;
+  function brancherTranscription(m, d, k) {
     vue.querySelectorAll('[data-version]').forEach(function (b) { b.onclick = function () { vueTranscription = b.dataset.version; pageMoi(m, k); }; });
     var bm = document.getElementById('masquer-trans');
     if (bm) bm.onclick = function () { masquerTranscription = !masquerTranscription; pageMoi(m, k); };
-    var b = document.getElementById('transcrire'), z = document.getElementById('gemini-suivi');
-    if (!b) return;
-    b.onclick = function () {
-      var gem = (b.dataset.moteur || etatIA.moteur) === 'gemini';
-      b.closest('details').open = false;
-      b.disabled = true;
-      z.innerHTML = '<div class="bandeau">' + (gem ? 'Gemini transcrit ton manuscrit (gratuit, ça ne touche pas à ta limite Claude).' + (d.md ? ' La transcription actuelle n’est pas modifiée.' : '')
-        : 'Claude transcrit ton manuscrit.') + ' <span id="gemini-etape"></span></div>';
-      fetch('/api/transcrire', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ m: m.chemin, fichier: d.chemin, moteur: b.dataset.moteur }) })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (!j.ok) throw new Error(j.erreur);
-          var erreur = '';
-          return suivreTache(j.tache, function (ev) {
-            var e = document.getElementById('gemini-etape');
-            if ((ev.type === 'texte' || ev.type === 'outil') && e) e.textContent = String(ev.texte).slice(0, 160);
-            if (ev.type === 'erreur') erreur = ev.texte;
-          }).then(function (etat) {
-            if (etat !== 'fini') throw new Error(erreur || 'arrêté');
-            vueTranscription = d.md ? 'essai' : 'principale';
-            bandeauClaude('<strong>Transcription finie</strong><br>' + esc(d.titre) + (d.md ? ' : choisis la version en haut pour comparer.' : ''), 10000);
-            return rechargerDonnees();
-          });
-        })
-        .catch(function (err) {
-          if (!document.body.contains(z)) return;
-          b.disabled = false;
-          z.innerHTML = '<div class="bandeau urgent"><strong>Pas transcrit.</strong> ' + esc(err.message) + ' <button class="bouton second" id="transcrire-encore">Réessayer</button></div>';
-          document.getElementById('transcrire-encore').onclick = function () { b.click(); };
-        });
+    var z = document.getElementById('trans-suivi');
+    function erreur(msg) { z.innerHTML = '<div class="bandeau urgent"><strong>Pas transcrit.</strong> ' + esc(msg) + '</div>'; }
+    var bg = document.getElementById('garder-version');
+    if (bg) bg.onclick = function () {
+      posterJson('/api/transcription/principale', { m: m.chemin, fichier: d.chemin, moteur: bg.dataset.ia.toLowerCase() })
+        .then(function () { vueTranscription = bg.dataset.ia; return rechargerDonnees(); }).catch(function (e) { erreur(e.message); });
     };
+    var b = document.getElementById('transcrire');
+    if (b) b.onclick = function () {
+      b.closest('details').open = false;
+      posterJson('/api/transcrire', { m: m.chemin, fichier: d.chemin })
+        .then(function (j) { vueTranscription = j.moteur === 'gemini' ? 'Gemini' : 'Claude'; masquerTranscription = false; majTranscriptions(); })
+        .catch(function (e) { erreur(e.message); });
+    };
+    dessinerTranscriptions();
+  }
+  function posterJson(url, corps) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+      .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.erreur); return j; });
+  }
+  // ---------- transcriptions en cours ou coupées : barre d'avancement sur la page, et icône en bas à droite ----------
+  var transListe = [];
+  function majTranscriptions() {
+    if (!APPLI_PC) return;
+    clearTimeout(majTranscriptions.t);
+    fetch('/api/transcriptions').then(function (r) { return r.json(); }).then(function (j) {
+      var avant = transListe.filter(function (x) { return x.etat === 'en-cours'; });
+      transListe = j.liste || [];
+      var finies = avant.filter(function (x) { return !transListe.some(function (y) { return y.id === x.id; }); });
+      finies.forEach(function (x) { bandeauClaude('<strong>Transcription finie</strong><br>' + esc(x.titre), 8000); });
+      if (finies.length) rechargerDonnees();
+      dessinerTranscriptions();
+      if (transListe.some(function (x) { return x.etat === 'en-cours'; })) majTranscriptions.t = setTimeout(majTranscriptions, 2000);
+    }).catch(function () { majTranscriptions.t = setTimeout(majTranscriptions, 5000); });
+  }
+  function barreAvance(x) {
+    var pct = x.total ? Math.round(100 * x.fait / x.total) : 0;
+    return '<div class="barre-av' + (x.total ? '' : ' indefinie') + '" role="progressbar" aria-label="Transcription de ' + esc(x.titre) + '"' +
+      (x.total ? ' aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"' : '') + '><div style="width:' + (x.total ? Math.max(4, pct) : 35) + '%"></div></div>';
+  }
+  function lienTranscription(x) {
+    var m = D.matieres.filter(function (y) { return y.chemin === x.m; })[0], k = m ? m.mesCours.map(function (y) { return y.chemin; }).indexOf(x.fichier) : -1;
+    return k >= 0 ? '<a href="#/m/' + m.id + '/moi/' + k + '">' + esc(x.titre) + '</a>' : '<span>' + esc(x.titre) + '</span>';
+  }
+  function dessinerTranscriptions() {
+    var z = document.getElementById('trans-suivi');
+    if (z) {
+      var ici = transListe.filter(function (x) { return x.m === z.dataset.m && x.fichier === z.dataset.f; })[0];
+      z.innerHTML = !ici ? '' : ici.etat === 'en-cours' ? barreAvance(ici)
+        : '<div class="bandeau urgent"><strong>Transcription coupée.</strong> ' + esc(ici.raison || '') + ' <button class="bouton second" data-trans-relancer="' + ici.id + '">Relancer</button></div>';
+    }
+    var boite = document.getElementById('suivi-trans');
+    if (!boite) return;
+    boite.hidden = !transListe.length;
+    if (!transListe.length) { boite.querySelector('details').open = false; return; }
+    var coupees = transListe.filter(function (x) { return x.etat === 'coupee'; }).length;
+    boite.querySelector('summary').innerHTML = coupees ? '<span aria-hidden="true">!</span>' : '<span class="anneau" aria-hidden="true"></span>';
+    boite.querySelector('summary').setAttribute('aria-label', coupees ? pluriel(coupees, 'transcription coupée') : 'Transcriptions en cours');
+    boite.classList.toggle('alerte', !!coupees);
+    boite.querySelector('.suivi-liste').innerHTML = '<strong>Transcriptions</strong>' + transListe.map(function (x) {
+      return '<div class="suivi-ligne"><div class="suivi-haut">' + lienTranscription(x) + '<span class="meta">' + (x.moteur === 'gemini' ? 'Gemini' : 'Claude') + '</span>' +
+        (x.etat === 'coupee' ? '<button class="icone mini" data-trans-relancer="' + x.id + '" title="Relancer" aria-label="Relancer ' + esc(x.titre) + '">↻</button>' +
+          '<button class="icone mini" data-trans-annuler="' + x.id + '" title="Annuler" aria-label="Annuler ' + esc(x.titre) + '">✕</button>' : '') + '</div>' +
+        (x.etat === 'en-cours' ? barreAvance(x) : '<span class="meta">Coupée : ' + esc(x.raison || '') + '</span>') + '</div>';
+    }).join('');
+  }
+  document.addEventListener('click', function (e) {
+    var r = e.target.closest && e.target.closest('[data-trans-relancer], [data-trans-annuler]');
+    if (!r) return;
+    var rel = !!r.dataset.transRelancer;
+    r.disabled = true;
+    posterJson('/api/transcriptions', { id: r.dataset.transRelancer || r.dataset.transAnnuler, action: rel ? 'relancer' : 'annuler' })
+      .then(majTranscriptions).catch(function (err) { r.disabled = false; alert(err.message); });
+  });
+  if (APPLI_PC) {
+    document.body.insertAdjacentHTML('beforeend', '<div id="suivi-trans" hidden><details><summary title="Transcriptions"></summary><div class="suivi-liste"></div></details></div>');
   }
   function synchroniser(gauche, droite) {
     var calme = 0;
@@ -2585,6 +2641,7 @@
       suivreLesFichiers();
       fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) { pc.estimations = k.estimations || {}; }).catch(function () {});
       fetch('/api/gemini').then(function (r) { return r.json(); }).then(function (g) { etatIA = g; if (morceaux()[2] === 'moi') route(); }).catch(function () {});
+      majTranscriptions();
     }).catch(function (e) {
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
         '<br>Vérifie que Claude_Modes est bien dans OneDrive\\Documents, puis recharge la page (F5).</div>';

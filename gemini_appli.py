@@ -29,13 +29,14 @@ Règles strictes :
 - Formules en LaTeX : $…$ dans le texte, $$…$$ seules sur leur ligne. Garde exactement les notations de l'auteur.
 - Titres → titres Markdown ; listes → listes ; tableaux → tableaux Markdown ; schémas → refaits simplement (bloc ```mermaid, ou tableau / dessin texte).
 - Mises en évidence de l'auteur (à ne JAMAIS ignorer, elles signalent ce qui est important), notées ainsi, sans sauter de ligne à l'intérieur :
-  {rouge}…{/rouge} pour ce qui est écrit dans une autre couleur que le reste (rouge, bleu, vert…) ;
+  {rouge}…{/rouge}, {bleu}…{/bleu}, {vert}…{/vert}, {orange}…{/orange}, {violet}…{/violet} pour ce qui est écrit dans une autre couleur que le reste (uniquement ces cinq noms) ;
   {entoure}…{/entoure} pour ce qui est entouré ou encadré ;
   {souligne}…{/souligne} pour ce qui est souligné ou surligné ;
   {coeur} devant ce qui est marqué d'un cœur, d'une étoile ou de « par cœur » (à apprendre) ;
   une ligne seule {fleche} (ou {fleche: texte écrit sur la flèche}) quand une flèche relie la ligne du dessus à celle du dessous ;
   dans une ligne, une flèche entre deux éléments s'écrit → (ou $\Rightarrow$ dans une formule). Une flèche vers une note dans la marge : → suivi de la note, en italique.
-  Ces marques entourent aussi les formules : {rouge}$x^2${/rouge}. Ne mets jamais une marque À L'INTÉRIEUR d'une formule.
+  Ces marques marchent autour d'une formule ({rouge}$x^2${/rouge}) comme à l'intérieur ($\begin{pmatrix} {rouge}1{/rouge} \\ 0 \end{pmatrix}$) : mets-les au plus près de ce qui est mis en évidence.
+- Aucune commande LaTeX hors des $…$ (pas de \qquad, \quad ni \text dans le texte normal) ; accents écrits directement (é, è, à).
 - Un passage que tu ne peux pas lire avec certitude : *[illisible]*. Un mot deviné : *[mot ?]*. Ne comble jamais un trou avec ce qui « devrait » être écrit.
 - Pas de phrase d'introduction ni de conclusion à toi : seulement la transcription."""
 
@@ -184,7 +185,7 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
     morceaux = []
     tous = lots(pdf)
     for i, (a, b, donnees) in enumerate(tous, 1):
-        ev({"type": "texte", "texte": f"Pages {a} à {b} sur {tous[-1][1]}…"})
+        ev({"type": "progres", "fait": i - 1, "total": len(tous)})  # barre d'avancement (par lot de pages)
         consigne = (f"Ces pages sont les pages {a} à {b} du manuscrit.\n"
                     f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
                     + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
@@ -193,6 +194,7 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
             if not re.search(rf"^\s*\[\[\s*page\s+{n}\s*\]\]\s*$", t, re.M | re.I):
                 t = (f"[[page {n}]]\n\n" + t) if n == a else t + f"\n\n[[page {n}]]\n\n*[page non séparée par Gemini : son contenu est peut-être au-dessus]*"
         morceaux.append(t)
+    ev({"type": "progres", "fait": len(tous), "total": len(tous)})
     return "\n\n".join(morceaux)
 
 

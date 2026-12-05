@@ -44,7 +44,10 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ Réglages : « Qui transcrit tes manuscrits : Claude | Gemini » (Gemini dès qu'une clé est enregistrée, Claude sinon), utilisé à chaque ajout. Zone « Claude » pour se connecter.
 - ✅ Marques des transcriptions (consignes Claude et Gemini, affichage) : {rouge}, {entoure}, {souligne}, {coeur}, {fleche: texte}.
 - ✅ Page d'un document : un seul menu « ⋯ » (aller au cours, transcrire, masquer la transcription, ranger, privé, archiver, supprimer).
-- À faire : rattraper les anciens manuscrits pas encore transcrits (en montrant le nombre avant) ; « Garder la version Gemini » à la place de celle de Claude.
+- ✅ « Transcrire » / « Retranscrire » avec l'IA choisie ; la version de l'autre IA reste à part (boutons Claude | Gemini) ; « Utiliser la version … » choisit celle que Claude lit.
+- ✅ Barre d'avancement ; icône en bas à droite : transcriptions en cours, et coupées (PC éteint, appli relancée, quota) à relancer ↻ ou annuler ✕.
+- ✅ Marques aussi dans les formules (couleur, entouré, souligné), couleurs rouge, bleu, vert, orange, violet.
+- Pas de rattrapage des anciens manuscrits (ce sont des essais).
 - Plus tard (partage aux amis) : Gemini pour toutes les actions IA quand Claude n'est pas connecté.
 
 ## 7. Génération
