@@ -1792,7 +1792,6 @@
   function notionsDuCours(m, k, boite, page) {
     var z = document.getElementById('notions-cours'), chaps = (m.chapitres || []).filter(function (x) { return x.cours === k && (x.notions || []).length; });
     if (!z || !chaps.length) return;
-    z.parentNode.classList.add('avec-notions');
     var actuel = null;
     function montrer(p) {
       var ch = chaps.filter(function (x) { return p >= x.debut && p <= x.fin; })[0] || null;
@@ -1800,10 +1799,12 @@
       actuel = ch; z.dataset.vu = '1';
       z.hidden = !ch;
       if (!ch) return;
-      z.innerHTML = '<span class="etiquette">Schémas et graphes' + (ch.seul ? '' : ' de « ' + esc(ch.titre) + ' »') + ' :</span> ' + ch.notions.map(function (n) {
-        return '<button class="bouton-lien" data-notion="' + esc(n) + '">' + esc(n) + '</button>';
-      }).join(' ');
-      z.querySelectorAll('[data-notion]').forEach(function (b) { b.onclick = function () { ouvrirRessources(m, ressourcesDe(m, b.dataset.notion), 0); }; });
+      z.innerHTML = '<details><summary>Schémas (' + ch.notions.length + ')</summary><div class="notions-menu"><span class="etiquette">Schémas et graphes' +
+        (ch.seul ? '' : ' de « ' + esc(ch.titre) + ' »') + '</span>' + ch.notions.map(function (n) {
+        return '<button data-notion="' + esc(n) + '">' + esc(n) + '</button>';
+      }).join('') + '</div></details>';
+      var menu = z.querySelector('details');
+      z.querySelectorAll('[data-notion]').forEach(function (b) { b.onclick = function () { menu.open = false; ouvrirRessources(m, ressourcesDe(m, b.dataset.notion), 0); }; });
     }
     montrer(page);
     var defile = racineDefilement(boite) || window, t;

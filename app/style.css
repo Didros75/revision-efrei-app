@@ -626,10 +626,18 @@ a.notion-ress:hover { color: var(--accent-texte); }
   :root[data-effets="1"] :is(.tuile, .bouton, .bouton-lien, .carte-mat):hover { transform: none; }
 }
 
-/* Cours du prof : notions du chapitre lu qui ont des ressources (reste en haut pendant la lecture) */
-.notions-cours { position: sticky; top: 64px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; padding: 8px 12px;
-  background: color-mix(in srgb, var(--papier) 88%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--trait); border-radius: 10px; }
-.notions-cours .bouton-lien { cursor: pointer; font: inherit; font-weight: 600; font-size: .88em; }
+/* Cours du prof : bouton « Schémas » en haut à droite (sans hauteur : le cours reste centré), menu des notions du chapitre lu */
+.notions-cours { position: sticky; top: 64px; z-index: 3; height: 0; display: flex; justify-content: flex-end; }
+.notions-cours[hidden] { display: none; }
+.notions-cours details { position: relative; margin: 8px 8px 0 0; height: fit-content; }
+.notions-cours summary { list-style: none; cursor: pointer; padding: 6px 12px; border-radius: 999px; font-weight: 600; font-size: .88em;
+  background: var(--feuille); color: var(--accent); border: 1px solid var(--trait); box-shadow: 0 4px 14px rgba(0, 0, 0, .15); }
+.notions-cours summary::-webkit-details-marker { display: none; }
+.notions-menu { position: absolute; right: 0; top: calc(100% + 6px); width: max-content; max-width: min(300px, 80vw); display: flex; flex-direction: column; padding: 5px;
+  background: var(--feuille); color: var(--encre); border: 1px solid var(--trait); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .22); }
+.notions-menu .etiquette { padding: 4px 10px 6px; font-size: .8em; opacity: .7; }
+.notions-menu button { all: unset; cursor: pointer; padding: 7px 10px; border-radius: 6px; font-size: .92em; }
+.notions-menu button:hover, .notions-menu button:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 /* Clic droit sur un texte sélectionné */
 .menu-ia { position: fixed; z-index: 1000; display: flex; flex-direction: column; min-width: 190px; padding: 5px; background: var(--feuille); color: var(--encre);
@@ -637,11 +645,3 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .menu-ia[hidden] { display: none; }
 .menu-ia button { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 6px; font-size: .92em; }
 .menu-ia button:hover, .menu-ia button:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-/* Grand écran : la liste des notions passe à droite du cours, en colonne */
-@media (min-width: 1180px) {
-  .colonne.avec-notions { max-width: 1140px; display: grid; grid-template-columns: minmax(0, 900px) 220px; gap: 0 20px; align-items: start; }
-  .colonne.avec-notions > * { grid-column: 1; }
-  .colonne.avec-notions > .notions-cours { grid-column: 2; grid-row: 1 / span 9; flex-direction: column; align-items: stretch; margin: 0; }
-  .colonne.avec-notions > .notions-cours .bouton-lien { text-align: left; }
-}
-.notions-cours[hidden] { display: none; }
