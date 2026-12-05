@@ -249,6 +249,7 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                     res["chapitres"].append({
                         "id": f"{d_nom}|{f.stem}|{c.get('n', 1)}", "titre": str(c.get("titre", "")), "cours": k,
                         "debut": int(c.get("debut", 1) or 1), "fin": int(c.get("fin", 9999) or 9999), "seul": len(chaps) == 1,
+                        **({"_texte": sous / "_extraits" / nom_extrait(f.stem) / c["fichier"]} if c.get("fichier") else {}),
                     })
     # DE blancs créés par le mod (« DE entraînement ») : sujet + corrigé, les plus récents d'abord.
     for f in sorted((dossier / "DE entraînement").glob("*.md"), reverse=True):
@@ -300,6 +301,12 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
         r = lire_ressource(lire(p))
         res["ressources"].append({"titre": r.get("titre") or p.stem, "chemin": rel, "notion": r.get("notion") or r.get("titre") or p.stem,
                                   "chapitre": r.get("chapitre", ""), "type": r.get("type", ""), "source": r.get("source", ""), "md": r["md"]})
+    # Notions qui ont des ressources, trouvées dans le texte .md de chaque chapitre d'un cours du prof (pas dans le PDF).
+    notions = list(dict.fromkeys(r["notion"] for r in res["ressources"] if len(r["notion"].strip()) > 2))
+    for c in res["chapitres"]:
+        chemin = c.pop("_texte", None)
+        texte = lire(chemin).lower() if chemin and notions else ""
+        c["notions"] = [n for n in notions if n.strip().lower() in texte]
     # Liens (chapitre, exercices) choisis au dépôt, et chapitres créés à la main.
     res["liens"] = liens.get("documents", {}) if isinstance(liens.get("documents"), dict) else {}
     if cache:  # site public : aucun chemin de document privé, ni comme document lié, ni comme exercice lié

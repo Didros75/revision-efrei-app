@@ -1777,9 +1777,41 @@
     if (!c) return aller('#/m/' + m.id + '/cours');
     entete(c.titre, true);
     boutonClaude(m, c, c.titre);
-    vue.innerHTML = '<div class="colonne"><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
+    vue.innerHTML = '<div class="colonne"><div id="notions-cours" class="notions-cours" hidden></div><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
       boutonCorbeille([c.chemin], c.titre) + casePrive(m, c.chemin) + boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id) + '</div></div>';
-    afficherPdf(document.getElementById('doc'), c.fichier, c.fichier, page || 0);
+    var boite = document.getElementById('doc');
+    afficherPdf(boite, c.fichier, c.fichier, page || 0);
+    notionsDuCours(m, k, boite, page || 1);
+  }
+  // Notions de ce chapitre (trouvées dans son texte .md) qui ont des schémas ou graphes : un clic ouvre leurs ressources.
+  // Le chapitre suit la page lue.
+  function notionsDuCours(m, k, boite, page) {
+    var z = document.getElementById('notions-cours'), chaps = (m.chapitres || []).filter(function (x) { return x.cours === k && (x.notions || []).length; });
+    if (!z || !chaps.length) return;
+    var actuel = null;
+    function montrer(p) {
+      var ch = chaps.filter(function (x) { return p >= x.debut && p <= x.fin; })[0] || null;
+      if (ch === actuel && z.dataset.vu) return;
+      actuel = ch; z.dataset.vu = '1';
+      z.hidden = !ch;
+      if (!ch) return;
+      z.innerHTML = '<span class="etiquette">Schémas et graphes' + (ch.seul ? '' : ' de « ' + esc(ch.titre) + ' »') + ' :</span> ' + ch.notions.map(function (n) {
+        return '<button class="bouton-lien" data-notion="' + esc(n) + '">' + esc(n) + '</button>';
+      }).join(' ');
+      z.querySelectorAll('[data-notion]').forEach(function (b) { b.onclick = function () { ouvrirRessources(m, ressourcesDe(m, b.dataset.notion), 0); }; });
+    }
+    montrer(page);
+    var defile = racineDefilement(boite) || window, t;
+    function surDefilement() {
+      if (!z.isConnected) return defile.removeEventListener('scroll', surDefilement);
+      clearTimeout(t);
+      t = setTimeout(function () {
+        var pages = boite.querySelectorAll('.pagepdf'), p = 1, haut = window.innerHeight / 3;
+        for (var i = 0; i < pages.length; i++) { if (pages[i].getBoundingClientRect().top <= haut) p = +pages[i].dataset.n; else break; }
+        montrer(p);
+      }, 120);
+    }
+    defile.addEventListener('scroll', surDefilement, { passive: true });
   }
 
   // ---------- chapitres : regroupés par site_revision (m.groupes), tout ce qui concerne un chapitre au même endroit ----------

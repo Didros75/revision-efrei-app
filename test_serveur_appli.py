@@ -347,6 +347,16 @@ class Tests(unittest.TestCase):
             self.assertTrue(all(serveur_appli.claude_appli.texte_du_chapitre(d, c) for c in cles))
             r = {x["chemin"]: (x["notion"], x["type"], x["titre"]) for x in mat["ressources"]}
             self.assertEqual(r, {"Ressources/x.md": ("Base", "graphe", "Courbe"), "Ressources/y.md": ("Sans en-tête", "", "Sans en-tête")})
+            # cours du prof : la notion est cherchée dans le texte .md de chaque chapitre, pas dans le PDF
+            ex = d / "_extraits" / "Cours1"
+            ex.mkdir(parents=True)
+            (d / "Cours1.pdf").write_bytes(b"%PDF base")
+            (ex / "c1.md").write_text("Une BASE de l'espace", encoding="utf-8")
+            (ex / "c2.md").write_text("Rien ici", encoding="utf-8")
+            (ex / "chapitres.json").write_text('{"chapitres": [{"n": 1, "titre": "Un", "debut": 1, "fin": 2, "fichier": "c1.md"},'
+                                               ' {"n": 2, "titre": "Deux", "debut": 3, "fin": 4, "fichier": "c2.md"}]}', encoding="utf-8")
+            ch = {c["titre"]: c.get("notions") for c in site_revision.matiere(d, racine / "sortie")["chapitres"] if c["cours"] >= 0}
+            self.assertEqual(ch, {"Un": ["Base"], "Deux": []})
         finally:
             shutil.rmtree(racine, ignore_errors=True)
 
