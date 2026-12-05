@@ -421,14 +421,18 @@
       .replace(/\{entoure\}([\s\S]*?)\{\/entoure\}/g, function (_, x) { return '\\boxed{' + x + '}'; })
       .replace(/\{souligne\}([\s\S]*?)\{\/souligne\}/g, function (_, x) { return '\\underline{' + x + '}'; })
       .replace(/\{coeur\}/g, '\\textcolor{#e5484d}{\\heartsuit}')
-      .replace(/\{fleche(?::[^{}]*)?\}/g, '\\downarrow');
+      .replace(/\{fleche(?::[^{}]*)?\}/g, '\\downarrow')
+      // bout d'une flèche dessinée (voir dessinerFleches) : le texte de la flèche ne garde que des caractères sûrs
+      .replace(/\{(de|vers):(\d+)(?::([^{}]*))?\}([\s\S]*?)\{\/\1\}/g, function (_, s, n, t, x) {
+        return '\\htmlData{fl-' + s + '=' + n + (t ? ',fl-txt=' + t.replace(/[^\p{L}\p{N} '’.-]/gu, '').trim() : '') + '}{' + x + '}';
+      });
   }
   function formules(md) {
     var morceaux = [];
     function garder(tex, bloc) {
       var html;
       tex = marquesTex(tex);
-      try { html = window.katex ? katex.renderToString(tex, { displayMode: bloc, throwOnError: false }) : esc(tex); }
+      try { html = window.katex ? katex.renderToString(tex, { displayMode: bloc, throwOnError: false, trust: function (c) { return c.command === '\\htmlData'; }, strict: false }) : esc(tex); }
       catch (e) { html = esc(tex); }
       morceaux.push(html);
       return '\u0000' + (morceaux.length - 1) + '\u0000';
@@ -447,13 +451,66 @@
   // Marques des transcriptions (consigne de Claude et de Gemini) : {rouge}…{/rouge}, {entoure}…, {souligne}…, {coeur}, {fleche: texte}.
   // Appliquées au HTML déjà produit (texte échappé, formules mises de côté) : rien d'autre ne peut s'y glisser.
   // \quad et \qquad écrits hors d'une formule (les formules sont déjà mises de côté) : de simples espaces.
-  function sansQuad(md) { return md.replace(/\\q?quad\b/g, ' '); }
+  // Idem pour \textit{…}, \textbf{…}, \emph{…}, \text{…} : remis en Markdown.
+  function sansQuad(md) {
+    return md.replace(/\\q?quad\b/g, ' ')
+      .replace(/\\(?:textit|emph)\{([^{}]*)\}/g, '*$1*').replace(/\\textbf\{([^{}]*)\}/g, '**$1**')
+      .replace(/\\(?:text|textrm|mathrm)\{([^{}]*)\}/g, '$1');
+  }
   function annotations(html) {
     return html
       .replace(/\n?\{fleche(?::\s*([^{}]*?))?\}\n?/g, function (_, t) { return '<span class="ann-fleche"><span aria-hidden="true">↓</span>' + (t ? ' <em>' + t + '</em>' : '') + '</span>'; })
       .replace(/\{(rouge|bleu|vert|orange|violet|couleur|entoure|souligne)\}/g, '<span class="ann-$1">')
       .replace(/\{\/(rouge|bleu|vert|orange|violet|couleur|entoure|souligne)\}/g, '</span>')
-      .replace(/\{coeur\}/g, '<span class="ann-coeur" title="À apprendre par cœur">♥</span>');
+      .replace(/\{coeur\}/g, '<span class="ann-coeur" title="À apprendre par cœur">♥</span>')
+      .replace(/\{(de|vers):(\d+)(?::\s*([^{}<>"]*?))?\}/g, function (_, s, n, t) { return '<span class="fl-bout" data-fl-' + s + '="' + n + '"' + (t ? ' data-fl-txt="' + t + '"' : '') + '>'; })
+      .replace(/\{\/(de|vers)\}/g, '</span>');
+  }
+  // Flèches entre deux mots ou formules ({de:N}…{/de} → {vers:N}…{/vers}) : dessinées par-dessus le texte, courbes,
+  // dans n'importe quel sens ; redessinées quand la largeur change (le texte se replie autrement).
+  function dessinerFleches(racine) {
+    if (!racine || !racine.querySelector('[data-fl-de]')) return;
+    function trace() {
+      var vieux = racine.querySelector(':scope > svg.fleches');
+      if (vieux) vieux.remove();
+      var b = racine.getBoundingClientRect(), ns = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('class', 'fleches');
+      svg.setAttribute('width', racine.scrollWidth); svg.setAttribute('height', racine.scrollHeight);
+      svg.innerHTML = '<defs><marker id="fl-pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>';
+      function centre(el) {
+        var r = el.getBoundingClientRect();
+        return { x: r.left - b.left + racine.scrollLeft + r.width / 2, y: r.top - b.top + racine.scrollTop + r.height / 2, w: r.width / 2, h: r.height / 2 };
+      }
+      racine.querySelectorAll('[data-fl-de]').forEach(function (de) {
+        var n = de.getAttribute('data-fl-de'), vers = racine.querySelector('[data-fl-vers="' + n + '"]');
+        if (!vers) return;
+        var a = centre(de), z = centre(vers), dx = z.x - a.x, dy = z.y - a.y, l = Math.hypot(dx, dy) || 1;
+        // départ et arrivée au bord de chaque bout (pas au milieu du mot)
+        function bord(p, ux, uy) { var k = Math.min(p.w / (Math.abs(ux) || 1e-6), p.h / (Math.abs(uy) || 1e-6)); return { x: p.x + ux * (k + 3), y: p.y + uy * (k + 3) }; }
+        var p = bord(a, dx / l, dy / l), q = bord(z, -dx / l, -dy / l);
+        // courbe : le point de contrôle est écarté sur le côté (plus pour une flèche presque verticale, qui passerait sur le texte)
+        var c = Math.min(80, 18 + l * (Math.abs(dx) < 30 ? 0.35 : 0.15));
+        var mx = (p.x + q.x) / 2 - dy / l * c, my = (p.y + q.y) / 2 + dx / l * c;
+        var chemin = document.createElementNS(ns, 'path');
+        chemin.setAttribute('d', 'M' + p.x + ' ' + p.y + 'Q' + mx + ' ' + my + ' ' + q.x + ' ' + q.y);
+        chemin.setAttribute('marker-end', 'url(#fl-pointe)');
+        svg.appendChild(chemin);
+        var t = de.getAttribute('data-fl-txt');
+        if (t) {
+          var e = document.createElementNS(ns, 'text');
+          e.setAttribute('x', (p.x + 2 * mx + q.x) / 4 + 4); e.setAttribute('y', (p.y + 2 * my + q.y) / 4);
+          e.textContent = t;
+          svg.appendChild(e);
+        }
+      });
+      racine.appendChild(svg);
+    }
+    trace();
+    if (window.ResizeObserver) {
+      var l = racine.clientWidth;
+      new ResizeObserver(function () { if (racine.isConnected && racine.clientWidth !== l) { l = racine.clientWidth; trace(); } }).observe(racine);
+    }
   }
   function diagrammes(racine) {
     var blocs = racine.querySelectorAll('code.language-mermaid');
@@ -1843,6 +1900,7 @@
     window.scrollTo(0, 0);
     hauteurScinde();
     diagrammes(vue);
+    dessinerFleches(vue.querySelector(".volet.fiche .contenu"));
     var gauche = vue.querySelector('.volet.fiche'), droite = vue.querySelector('.volet.cours'), boite = droite.querySelector('.pdf');
     afficherPdf(boite, d.original, d.original);
     synchroniser(gauche, droite);

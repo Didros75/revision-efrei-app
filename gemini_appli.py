@@ -34,9 +34,10 @@ Règles strictes :
   {souligne}…{/souligne} pour ce qui est souligné ou surligné ;
   {coeur} devant ce qui est marqué d'un cœur, d'une étoile ou de « par cœur » (à apprendre) ;
   une ligne seule {fleche} (ou {fleche: texte écrit sur la flèche}) quand une flèche relie la ligne du dessus à celle du dessous ;
+  une flèche qui relie deux éléments précis (mots, formules, morceaux de formule), droite, courbe ou en diagonale : entoure son départ de {de:N}…{/de} et son arrivée de {vers:N}…{/vers}, N = 1, 2, 3… numéroté dans tout le document ; texte écrit sur la flèche : {de:N: texte}…{/de}. L'appli dessine la flèche ;
   dans une ligne, une flèche entre deux éléments s'écrit → (ou $\Rightarrow$ dans une formule). Une flèche vers une note dans la marge : → suivi de la note, en italique.
   Ces marques marchent autour d'une formule ({rouge}$x^2${/rouge}) comme à l'intérieur ($\begin{pmatrix} {rouge}1{/rouge} \\ 0 \end{pmatrix}$) : mets-les au plus près de ce qui est mis en évidence.
-- Aucune commande LaTeX hors des $…$ (pas de \qquad, \quad ni \text dans le texte normal) ; accents écrits directement (é, è, à).
+- Aucune commande LaTeX hors des $…$ (pas de \qquad, \quad ni \text, \textit, \textbf dans le texte normal : italique *…*, gras **…**) ; accents écrits directement (é, è, à).
 - Un passage que tu ne peux pas lire avec certitude : *[illisible]*. Un mot deviné : *[mot ?]*. Ne comble jamais un trou avec ce qui « devrait » être écrit.
 - Pas de phrase d'introduction ni de conclusion à toi : seulement la transcription."""
 

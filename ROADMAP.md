@@ -50,6 +50,7 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ L'IA ne relit jamais les PDF : la transcription `.md` est indexée telle quelle dans `_extraits` (plus de mise en PDF). Un PDF du prof ajouté (case « préparer ») est converti en Markdown caché par Gemini (`_extraits/<nom>/version_ia.txt`, gardé même si on ré-indexe) ; sans clé Gemini, texte brut du PDF (0 token).
 - ✅ « Transcrire » aussi pour un PDF posé directement dans Mes cours : il passe dans `Mes cours/_originaux`.
 - ✅ Menu « ⋯ » sous le haut de page ; l'appli s'ouvre en plein écran.
+- ✅ Flèches entre deux mots ou formules : l'IA écrit {de:N}…{/de} et {vers:N}…{/vers} (texte possible : {de:N: texte}), l'appli dessine une flèche courbe par-dessus. 	extit, 	extbf hors formule remis en italique / gras.
 - À faire si besoin : « Préparer pour l'IA » sur les cours déjà ajoutés (aujourd'hui : seulement à l'ajout).
 - Pas de rattrapage des anciens manuscrits (ce sont des essais).
 - Plus tard (partage aux amis) : Gemini pour toutes les actions IA quand Claude n'est pas connecté.

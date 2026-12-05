@@ -552,3 +552,8 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .suivi-haut a, .suivi-haut > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suivi-ligne .barre-av { margin: 6px 0 0; }
 @media (max-width: 899px) { #suivi-trans { bottom: 84px; } }
+/* Flèches entre deux mots d'une transcription ({de:N} → {vers:N}) */
+.contenu { position: relative; }
+svg.fleches { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; color: var(--accent-texte); }
+svg.fleches path { fill: none; stroke: currentColor; stroke-width: 1.6; }
+svg.fleches text { fill: var(--encre); font-size: 13px; font-style: italic; paint-order: stroke; stroke: var(--feuille); stroke-width: 4px; stroke-linejoin: round; }
