@@ -1859,9 +1859,12 @@
     fenetreAjout.showModal();
   };
 
-  // Tuile « + » pour créer une matière dans un module (Cours/<année>/<module>/<nom>) : un clic ouvre le champ du nom.
+  // Carte en pointillé « Nouvelle matière » dans un module (Cours/<année>/<module>/<nom>) : un clic ouvre le champ du nom.
+  function boutonNouvelleMatiere(d) {
+    return '<button type="button" class="nv-plus"><strong>Nouvelle matière</strong><span>dans ' + esc(d) + '</span></button>';
+  }
   function tuileNouvelleMatiere(a, d, cls, sem) {
-    return '<div class="nv-mat ' + cls + '" data-nv-annee="' + esc(a) + '" data-nv-mod="' + esc(d) + '" data-nv-sem="' + esc(sem || '') + '"><button type="button" class="nv-plus" aria-label="Nouvelle matière en ' + esc(d) + ' (' + esc(a) + ')" title="Nouvelle matière">+</button></div>';
+    return '<div class="nv-mat ' + cls + '" data-nv-annee="' + esc(a) + '" data-nv-mod="' + esc(d) + '" data-nv-sem="' + esc(sem || '') + '">' + boutonNouvelleMatiere(d) + '</div>';
   }
   function brancherNouvelleMatiere(zone, apres) {
     zone.addEventListener('click', function (e) {
@@ -1879,7 +1882,7 @@
       }
       if (e.target.closest('.nv-annuler')) {
         t.classList.remove('ouverte');
-        t.innerHTML = '<button type="button" class="nv-plus" aria-label="Nouvelle matière" title="Nouvelle matière">+</button>';
+        t.innerHTML = boutonNouvelleMatiere(t.dataset.nvMod);
         return;
       }
       if (!e.target.closest('.nv-ok')) return;

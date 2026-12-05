@@ -765,18 +765,26 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .aj-form:not(:empty) { padding-top: 14px; border-top: 1px solid var(--trait); }
 @media (max-width: 600px) { .aj-mod { font-size: .78em; padding: 8px 4px; } .aj-mod:not([aria-checked="true"]) .aj-mod-n { display: none; } }
 
-/* Tuile « + » : nouvelle matière (Mes cours et bouton +) */
-.nv-mat { display: flex; align-items: center; justify-content: flex-start; }
+/* Carte en pointillé « Nouvelle matière » (Mes cours et bouton +), même taille qu'une matière */
+.nv-mat { display: flex; flex-direction: column; border-radius: 16px; border: 2px dashed color-mix(in srgb, var(--doux) 55%, transparent);
+  transition: transform .2s, border-color .2s, background-color .2s; }
 .mc-nouvelle { min-height: 120px; }
-.nv-plus { font: inherit; font-size: 1.6em; line-height: 1; width: 52px; height: 52px; border-radius: 50%; cursor: pointer; flex: none;
-  color: var(--accent); background: transparent; border: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent); transition: transform .15s, background-color .15s, border-style .15s; }
-.nv-plus:hover, .nv-plus:focus-visible { transform: scale(1.08); background: color-mix(in srgb, var(--accent) 12%, transparent); border-style: solid; outline: none; }
-.nv-mat.ouverte { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; border-radius: 16px; border: 1px dashed var(--accent); background: var(--feuille); }
+.nv-plus { font: inherit; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 16px; text-align: left; cursor: pointer;
+  color: var(--doux); background: transparent; border: 0; border-radius: inherit; }
+.nv-plus strong { font-size: 1.12em; font-weight: 650; }
+.nv-plus span { font-size: .85em; }
+.nv-mat:not(.ouverte):hover, .nv-mat:not(.ouverte):focus-within { transform: translateY(-3px); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.nv-mat:hover .nv-plus, .nv-plus:focus-visible { color: var(--accent); outline: none; }
+.nv-mat.ouverte { gap: 8px; padding: 12px; border-color: var(--accent); background: var(--feuille); }
 .nv-nom { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--trait); background: var(--papier); color: var(--encre); }
 .nv-nom:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nv-boutons { display: flex; gap: 6px; justify-content: flex-end; }
 .nv-err:empty { display: none; }
-.aj-nouvelle .nv-plus { width: 40px; height: 40px; font-size: 1.3em; }
+.aj-nouvelle { border-radius: 12px; }
+.aj-nouvelle .nv-plus { padding: 8px 10px; gap: 2px; }
+.aj-nouvelle .nv-plus strong { font-size: 1em; font-weight: 600; }
+.aj-nouvelle .nv-plus span { font-size: .78em; }
+@media (prefers-reduced-motion: reduce) { .nv-mat { transition: none; } .nv-mat:hover, .nv-mat:focus-within { transform: none; } }
 .aj-nouvelle.ouverte { grid-column: span 2; }
 /* Mes cours : « Mes cours archivés » en bas de la page, au milieu */
 #vue.mc-page { display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(100vh - 60px); padding-bottom: 22px; }
