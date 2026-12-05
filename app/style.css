@@ -444,3 +444,4 @@ button.tuile.trouve { color: inherit; }
 .carte-mat-txt strong { font-weight: 620; }
 .carte-mat .pastille { flex: none; }
 @media (max-width: 899px) { .cartes-mat { margin-left: 0; grid-template-columns: 1fr; } }
+.pli.domaine > summary .meta, .pli.domaine > summary .pastille { white-space: nowrap; }

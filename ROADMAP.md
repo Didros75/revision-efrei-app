@@ -14,7 +14,7 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - Le mode Projet n'est pas touché. Décider ensuite : garder le mode Cours du mod, ou le retirer.
 - Pourquoi d'abord : les blocs suivants ne modifient alors qu'un seul code, et le partage aux amis devient possible.
 
-## 2. Ergonomie
+## 2. ✅ Ergonomie
 - L'appli retient le zoom (Ctrl + molette) et prend toute la largeur.
 - Icône livre à côté de « MyStudies » : ouvre directement les cours rangés.
 - Cartes par module avec icône : Maths, Physique, Informatique, Formation générale.
