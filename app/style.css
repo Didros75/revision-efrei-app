@@ -24,10 +24,10 @@
   color-scheme: light;
 }
 /* Ce qui est posé sur une case prend le texte adapté à la couleur des cases. */
-:root[data-cases-clair="1"] :is(.grille, .contenu, .bandeau, .formulaire, .choix-qcm, .face, .depot, .org-chap, #panneau-claude, dialog, .segment, .bouton.second, .chercher, .pc-msg.moi) {
+:root[data-cases-clair="1"] :is(.grille, .contenu, .bandeau, .formulaire, .choix-qcm, .face, .depot, .org-chap, .carte-mat, #panneau-claude, dialog, .segment, .bouton.second, .chercher, .pc-msg.moi) {
   --encre: #1f2633; --doux: #5d6677; --trait: #e3e6ec; --accent-texte: color-mix(in srgb, var(--accent) 62%, black); color: var(--encre);
 }
-:root[data-cases-clair="0"] :is(.grille, .contenu, .bandeau, .formulaire, .choix-qcm, .face, .depot, .org-chap, #panneau-claude, dialog, .segment, .bouton.second, .chercher, .pc-msg.moi) {
+:root[data-cases-clair="0"] :is(.grille, .contenu, .bandeau, .formulaire, .choix-qcm, .face, .depot, .org-chap, .carte-mat, #panneau-claude, dialog, .segment, .bouton.second, .chercher, .pc-msg.moi) {
   --encre: #e8ebf0; --doux: #a3abb8; --trait: #3a404b; --accent-texte: var(--accent); color: var(--encre);
 }
 * { box-sizing: border-box; }
@@ -39,7 +39,7 @@ a { color: var(--accent-texte); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 #appli { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
-#page { min-width: 0; max-width: 1040px; width: 100%; margin: 0 auto; }
+#page { min-width: 0; max-width: 1480px; width: 100%; margin: 0 auto; }
 /* PC : les matières à gauche (maquette B) */
 #classeur { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 14px 10px; background: var(--feuille); border-right: 1px solid var(--trait); }
 #classeur .marque { display: block; padding: 4px 8px 14px; font-weight: 650; color: var(--encre); text-decoration: none; }
@@ -424,3 +424,23 @@ button.tuile.trouve { color: inherit; }
 .theme-case { display: block; height: 34px; border-radius: 8px; padding: 8px; }
 .theme-accent { display: block; width: 46%; height: 8px; border-radius: 4px; }
 .theme-nom { font-size: .88em; font-weight: 600; }
+
+/* ---------- Mes cours : modules et cartes de matière ---------- */
+.pli.domaine > summary { gap: 10px; }
+.pole-nom { font-size: 1.02em; }
+.pole-ic {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; border-radius: 10px;
+  color: var(--pole); background: color-mix(in srgb, var(--pole) 16%, transparent);
+}
+.pole-ic .ic { width: 19px; height: 19px; margin: 0; color: inherit; }
+.cartes-mat { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin: 4px 0 14px 20px; }
+.carte-mat {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 12px; text-decoration: none; color: inherit;
+  background: var(--feuille); border: 1px solid var(--trait); box-shadow: inset 3px 0 0 var(--pole, var(--accent));
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.carte-mat:hover { border-color: var(--pole, var(--accent)); transform: translateY(-2px); box-shadow: inset 3px 0 0 var(--pole, var(--accent)), 0 6px 18px rgba(0, 0, 0, .12); }
+.carte-mat-txt { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.carte-mat-txt strong { font-weight: 620; }
+.carte-mat .pastille { flex: none; }
+@media (max-width: 899px) { .cartes-mat { margin-left: 0; grid-template-columns: 1fr; } }

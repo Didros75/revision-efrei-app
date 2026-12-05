@@ -467,7 +467,11 @@
     reprendre: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     onenote: '<path d="M4 5h11l5 5v9a2 2 0 0 1-2 2H4z"/><path d="M8 15V9l4 6V9"/>',
     dossier: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-    telechargement: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'
+    telechargement: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    pole0: '<path d="M18 5H6l6 7-6 7h12"/>',
+    pole1: '<circle cx="12" cy="12" r="1.4"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(120 12 12)"/>',
+    pole2: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/>',
+    pole3: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'
   };
   function icone(n) { return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[n] + '</svg>'; }
   function ilYa(sec) {
@@ -540,7 +544,7 @@
   }
   // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : Cours/<année>/<domaine>/<nom>, puis on y ajoute la page.
   function creerMatiere(nom, element) {
-    var annees = [], domaines = ['Maths', 'Physique', 'Informatique', 'Autre'];
+    var annees = [], domaines = POLES.slice();
     D.matieres.forEach(function (m) { if (annees.indexOf(m.annee) < 0) annees.push(m.annee); if (domaines.indexOf(m.domaine) < 0) domaines.push(m.domaine); });
     var corps = document.getElementById('ajout-corps');
     document.querySelector('#fenetre-ajout h2').textContent = 'Nouvelle matière';
@@ -573,15 +577,28 @@
       (m.planning || []).forEach(function (p) { if (p.date === jour) lignes.push({ m: m, p: p }); });
     });
     controles.sort(function (a, b) { return a.e.date < b.e.date ? -1 : 1; });
-    // Les matières qui ont un contrôle proche passent en premier.
-    var ordre = D.matieres.slice().sort(function (a, b) {
+    var html = tableauDeBord(controles, s) + blocPlanning(lignes) + '<h2 class="rubrique" id="tes-matieres">Tes matières</h2>' + blocMatieres(s);
+    vue.innerHTML = html + '<p class="info centre">Mis à jour le ' + esc(D.maj) + '</p>';
+    remplirTrouves();
+    mesFiches(''); // prépare les titres de mes fiches pour la recherche
+    brancherPlis();
+  }
+  // Modules : toujours dans cet ordre, chacun son icône et sa couleur (les autres domaines prennent la couleur du thème).
+  var POLES = ['Maths', 'Physique', 'Informatique', 'Formation générale'];
+  var COULEURS_POLES = ['#4f7fe0', '#8b67d6', '#24a08a', '#d0637f'];
+  function couleurPole(d) { return COULEURS_POLES[POLES.indexOf(d)] || 'var(--accent)'; }
+  function iconePole(d) { return '<span class="pole-ic" style="--pole:' + couleurPole(d) + '">' + icone(ICONES['pole' + POLES.indexOf(d)] ? 'pole' + POLES.indexOf(d) : 'dossier') + '</span>'; }
+  // Les matières qui ont un contrôle proche passent en premier.
+  function ordreMatieres() {
+    return D.matieres.slice().sort(function (a, b) {
       var pa = prochain(a), pb = prochain(b);
       return (pa ? joursAvant(pa.date) : 999) - (pb ? joursAvant(pb.date) : 999);
     });
-    var html = tableauDeBord(controles, s) + blocPlanning(lignes) + '<h2 class="rubrique">Tes matières</h2>';
-    var ORDRE_DOM = ['Maths', 'Physique', 'Informatique', 'Autre'], plis = lire(CLE_PLIS, {}), annees = {};
-    ordre.forEach(function (m) {
-      var a = m.annee || 'Mes cours', d = m.domaine || 'Autre';
+  }
+  function blocMatieres(s) {
+    var plis = lire(CLE_PLIS, {}), annees = {}, html = '';
+    ordreMatieres().forEach(function (m) {
+      var a = m.annee || 'Mes cours', d = m.domaine || POLES[3];
       annees[a] = annees[a] || {};
       (annees[a][d] = annees[a][d] || []).push(m);
     });
@@ -597,32 +614,37 @@
       if (m.resumes.length) bouts.push(pluriel(m.resumes.length, 'résumé'));
       var nbEx = m.exercices.length + m.copies.length;
       if (nbEx) bouts.push(pluriel(nbEx, 'exercice'));
-      return '<a class="tuile matiere" href="#/m/' + m.id + '"><h2>' + esc(m.nom) +
-        (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
-        '</h2><div class="meta">' + esc(bouts.join(', ')) + '</div></a>';
+      return '<a class="carte-mat" href="#/m/' + m.id + '">' + iconePole(m.domaine) + '<span class="carte-mat-txt"><strong>' + esc(m.nom) + '</strong>' +
+        '<span class="meta">' + esc(bouts.join(', ') || 'Vide pour l’instant') + '</span></span>' + (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') + '</a>';
     }
     listeAnnees.forEach(function (a, ia) {
       var cleA = 'a:' + a, ouverteA = plis[cleA] === undefined ? ia === 0 : plis[cleA];
       var doms = Object.keys(annees[a]).sort(function (x, y) {
-        var ix = ORDRE_DOM.indexOf(x), iy = ORDRE_DOM.indexOf(y);
+        var ix = POLES.indexOf(x), iy = POLES.indexOf(y);
         return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || x.localeCompare(y, 'fr');
       });
       html += '<details class="pli annee" data-cle="' + esc(cleA) + '"' + (ouverteA ? ' open' : '') + '><summary>' + esc(a) + '</summary>';
       doms.forEach(function (d) {
         var cleD = 'd:' + a + '/' + d, l = annees[a][d];
         var dues = l.reduce(function (n, m) { return n + m.cartes.filter(function (c) { return estDue(c.id, s); }).length; }, 0);
-        html += '<details class="pli domaine" data-cle="' + esc(cleD) + '"' + (plis[cleD] !== false ? ' open' : '') + '><summary>' + esc(d) +
-          ' <span class="meta">' + pluriel(l.length, 'matière') + '</span>' + (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
-          '</summary><div class="grille">' + l.map(tuile).join('') + '</div></details>';
+        html += '<details class="pli domaine" style="--pole:' + couleurPole(d) + '" data-cle="' + esc(cleD) + '"' + (plis[cleD] !== false ? ' open' : '') + '><summary>' + iconePole(d) +
+          '<span class="pole-nom">' + esc(d) + '</span><span class="meta">' + pluriel(l.length, 'matière') + '</span>' + (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
+          '</summary><div class="cartes-mat">' + l.map(tuile).join('') + '</div></details>';
       });
       html += '</details>';
     });
-    vue.innerHTML = html + '<p class="info centre">Mis à jour le ' + esc(D.maj) + '</p>';
-    remplirTrouves();
-    mesFiches(''); // prépare les titres de mes fiches pour la recherche
+    return html;
+  }
+  function brancherPlis() {
     vue.querySelectorAll('details.pli').forEach(function (d) {
       d.addEventListener('toggle', function () { var pl = lire(CLE_PLIS, {}); pl[d.dataset.cle] = d.open; ecrire(CLE_PLIS, pl); });
     });
+  }
+  // Icône livre : tous les cours, rangés par année et module, sans passer par l'accueil.
+  function pageMatieres() {
+    entete('Mes cours', true);
+    vue.innerHTML = D.matieres.length ? blocMatieres(lireSuivi()) : '<p class="vide">Pas encore de matière.</p>';
+    brancherPlis();
   }
 
   // ---------- page d'une matière : Tout | Cours magistraux | Mes cours | Exercices | Révisions | Entraînements ----------
@@ -2001,6 +2023,26 @@
     });
   }
   var CLE_REPLIE = 'revisions-classeur-replie';
+  // Zoom (Ctrl + molette, Ctrl +/-/0) gardé d'une fois sur l'autre : celui de la fenêtre revient à 100 % à chaque lancement.
+  var CLE_ZOOM = 'revisions-zoom';
+  function zoomer(z) {
+    z = Math.min(2, Math.max(0.6, Math.round(z * 10) / 10));
+    document.documentElement.style.zoom = z === 1 ? '' : z;
+    ecrire(CLE_ZOOM, z);
+  }
+  zoomer(lire(CLE_ZOOM, 1));
+  window.addEventListener('wheel', function (e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    zoomer(lire(CLE_ZOOM, 1) + (e.deltaY < 0 ? 0.1 : -0.1));
+  }, { passive: false });
+  window.addEventListener('keydown', function (e) {
+    if (!e.ctrlKey || e.altKey) return;
+    var z = lire(CLE_ZOOM, 1), k = e.key;
+    if (k === '+' || k === '=') z += 0.1; else if (k === '-') z -= 0.1; else if (k === '0') z = 1; else return;
+    e.preventDefault();
+    zoomer(z);
+  });
   function replier(oui) { ecrire(CLE_REPLIE, oui); cadre(morceaux()); (oui ? document.getElementById('deplier') : document.getElementById('replier')).focus(); }
   document.getElementById('classeur').addEventListener('click', function (e) { if (e.target.closest('#replier')) replier(true); });
   document.getElementById('deplier').onclick = function () { replier(false); };
@@ -2010,6 +2052,7 @@
     cadre(p);
     if (p[0] === 'chercher') return pageRecherche();
     if (p[0] === 'reglages') return pageReglages();
+    if (p[0] === 'cours') return pageMatieres();
     if (p[0] !== 'm') return accueil();
     var m = matiere(p[1]);
     if (!m) return accueil();
