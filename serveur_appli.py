@@ -74,6 +74,8 @@ def empreinte(racine: Path) -> str:
                 if e.is_dir(follow_symlinks=False):
                     if e.name != "_conversations":  # chat et périmètre : pas des cours, l'appli n'a pas à se relire
                         pile.append(e.path)
+                        # un dossier compte aussi : une matière qui vient d'être créée (vide) doit apparaître
+                        somme = (somme + zlib.crc32(f"{e.path}|d".encode("utf-8", "replace"))) % 2**64
                 elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_scores.json"):  # rien d'affiché ne dépend de ces deux-là
                     st = e.stat(follow_symlinks=False)
                     n += 1

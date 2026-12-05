@@ -1192,10 +1192,11 @@
         return '<button role="tab" class="mc-mod" data-mod="' + esc(d) + '" style="--pole:' + couleurPole(d) + '" aria-selected="' + (d === mod) + '"><span class="mc-mod-nom">' + esc(d) + '</span><span class="mc-mod-n">' + n + '</span></button>';
       }).join('') + '</div>' +
       '<div class="mc-piste"><div class="mc-cartes" id="mc-cartes"></div></div>' +
-      '</div>' + basArchives();
+      '</div>' + basArchives(true);
     function cartes(d, sens) {
       var z = document.getElementById('mc-cartes'), l = parMod[d] || [];
-      var html = l.length ? l.map(function (m) { return carteMatiere(m, s, gerer); }).join('') : '<div class="mc-vide">Pas encore de matière dans ce module en ' + esc(a) + '.</div>';
+      var html = l.map(function (m) { return carteMatiere(m, s, gerer); }).join('') + (gerer ? tuileNouvelleMatiere(a, d, 'mc-nouvelle') : '') +
+        (l.length ? '' : '<div class="mc-vide">Pas encore de matière dans ce module en ' + esc(a) + '.</div>');
       var anim = sens && reglages().effets !== '0' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!anim) { z.innerHTML = html; return; }
       z.style.animation = 'mc-sortie-' + (sens > 0 ? 'g' : 'd') + ' .16s ease-in forwards';
@@ -1206,6 +1207,10 @@
       }, 160);
     }
     cartes(mod, 0);
+    brancherNouvelleMatiere(document.getElementById('mc-cartes'), function () {
+      var e = lire(CLE_VUE_COURS, {}); e.annee = a; e.modules = e.modules || {}; e.modules[a] = mod; ecrire(CLE_VUE_COURS, e);
+      return rechargerDonnees();
+    });
     var boutons = Array.prototype.slice.call(vue.querySelectorAll('.mc-mod'));
     function choisir(d) {
       if (d === mod) return;
@@ -1300,8 +1305,9 @@
     dessiner();
     f.showModal();
   }
-  function basArchives() {
-    return (D.archives || []).length ? '<div class="bas-archives"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '';
+  function basArchives(enBas) {
+    if (enBas) vue.classList.add('mc-page');
+    return (D.archives || []).length ? '<div class="bas-archives' + (enBas ? ' en-bas' : '') + '"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '';
   }
   // Carte d'une matière : contenu, urgence, et le chapitre où j'en suis (frise : un trait par chapitre).
   function carteMatiere(m, s, gerer) {
@@ -1806,14 +1812,53 @@
     fenetreAjout.showModal();
   };
 
+  // Tuile « + » pour créer une matière dans un module (Cours/<année>/<module>/<nom>) : un clic ouvre le champ du nom.
+  function tuileNouvelleMatiere(a, d, cls) {
+    return '<div class="nv-mat ' + cls + '" data-nv-annee="' + esc(a) + '" data-nv-mod="' + esc(d) + '"><button type="button" class="nv-plus" aria-label="Nouvelle matière en ' + esc(d) + ' (' + esc(a) + ')" title="Nouvelle matière">+</button></div>';
+  }
+  function brancherNouvelleMatiere(zone, apres) {
+    zone.addEventListener('click', function (e) {
+      var t = e.target.closest('.nv-mat');
+      if (!t || !zone.contains(t)) return;
+      e.stopPropagation();
+      if (e.target.closest('.nv-plus')) {
+        t.classList.add('ouverte');
+        t.innerHTML = '<input class="nv-nom" maxlength="80" placeholder="Nom de la matière" aria-label="Nom de la nouvelle matière">' +
+          '<span class="nv-boutons"><button type="button" class="bouton second nv-annuler">Annuler</button><button type="button" class="bouton nv-ok">Créer</button></span><span class="erreur nv-err"></span>';
+        var inp = t.querySelector('.nv-nom');
+        inp.focus();
+        inp.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); t.querySelector('.nv-ok').click(); } if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); t.querySelector('.nv-annuler').click(); } };
+        return;
+      }
+      if (e.target.closest('.nv-annuler')) {
+        t.classList.remove('ouverte');
+        t.innerHTML = '<button type="button" class="nv-plus" aria-label="Nouvelle matière" title="Nouvelle matière">+</button>';
+        return;
+      }
+      if (!e.target.closest('.nv-ok')) return;
+      var nom = t.querySelector('.nv-nom').value.trim(), err = t.querySelector('.nv-err'), ok = t.querySelector('.nv-ok');
+      if (!nom) { err.textContent = 'Écris le nom de la matière.'; return; }
+      var corps = { annee: t.dataset.nvAnnee, domaine: t.dataset.nvMod, nom: nom };
+      if (D.matieres.some(function (m) { return m.chemin.toLowerCase() === (corps.annee + '/' + corps.domaine + '/' + nom).toLowerCase(); })) { err.textContent = 'Cette matière existe déjà.'; return; }
+      ok.disabled = true;
+      fetch('/api/matiere', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.erreur); return apres(j.chemin); })
+        .catch(function (x) { ok.disabled = false; err.textContent = 'Pas créée : ' + x.message; });
+    });
+  }
   // Bouton + hors d'une matière : année (la dernière vue dans Mes cours), puis module, puis matière ; le formulaire s'ouvre dessous.
   function choisirOuAjouter(corps, quandChoisie) {
-    var annees = {};
-    D.matieres.forEach(function (m) {
-      var x = m.annee || 'Mes cours', d = m.domaine || POLES[3];
-      annees[x] = annees[x] || {};
-      (annees[x][d] = annees[x][d] || []).push(m);
-    });
+    var annees;
+    function regrouper() {
+      annees = {};
+      D.matieres.forEach(function (m) {
+        var x = m.annee || 'Mes cours', d = m.domaine || POLES[3];
+        annees[x] = annees[x] || {};
+        (annees[x][d] = annees[x][d] || []).push(m);
+      });
+    }
+    regrouper();
     var liste = ANNEES.concat(Object.keys(annees).filter(function (x) { return ANNEES.indexOf(x) < 0; })).sort(function (x, y) { return rangAnnee(x) - rangAnnee(y) || x.localeCompare(y, 'fr'); });
     var avec = liste.filter(function (x) { return annees[x]; }), vu = lire(CLE_VUE_COURS, {});
     var a = annees[vu.annee] ? vu.annee : avec[avec.length - 1], mod = null, choisie = null;
@@ -1826,29 +1871,40 @@
     }
     function dessiner() {
       var parMod = annees[a] || {}, mods = modulesDe(a, parMod);
-      if (mods.indexOf(mod) < 0 || !(parMod[mod] || []).length) mod = ((vu.modules || {})[a] && (parMod[vu.modules[a]] || []).length) ? vu.modules[a] : mods.filter(function (d) { return (parMod[d] || []).length; })[0];
-      zA.innerHTML = liste.map(function (x) { return puce('aj-puce', 'data-aj-annee', x, esc(x), x === a, '', !annees[x]); }).join('');
+      if (mods.indexOf(mod) < 0) mod = ((vu.modules || {})[a] && (parMod[vu.modules[a]] || []).length) ? vu.modules[a] : mods.filter(function (d) { return (parMod[d] || []).length; })[0];
+      if (!mod) mod = mods[0];
+      zA.innerHTML = liste.map(function (x) { return puce('aj-puce', 'data-aj-annee', x, esc(x), x === a); }).join('');
       zM.innerHTML = mods.map(function (d) {
         var n = (parMod[d] || []).length;
-        return puce('aj-mod', 'data-aj-mod', d, '<span>' + esc(d) + '</span><span class="aj-mod-n">' + n + '</span>', d === mod, ' style="--pole:' + couleurPole(d) + '"', !n);
+        return puce('aj-mod', 'data-aj-mod', d, '<span>' + esc(d) + '</span><span class="aj-mod-n">' + n + '</span>', d === mod, ' style="--pole:' + couleurPole(d) + '"');
       }).join('');
       var l = parMod[mod] || [];
       zMat.innerHTML = l.length ? l.map(function (m) {
         return '<button type="button" class="aj-mat' + (m === choisie ? ' choisie' : '') + '" data-aj-mat="' + m.id + '" style="--pole:' + couleurPole(m.domaine) + '"><strong>' + esc(m.nom) + '</strong>' +
           '<span>' + esc([m.cours.length ? m.cours.length + ' cours' : '', m.mesCours.length ? pluriel(m.mesCours.length, 'note') : '', m.exercices.length ? pluriel(m.exercices.length, 'exercice') : ''].filter(Boolean).join(' · ') || 'vide') + '</span></button>';
-      }).join('') : '<p class="info">Pas encore de matière ici.</p>';
+      }).join('') + tuileNouvelleMatiere(a, mod, 'aj-nouvelle') : tuileNouvelleMatiere(a, mod, 'aj-nouvelle') + '<p class="info">Pas encore de matière ici : crée-la avec +.</p>';
     }
+    function prendre(m) {
+      choisie = m;
+      quandChoisie(m);
+      formulaireAjout(m, zF);
+      zF.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    brancherNouvelleMatiere(zMat, function (chemin) {
+      return rechargerDonnees(true).then(function () {
+        regrouper();
+        var m = D.matieres.filter(function (x) { return x.chemin === chemin; })[0];
+        if (m) prendre(m);
+        dessiner();
+      });
+    });
     corps.querySelector('.aj-choix').addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b || b.disabled) return;
       if (b.dataset.ajAnnee) { a = b.dataset.ajAnnee; mod = null; }
       else if (b.dataset.ajMod) mod = b.dataset.ajMod;
-      else if (b.dataset.ajMat) {
-        choisie = matiere(b.dataset.ajMat);
-        quandChoisie(choisie);
-        formulaireAjout(choisie, zF);
-        zF.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }
+      else if (b.dataset.ajMat) prendre(matiere(b.dataset.ajMat));
+      else return;
       dessiner();
     });
     dessiner();
@@ -3322,6 +3378,7 @@
   document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
   function route() {
     var p = morceaux();
+    vue.classList.remove('mc-page');
     cadre(p);
     if (p[0] === 'chercher') return pageRecherche();
     if (p[0] === 'reglages') return pageReglages();

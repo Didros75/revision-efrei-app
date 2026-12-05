@@ -489,7 +489,8 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
         for dom in dossiers(a):
             for d in dossiers(dom):
                 m = matiere(d, sortie, a.name, dom.name, public)
-                if m["fiches"] or m["cartes"] or m["resumes"] or m["exercices"] or m["copies"] or m["qcm"] or m["cours"] or m["mesCours"]:
+                # sur le PC, une matière qui vient d'être créée (encore vide) se montre aussi ; pas sur le site public
+                if not public or m["fiches"] or m["cartes"] or m["resumes"] or m["exercices"] or m["copies"] or m["qcm"] or m["cours"] or m["mesCours"]:
                     matieres.append(m)
     en_attente = len(A_CONVERTIR)
     if office:
