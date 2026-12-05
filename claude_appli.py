@@ -245,7 +245,15 @@ def lister_conversations(dossier_matiere: Path) -> list[dict]:
 def resume_outil(nom: str, entree: dict) -> str:
     chemin = entree.get("file_path") or entree.get("path") or entree.get("pattern") or entree.get("command") or entree.get("description") or ""
     verbe = {"Read": "Lit", "Glob": "Cherche", "Grep": "Cherche", "Write": "Écrit", "Edit": "Modifie", "Bash": "Lance", "Task": "Sous-tâche", "Agent": "Sous-tâche", "TodoWrite": "Plan"}.get(nom, nom)
-    return f"{verbe} {Path(str(chemin)).name if nom in OUTILS_LECTURE | OUTILS_ECRITURE else str(chemin)[:120]}".strip()
+    if nom not in OUTILS_LECTURE | OUTILS_ECRITURE:
+        return f"{verbe} {str(chemin)[:120]}".strip()
+    p = Path(str(chemin))
+    if "*" in p.name:
+        return f"{verbe} des fichiers"
+    # Texte extrait : « ch01.md » existe pour chaque document, on dit lequel (…/_extraits/<document>/chapitres/ch01.md).
+    parts = p.parts
+    doc = parts[parts.index("_extraits") + 1] if "_extraits" in parts[:-2] else ""
+    return f"{verbe} {doc} ({p.name})" if doc else f"{verbe} {p.name}".strip()
 
 
 def lancer(action: str, prompt: str, contexte: str, cwd: Path, session: str | None, fin=None) -> str:
