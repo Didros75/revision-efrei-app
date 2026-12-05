@@ -20,7 +20,7 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - Cartes par module avec icône : Maths, Physique, Informatique, Formation générale.
 - Renommer le dossier `Autre` en `Formation générale` (et mettre à jour `_liens.json`).
 
-## 3. Organisation
+## 3. ✅ Organisation
 - Supprimer une matière, un chapitre ou un document (confirmation, Corbeille Windows). Les modules ne se suppriment pas.
 - Supprimer un chapitre : ses fichiers deviennent « sans chapitre ».
 - Ranger un fichier sans chapitre dans un chapitre (ou en créer un).

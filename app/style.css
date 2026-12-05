@@ -54,7 +54,7 @@ header {
   padding: calc(10px + env(safe-area-inset-top)) 20px 10px; background: var(--papier);
   border-bottom: 1px solid var(--trait);
 }
-header h1 { font-size: 20px; font-weight: 650; margin: 0 8px 0 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header h1 { font-size: 20px; font-weight: 650; margin: 0 2px 0 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icone {
   border: 0; background: transparent; color: var(--doux); cursor: pointer; font: inherit;
   min-width: 38px; height: 38px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
@@ -445,3 +445,19 @@ button.tuile.trouve { color: inherit; }
 .carte-mat .pastille { flex: none; }
 @media (max-width: 899px) { .cartes-mat { margin-left: 0; grid-template-columns: 1fr; } }
 .pli.domaine > summary .meta, .pli.domaine > summary .pastille { white-space: nowrap; }
+#livre { margin-right: auto; } /* juste à droite du titre, les autres icônes restent à droite */
+
+/* ---------- archiver, ranger, supprimer ---------- */
+.outils-doc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; }
+.champ-ligne { display: inline-flex; align-items: center; gap: 6px; color: var(--doux); font-size: .9em; }
+.champ-ligne select { font: inherit; padding: 4px 6px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); max-width: 220px; }
+.pied-matiere { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin: 36px 0 0; padding-top: 14px; border-top: 1px solid var(--trait); }
+.icone.mini { min-width: 30px; height: 30px; margin-left: auto; opacity: .55; }
+.icone.mini svg, .icone.mini .ic { width: 17px; height: 17px; color: currentColor; }
+summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
+.pli.domaine > summary .icone.mini { margin-left: auto; }
+.archive-bloc { margin: 0 0 18px; }
+.archive-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 8px; }
+.archive-tete .bouton { margin-left: 6px; }
+.archive-bloc .cartes-mat { margin-left: 0; }
+.bouton .ic { margin-right: 6px; vertical-align: -3px; color: currentColor; }

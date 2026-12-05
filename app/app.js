@@ -17,7 +17,17 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function matiere(id) { return D.matieres.filter(function (m) { return m.id === id; })[0]; }
+  function matiere(id) { return D.matieres.concat(D.archivees || []).filter(function (m) { return m.id === id; })[0]; }
+  // « Mes cours archivés » : années, modules, matières ou documents (chemins depuis Cours/, dans Cours/_archives.json).
+  function archive(chemin) { return (D.archives || []).some(function (x) { return chemin === x || chemin.indexOf(x + '/') === 0; }); }
+  // Dans une matière archivée (elle-même ou son année), ses documents restent visibles quand on l'ouvre.
+  function docArchive(m, chemin) { return !!chemin && !archive(m.chemin) && archive(m.chemin + '/' + chemin); }
+  function preparerArchives() {
+    var tous = D.matieres.concat(D.archivees || []);
+    D.archivees = tous.filter(function (m) { return archive(m.chemin); });
+    D.matieres = tous.filter(function (m) { return !archive(m.chemin); });
+  }
+  preparerArchives();
   function aller(h) { location.hash = h; }
   function lire(cle, def) { try { return JSON.parse(localStorage.getItem(cle) || 'null') || def; } catch (e) { return def; } }
   function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
@@ -468,6 +478,8 @@
     onenote: '<path d="M4 5h11l5 5v9a2 2 0 0 1-2 2H4z"/><path d="M8 15V9l4 6V9"/>',
     dossier: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     telechargement: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    archiver: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
+    desarchiver: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>',
     pole0: '<path d="M18 5H6l6 7-6 7h12"/>',
     pole1: '<circle cx="12" cy="12" r="1.4"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(120 12 12)"/>',
     pole2: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/>',
@@ -595,7 +607,7 @@
       return (pa ? joursAvant(pa.date) : 999) - (pb ? joursAvant(pb.date) : 999);
     });
   }
-  function blocMatieres(s) {
+  function blocMatieres(s, gerer) {
     var plis = lire(CLE_PLIS, {}), annees = {}, html = '';
     ordreMatieres().forEach(function (m) {
       var a = m.annee || 'Mes cours', d = m.domaine || POLES[3];
@@ -625,12 +637,13 @@
         var ix = POLES.indexOf(x), iy = POLES.indexOf(y);
         return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || x.localeCompare(y, 'fr');
       });
-      html += '<details class="pli annee" data-cle="' + esc(cleA) + '"' + (ouverteA ? ' open' : '') + '><summary>' + esc(a) + '</summary>';
+      html += '<details class="pli annee" data-cle="' + esc(cleA) + '"' + (ouverteA ? ' open' : '') + '><summary>' + esc(a) + (gerer ? boutonArchiver(a, a, '', 'icone mini') : '') + '</summary>';
       doms.forEach(function (d) {
         var cleD = 'd:' + a + '/' + d, l = annees[a][d];
         var dues = l.reduce(function (n, m) { return n + m.cartes.filter(function (c) { return estDue(c.id, s); }).length; }, 0);
         html += '<details class="pli domaine" style="--pole:' + couleurPole(d) + '" data-cle="' + esc(cleD) + '"' + (plis[cleD] !== false ? ' open' : '') + '><summary>' + iconePole(d) +
           '<span class="pole-nom">' + esc(d) + '</span><span class="meta">' + pluriel(l.length, 'matière') + '</span>' + (dues ? '<span class="pastille">' + dues + ' à revoir</span>' : '') +
+          (gerer ? boutonArchiver(a + '/' + d, d + ' (' + a + ')', '', 'icone mini') : '') +
           '</summary><div class="cartes-mat">' + l.map(tuile).join('') + '</div></details>';
       });
       html += '</details>';
@@ -645,15 +658,42 @@
   // Icône livre : tous les cours, rangés par année et module, sans passer par l'accueil.
   function pageMatieres() {
     entete('Mes cours', true);
-    vue.innerHTML = D.matieres.length ? blocMatieres(lireSuivi()) : '<p class="vide">Pas encore de matière.</p>';
+    vue.innerHTML = (D.matieres.length ? blocMatieres(lireSuivi(), APPLI_PC) : '<p class="vide">Pas de matière en cours.</p>') +
+      ((D.archives || []).length ? '<div class="boutons centre"><a class="bouton second" href="#/archives">' + icone('archiver') + 'Mes cours archivés</a></div>' : '');
     brancherPlis();
+  }
+  // Mes cours archivés : ce qui est rangé, avec « Sortir des archives ».
+  function pageArchives() {
+    entete('Mes cours archivés', true);
+    var tous = D.matieres.concat(D.archivees || []), html = '', GENRES = ['cours', 'mesCours', 'exercices', 'fiches', 'resumes', 'copies'];
+    voirArchives = true;
+    (D.archives || []).slice().sort().forEach(function (x) {
+      var p = x.split('/');
+      if (p.length <= 3) {
+        var ms = (D.archivees || []).filter(function (m) { return m.chemin === x || m.chemin.indexOf(x + '/') === 0; });
+        html += '<section class="archive-bloc"><div class="archive-tete"><strong>' + esc(p.join(' › ')) + '</strong><span class="meta">' +
+          ['Année', 'Module', 'Matière'][p.length - 1] + '</span>' + boutonArchiver(x, p[p.length - 1], '', 'bouton second') + '</div>' +
+          (ms.length ? '<div class="cartes-mat">' + ms.map(function (m) {
+            return '<a class="carte-mat" style="--pole:' + couleurPole(m.domaine) + '" href="#/m/' + m.id + '">' + iconePole(m.domaine) + '<span class="carte-mat-txt"><strong>' + esc(m.nom) + '</strong><span class="meta">' + esc(m.annee + ', ' + m.domaine) + '</span></span></a>';
+          }).join('') + '</div>' : '') + '</section>';
+        return;
+      }
+      var m = tous.filter(function (y) { return x.indexOf(y.chemin + '/') === 0; })[0];
+      if (!m) return;
+      var rel = x.slice(m.chemin.length + 1), tuile = '';
+      GENRES.forEach(function (g) { (m[g] || []).forEach(function (d, k) { if (!tuile && d.chemin === rel) tuile = tuileDoc(m, { g: g, k: k }); }); });
+      html += '<section class="archive-bloc"><div class="archive-tete"><span class="meta">' + esc(m.nom) + '</span>' + boutonArchiver(x, rel, '', 'bouton second') + '</div>' +
+        (tuile ? '<div class="grille">' + tuile + '</div>' : '<p class="info">' + esc(rel) + '</p>') + '</section>';
+    });
+    voirArchives = false;
+    vue.innerHTML = html || '<p class="vide">Rien d’archivé. Archive une année, un module, une matière ou un document : il disparaît des listes et se retrouve ici.</p>';
   }
 
   // ---------- page d'une matière : Tout | Cours magistraux | Mes cours | Exercices | Révisions | Entraînements ----------
   var ONGLETS = [['tout', 'Tout'], ['cm', 'Cours magistraux'], ['mes', 'Mes cours'], ['exos', 'Exercices'], ['revisions', 'Révisions'], ['entrainements', 'Entraînements']];
   var ANCIENS = { chapitres: 'tout', cours: 'cm', fiches: 'revisions', cartes: 'revisions', resumes: 'revisions', qcm: 'entrainements', exercices: 'exos' }; // liens d'avant
 
-  function liste(l, vide) { return l.length ? '<div class="grille">' + l.join('') + '</div>' : '<p class="info">' + vide + '</p>'; }
+  function liste(l, vide) { l = l.filter(Boolean); return l.length ? '<div class="grille">' + l.join('') + '</div>' : '<p class="info">' + vide + '</p>'; }
   function sujetsProf(m) { return m.exercices.map(function (e, k) { return { g: 'exercices', k: k, blanc: e.blanc }; }).filter(function (x) { return !x.blanc; }); }
   function blancs(m) { return m.exercices.map(function (e, k) { return { g: 'exercices', k: k, blanc: e.blanc }; }).filter(function (x) { return x.blanc; }); }
 
@@ -677,7 +717,21 @@
     var jour = isoJour();
     var auj = (m.planning || []).filter(function (p) { return p.date === jour; });
     if (auj.length) html += '<div class="bandeau">' + auj.map(function (p) { return '<strong>Aujourd\'hui :</strong> ' + rendre(p.quoi.join(', '), true); }).join('<br>') + '</div>';
-    vue.innerHTML = html + '<div id="corps"></div>';
+    if (archive(m.chemin)) html = '<div class="bandeau">Cette matière est dans « Mes cours archivés ». ' + boutonArchiver(m.chemin, m.nom, '', 'bouton-lien') + '</div>' + html;
+    var pied = APPLI_PC ? '<div class="pied-matiere">' + (archive(m.chemin) ? '' : boutonArchiver(m.chemin, m.nom, '#/cours', 'bouton second')) +
+      '<button class="bouton danger" id="suppr-matiere">Mettre la matière à la corbeille</button></div>' : '';
+    vue.innerHTML = html + '<div id="corps"></div>' + pied;
+    var bs = document.getElementById('suppr-matiere');
+    if (bs) bs.onclick = function () {
+      var n = m.cours.length + m.mesCours.length + m.exercices.length + m.fiches.length + m.resumes.length;
+      if (!confirm('Mettre toute la matière « ' + m.nom + ' » à la Corbeille de Windows ?\n' + pluriel(n, 'document') + ', avec ses cartes, QCM et fiches.\nTu pourras la restaurer depuis la Corbeille.')) return;
+      bs.disabled = true;
+      fetch('/api/supprimer-matiere?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.erreur); history.replaceState(null, '', '#/cours'); return rechargerDonnees(); })
+        .then(function () { bandeauClaude('<strong>Mise à la Corbeille</strong><br>' + esc(m.nom), 5000); })
+        .catch(function (err) { bs.disabled = false; alert('Pas supprimée : ' + err.message); });
+    };
     vue.querySelectorAll('.onglets button').forEach(function (b) {
       b.onclick = function () { location.replace('#/m/' + m.id + '/' + b.dataset.o); };
     });
@@ -726,7 +780,7 @@
   function rechargerDonnees(sansAffichage) {
     return fetch('/api/donnees').then(function (r) { return r.json(); }).then(function (j) {
       if (j.ok === false) throw new Error(j.erreur);
-      D = j; cacheChap = {}; index = null;
+      D = j; preparerArchives(); cacheChap = {}; index = null;
       if (!sansAffichage) route();
     });
   }
@@ -779,7 +833,8 @@
           '<input class="org-titre" data-i="' + i + '" value="' + esc(c.titre) + '" aria-label="Nom du chapitre" maxlength="200">' +
           '<button class="icone" data-haut="' + i + '" aria-label="Monter" title="Monter"' + (i ? '' : ' disabled') + '>↑</button>' +
           '<button class="icone" data-bas="' + i + '" aria-label="Descendre" title="Descendre"' + (i < org.length - 1 ? '' : ' disabled') + '>↓</button>' +
-          '<select class="org-fusion" data-i="' + i + '" aria-label="Fusionner ce chapitre avec un autre">' + options(i, 'Fusionner avec…') + '</select></div>' +
+          '<select class="org-fusion" data-i="' + i + '" aria-label="Fusionner ce chapitre avec un autre">' + options(i, 'Fusionner avec…') + '</select>' +
+          (c.id === 'sans-chapitre' ? '' : '<button class="icone" data-suppr-chap="' + i + '" aria-label="Supprimer ce chapitre" title="Supprimer le chapitre (ses documents restent, sans chapitre)">✕</button>') + '</div>' +
           '<ul class="org-parties">' + (c.parties.length ? c.parties.map(function (p) {
             return '<li class="org-partie" draggable="true" data-p="' + esc(p) + '" data-i="' + i + '"><span class="poignee" aria-hidden="true">⠿</span><span class="org-nom">' + esc(nomPartie[p] || p) + '</span>' +
               '<select class="org-deplacer" data-p="' + esc(p) + '" data-i="' + i + '" aria-label="Déplacer ce support">' + options(i, 'Déplacer vers…') + '<option value="nouveau">Nouveau chapitre</option></select></li>';
@@ -811,6 +866,19 @@
       enregistrer(f);
       return true;
     }
+    corps.querySelectorAll('[data-suppr-chap]').forEach(function (b) {
+      b.onclick = function () {
+        var i = +b.dataset.supprChap, c = org[i];
+        if (!confirm('Supprimer le chapitre « ' + c.titre + ' » ?\nSes documents restent dans la matière, rangés dans « Sans chapitre ».')) return;
+        var sans = org.filter(function (x) { return x.id === 'sans-chapitre'; })[0];
+        if (!sans) { sans = { id: 'sans-chapitre', titre: 'Sans chapitre', parties: [] }; org.push(sans); }
+        sans.parties = sans.parties.concat(c.parties);
+        org.splice(i, 1);
+        var f = {};
+        f[c.id] = 'sans-chapitre';
+        enregistrer(f);
+      };
+    });
     document.getElementById('org-fini').onclick = function () { enOrganisation[m.id] = false; route(); };
     document.getElementById('org-nouveau').onclick = function () { nouveau('Nouveau chapitre'); enregistrer(); };
     corps.querySelectorAll('.org-titre').forEach(function (inp) {
@@ -1063,6 +1131,64 @@
 
   // Corbeille (appli PC) : le document part dans la Corbeille de Windows, d'où on peut le restaurer.
   function estPrive(m, chemin) { return !!chemin && (m.prives || []).indexOf(chemin) >= 0; }
+  var CLE_CHAP_DOC = { mesCours: 'mes', exercices: 'exos', fiches: 'fiches', resumes: 'fiches', copies: 'fiches' };
+  function outilsDoc(m, g, k) {
+    var d = m[g][k];
+    if (!APPLI_PC || !d || !d.chemin) return '';
+    var html = casePrive(m, d.chemin);
+    if (CLE_CHAP_DOC[g]) {
+      var chaps = chapitresDe(m), actuel = 'sans-chapitre';
+      chaps.forEach(function (c) {
+        if (c.id !== 'autres' && c.id !== 'sans-chapitre' && c[CLE_CHAP_DOC[g]].some(function (it) { return it.g === g && it.k === k; })) actuel = c.id;
+      });
+      html += '<label class="champ-ligne">Chapitre <select data-chap-doc="' + esc(d.chemin) + '">' +
+        chaps.filter(function (c) { return c.id !== 'autres' && c.id !== 'sans-chapitre'; }).map(function (c) {
+          return '<option value="' + esc(c.id) + '"' + (c.id === actuel ? ' selected' : '') + '>' + esc(c.titre) + '</option>';
+        }).join('') + '<option value="sans-chapitre"' + (actuel === 'sans-chapitre' ? ' selected' : '') + '>Sans chapitre</option><option value="nouveau">Nouveau chapitre…</option></select></label>';
+    }
+    return html + boutonArchiver(m.chemin + '/' + d.chemin, d.titre, '#/m/' + m.id);
+  }
+  function boutonArchiver(chemin, nom, retour, classe) {
+    if (!APPLI_PC) return '';
+    var dedans = archive(chemin), entree = (D.archives || []).filter(function (x) { return chemin === x || chemin.indexOf(x + '/') === 0; })[0];
+    return '<button class="' + (classe || 'bouton second') + '" data-archiver="' + esc(dedans ? entree : chemin) + '" data-etat="' + (dedans ? 0 : 1) + '" data-nom="' + esc(nom) + '"' +
+      (retour ? ' data-retour="' + esc(retour) + '"' : '') + ' title="' + (dedans ? 'Sortir des archives' : 'Ranger dans Mes cours archivés') + '">' +
+      (classe === 'icone mini' ? icone(dedans ? 'desarchiver' : 'archiver') : dedans ? 'Sortir des archives' : 'Archiver') + '</button>';
+  }
+  vue.addEventListener('change', function (e) {
+    var s = e.target.closest && e.target.closest('[data-chap-doc]');
+    if (!s) return;
+    var m = matiere(morceaux()[1]), corps = { chemin: s.dataset.chapDoc, chapitre: s.value };
+    if (!m) return;
+    if (s.value === 'nouveau') {
+      var nom = (prompt('Nom du nouveau chapitre :') || '').trim();
+      if (!nom) { s.value = 'sans-chapitre'; return; }
+      corps = { chemin: s.dataset.chapDoc, chapitreNouveau: nom };
+    }
+    s.disabled = true;
+    fetch('/api/document?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.erreur); return rechargerDonnees(); })
+      .then(function () { bandeauClaude('<strong>Rangé</strong><br>' + esc(corps.chapitreNouveau || s.options[s.selectedIndex].text), 4000); })
+      .catch(function (err) { s.disabled = false; alert('Pas rangé : ' + err.message); });
+  });
+  vue.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-archiver]');
+    if (!b) return;
+    e.preventDefault(); // dans un titre de rubrique repliable : ne pas la replier
+    e.stopPropagation();
+    var oui = b.dataset.etat === '1';
+    b.disabled = true;
+    fetch('/api/archiver', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chemin: b.dataset.archiver, archive: oui }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) throw new Error(j.erreur);
+        if (oui && b.dataset.retour) history.replaceState(null, '', b.dataset.retour);
+        return rechargerDonnees();
+      })
+      .then(function () { bandeauClaude('<strong>' + (oui ? 'Archivé' : 'Sorti des archives') + '</strong><br>' + esc(b.dataset.nom) + (oui ? '<br>Retrouve-le dans « Mes cours archivés », en bas de Mes cours.' : ''), 5000); })
+      .catch(function (err) { b.disabled = false; alert('Pas changé : ' + err.message); });
+  });
   function casePrive(m, chemin) {
     if (!APPLI_PC || !chemin) return '';
     return '<label class="case prive"><input type="checkbox" data-prive="' + esc(chemin) + '"' + (estPrive(m, chemin) ? ' checked' : '') + '> Privé : pas sur le site public</label>';
@@ -1118,7 +1244,7 @@
         (d.corrige ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
-      vue.insertAdjacentHTML('afterbegin', casePrive(m, d.chemin));
+      vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + outilsDoc(m, genre, i) + (APPLI_PC && d.chemin && genre !== 'exercices' ? boutonCorbeille([d.chemin], d.titre) : '') + '</div>');
       diagrammes(vue);
       var bc = document.getElementById('voir-corrige');
       if (bc) bc.onclick = function () {
@@ -1132,7 +1258,7 @@
     vue.innerHTML = '<div class="colonne">' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (genre === 'exercices' && d.chemin ? boutonCorbeille([d.chemin], d.titre) : '') + casePrive(m, d.chemin) + '</div></div>';
+      (d.chemin ? boutonCorbeille([d.chemin], d.titre) : '') + outilsDoc(m, genre, i) + '</div></div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, d.fichier, d.fichier);
     vue.querySelectorAll('.segment button').forEach(function (b) {
@@ -1150,7 +1276,7 @@
     entete(c.titre, true);
     boutonClaude(m, c, c.titre);
     vue.innerHTML = '<div class="colonne"><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      boutonCorbeille([c.chemin], c.titre) + casePrive(m, c.chemin) + '</div></div>';
+      boutonCorbeille([c.chemin], c.titre) + casePrive(m, c.chemin) + boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id) + '</div></div>';
     afficherPdf(document.getElementById('doc'), c.fichier, c.fichier, page || 0);
   }
 
@@ -1193,15 +1319,21 @@
     (m.chapitres || []).forEach(function (c) { parties[c.id] = c; });
     var groupes = m.groupes || (m.chapitres || []).map(function (c) { return { id: c.id, titre: c.titre, parties: c.perso ? [] : [c.id], perso: !!c.perso }; });
     var chaps = groupes.map(function (g) {
-      var ps = g.parties.map(function (id) { return parties[id]; }).filter(Boolean), p0 = ps[0];
+      var ps = g.parties.map(function (id) { return parties[id]; }).filter(function (p) { return p && !docArchive(m, (m.cours[p.cours] || {}).chemin); }), p0 = ps[0];
       return { id: g.id, titre: g.titre, nomCourt: g.titre.replace(/^Chapitre [\d.]+(?: : )?/, ''), perso: !!g.perso, parties: ps,
         cours: p0 ? p0.cours : -1, debut: p0 ? p0.debut : 0, fin: p0 ? p0.fin : 0, seul: p0 ? p0.seul : true,
         cm: ps.map(function (p) { return { g: 'cours', k: p.cours, extra: p }; }), mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
     });
-    var autres = { id: 'autres', titre: 'Sans chapitre', nomCourt: '', cours: -1, parties: [], cm: [], mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
+    var iSans = -1;
+    chaps.forEach(function (c, i) { if (c.id === 'sans-chapitre') iSans = i; });
+    var autres = iSans >= 0 ? chaps.splice(iSans, 1)[0] : { id: 'autres', titre: 'Sans chapitre', nomCourt: '', cours: -1, parties: [], cm: [], mes: [], exos: [], fiches: [], cartes: [], qcm: [] };
+    autres.titre = 'Sans chapitre';
     // Une note peut être liée au chapitre (id du groupe) ou, comme avant, à une partie d'un cours du prof.
     function idx(id) { for (var i = 0; i < chaps.length; i++) if (chaps[i].id === id || chaps[i].parties.some(function (p) { return p.id === id; })) return i; return -1; }
-    function mettre(i, cle, item) { (i >= 0 ? chaps[i] : autres)[cle].push(item); }
+    function mettre(i, cle, item) {
+      if (item && item.g && docArchive(m, (m[item.g][item.k] || {}).chemin)) return;
+      (i >= 0 ? chaps[i] : autres)[cle].push(item);
+    }
     var liens = m.liens || {};
     m.mesCours.forEach(function (d, k) {
       var i = idx(d.chapitre);
@@ -1248,8 +1380,10 @@
     return b.join(', ');
   }
   var SECTIONS_CHAP = [['tout', 'Tout'], ['cm', 'Cours magistral'], ['mes', 'Mes cours'], ['exos', 'Exercices'], ['reviser', 'Réviser']];
+  var voirArchives = false;
   function tuileDoc(m, it, extra) {
     var d = m[it.g][it.k], h, et;
+    if (!voirArchives && docArchive(m, d.chemin)) return '';
     extra = it.extra || extra;
     if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
     else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
@@ -1400,7 +1534,7 @@
       m.exercices.forEach(function (e, j) { if (e.chemin === chemin) liensHaut.push('<a href="#" class="ref bouton-lien" data-g="exercices" data-c="' + j + '" data-p="1">' + esc(e.titre) + '</a>'); });
     });
     if (c) liensHaut.push('<a class="bouton-lien" href="#/m/' + m.id + '/tout">Tout le chapitre</a>');
-    liensHaut.push(casePrive(m, d.chemin));
+    liensHaut.push(outilsDoc(m, 'mesCours', k));
     liensHaut.push(boutonCorbeille([d.chemin].concat(d.manuscrit && d.md ? ['Mes cours/' + d.titre + '.md'] : []), d.titre).replace('class="bouton danger"', 'class="bouton-lien danger"'));
     var barre = '<div class="liens-haut">' + (c ? '<span class="etiquette">' + esc(c.titre) + '</span>' : '') + liensHaut.join('') + '</div>';
     if (!d.manuscrit || !d.md) {
@@ -2055,6 +2189,7 @@
     if (p[0] === 'chercher') return pageRecherche();
     if (p[0] === 'reglages') return pageReglages();
     if (p[0] === 'cours') return pageMatieres();
+    if (p[0] === 'archives') return pageArchives();
     if (p[0] !== 'm') return accueil();
     var m = matiere(p[1]);
     if (!m) return accueil();
@@ -2084,6 +2219,7 @@
     fetch('/api/donnees').then(function (r) { return r.json(); }).then(function (j) {
       if (j.ok === false) throw new Error(j.erreur);
       D = j;
+      preparerArchives();
       route();
       suivreLesFichiers();
       fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) { pc.estimations = k.estimations || {}; }).catch(function () {});

@@ -153,6 +153,8 @@ def enregistrer_chapitres(h, racine: Path):
         if liens is None:
             return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été écrit (corrige-le ou supprime-le)"}
         liens["chapitres"] = propres
+        if fusions and isinstance(liens.get("chapitresPerso"), list):
+            liens["chapitresPerso"] = [c for c in liens["chapitresPerso"] if not (isinstance(c, dict) and c.get("id") in fusions)]
         for doc in (liens.get("documents") or {}).values():  # notes liées à un chapitre fusionné : elles suivent
             if isinstance(doc, dict) and doc.get("chapitre") in fusions:
                 doc["chapitre"] = fusions[doc["chapitre"]]
@@ -391,6 +393,77 @@ def corbeille(h, racine: Path):
     return 200, {"ok": True}
 
 
+def supprimer_matiere(h, racine: Path):
+    """POST /api/supprimer-matiere?m= : tout le dossier de la matière à la Corbeille (les modules et années restent)."""
+    m = (parse_qs(urlparse(h.path).query).get("m") or [""])[0]
+    d = dossier_matiere(racine, m)
+    if not d:
+        return 400, {"ok": False, "erreur": "matière inconnue"}
+    with _verrou:
+        if not vers_corbeille([d]):
+            return 500, {"ok": False, "erreur": "Windows n'a pas pu mettre la matière à la Corbeille"}
+        archives = lire_archives(racine)
+        reste = [x for x in archives if x != m and not x.startswith(m + "/")]
+        if reste != archives:
+            ecrire_json(racine / "Cours" / "_archives.json", reste)
+    return 200, {"ok": True}
+
+
+def lire_archives(racine: Path) -> list:
+    try:
+        a = json.loads((racine / "Cours" / "_archives.json").read_text(encoding="utf-8"))
+        return [x for x in a if isinstance(x, str)] if isinstance(a, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def archiver(h, racine: Path):
+    """POST /api/archiver, corps {chemin: « année[/module[/matière[/document]]] » depuis Cours, archive: bool}."""
+    try:
+        corps = lire_json(h, 5000)
+        rel = str(corps["chemin"]).strip("/")
+        morceaux = rel.split("/")
+        assert 0 < len(rel) <= 500 and not any(x in ("", ".", "..") or re.search(r'[\\:*?"<>|]', x) for x in morceaux)
+    except (ValueError, KeyError, AssertionError):
+        return 400, {"ok": False, "erreur": "chemin refusé"}
+    cours = (racine / "Cours").resolve()
+    p = cours.joinpath(*morceaux).resolve()
+    if not p.is_relative_to(cours) or p == cours or not p.exists():
+        return 400, {"ok": False, "erreur": "introuvable"}
+    with _verrou:
+        archives = [x for x in lire_archives(racine) if x != rel]
+        ecrire_json(racine / "Cours" / "_archives.json", archives + ([rel] if corps.get("archive") else []))
+    return 200, {"ok": True}
+
+
+def ranger_document(h, racine: Path):
+    """POST /api/document?m=, corps {chemin (dans la matière), chapitre: id ou "", chapitreNouveau: titre}. Écrit _liens.json → documents."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    try:
+        corps = lire_json(h, 5000)
+        rel, chap, nouveau = str(corps["chemin"]), str(corps.get("chapitre") or "")[:300], str(corps.get("chapitreNouveau") or "").strip()[:120]
+        assert d and rel and len(rel) <= 400 and ".." not in rel.split("/") and (d / rel).resolve().is_relative_to(d.resolve()) and (d / rel).is_file()
+    except (ValueError, KeyError, AssertionError, OSError):
+        return 400, {"ok": False, "erreur": "document refusé"}
+    with _verrou:
+        liens = lire_liens(d)
+        if liens is None:
+            return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été changé"}
+        if nouveau:  # même forme que les chapitres créés au dépôt (bouton +)
+            chap = "perso:" + (re.sub(r"[^a-z0-9]+", "-", nouveau.lower()).strip("-")[:60] or uuid_court())
+            perso = liens.setdefault("chapitresPerso", [])
+            if not any(isinstance(c, dict) and c.get("id") == chap for c in perso):
+                perso.append({"id": chap, "titre": nouveau})
+        docs = liens.setdefault("documents", {})
+        docs[rel] = {**(docs.get(rel) if isinstance(docs.get(rel), dict) else {}), "chapitre": chap}
+        ecrire_liens(d, liens)
+    return 200, {"ok": True, "chapitre": chap}
+
+
+def uuid_court() -> str:
+    return format(int(time.time() * 1000), "x")
+
+
 # ---------- progression partagée avec le mod : _flashcards.json (cartes) et _scores.json (QCM) ----------
 INTERVALLES = [0, 1, 3, 7, 14, 30]  # comme le mod (hooks/flash.ts)
 
@@ -604,8 +677,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille") and h.command == "POST":
-        code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille}[chemin](h, racine)
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document") and h.command == "POST":
+        code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
+                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif h.command != "GET":
         envoyer(h, 405, b"methode refusee")

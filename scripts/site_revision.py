@@ -446,7 +446,11 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
             if f.is_file() and f.resolve() not in UTILISES:
                 f.unlink()
     version = datetime.now().strftime("%Y%m%d%H%M%S")
-    return {"version": version, "maj": datetime.now().strftime("%d/%m/%Y à %Hh%M"), "matieres": matieres, "enAttente": en_attente}
+    try:  # années, modules, matières ou documents rangés dans « Mes cours archivés » (chemins depuis Cours/)
+        archives = [x for x in json.loads((racine / "Cours" / "_archives.json").read_text(encoding="utf-8")) if isinstance(x, str)]
+    except (OSError, ValueError, TypeError):
+        archives = []
+    return {"version": version, "maj": datetime.now().strftime("%d/%m/%Y à %Hh%M"), "matieres": matieres, "enAttente": en_attente, "archives": archives}
 
 
 def main():

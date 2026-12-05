@@ -224,6 +224,43 @@ class Tests(unittest.TestCase):
         for mauvais in ("", "..", "a/b", "a\\b", "_cache", ".git", "C:", "x" * 81):
             self.assertFalse(serveur_appli.nom_valide(mauvais), mauvais)
 
+    def test_archiver_et_ranger_document(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Cours" / "Ingé 1" / "Maths" / "Crypto"
+            (d / "DE").mkdir(parents=True)
+            (d / "DE" / "td.pdf").write_bytes(b"%PDF")
+            (d / "_liens.json").write_text(json.dumps({"documents": {"DE/td.pdf": {"chapitre": "", "exercices": ["x"]}}}), encoding="utf-8")
+
+            def poster(route, corps, m=""):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin=route + "?m=" + m)
+                serveur_appli.traiter(h, route, racine)
+                return h.code
+
+            for chemin in ("Ingé 1", "Ingé 1/Maths", "Ingé 1/Maths/Crypto/DE/td.pdf"):
+                self.assertEqual(poster("/api/archiver", {"chemin": chemin, "archive": True}), 200, chemin)
+            self.assertEqual(poster("/api/archiver", {"chemin": "Ingé 1/Maths", "archive": False}), 200)
+            self.assertEqual(serveur_appli.lire_archives(racine), ["Ingé 1", "Ingé 1/Maths/Crypto/DE/td.pdf"])
+            for mauvais in ("..", "Ingé 1/../..", "C:/Windows", "Ingé 1/absent", "", "Ingé 1\.."):
+                self.assertEqual(poster("/api/archiver", {"chemin": mauvais, "archive": True}), 400, mauvais)
+
+            m = "Ingé 1/Maths/Crypto"
+            self.assertEqual(poster("/api/document", {"chemin": "DE/td.pdf", "chapitreNouveau": "RSA"}, m), 200)
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["documents"]["DE/td.pdf"], {"chapitre": "perso:rsa", "exercices": ["x"]})  # le reste est gardé
+            self.assertEqual(liens["chapitresPerso"], [{"id": "perso:rsa", "titre": "RSA"}])
+            for mauvais in ("../_liens.json", "DE/absent.pdf", "../../../Maths"):
+                self.assertEqual(poster("/api/document", {"chemin": mauvais, "chapitre": "a"}, m), 400, mauvais)
+
+            # Supprimer le chapitre (fusion vers « sans-chapitre ») : il quitte chapitresPerso, sa note suit.
+            self.assertEqual(poster("/api/chapitres", {"chapitres": [{"id": "sans-chapitre", "titre": "Sans chapitre", "parties": []}], "fusions": {"perso:rsa": "sans-chapitre"}}, m), 200)
+            liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["chapitresPerso"], [])
+            self.assertEqual(liens["documents"]["DE/td.pdf"]["chapitre"], "sans-chapitre")
+
+            self.assertEqual(poster("/api/supprimer-matiere", {}, "Ingé 1/Maths/.."), 400)
+
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))
 
