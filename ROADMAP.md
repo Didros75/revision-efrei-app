@@ -66,7 +66,9 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - À faire : « Imprimer en PDF » aussi pour les exercices générés et les fiches ; essai réel avec Claude (coût mesuré à la première fois).
 
 ## 8. Design
-- Maquettes rapides avec ui-ux-pro-max, puis dans Paramètres : plus de fonds (pastels, dégradés), styles de cartes, effets légers avec un interrupteur (et respect de « réduire les animations » de Windows).
+- ✅ Réglages : 4 thèmes clairs de plus (Pêche, Ciel, Rose, Sable) ; « Ambiance du fond » Uni | Pastel | Dégradé | Aurore (d'après la couleur de l'appli ; haut de page flouté) ; « Style des cartes » Plat | Arrondi | Contour | Verre ; « Effets légers » Activés | Désactivés (fondu en changeant de page, cartes et boutons qui bougent un peu au survol), toujours coupés si Windows demande de réduire les animations.
+- Pas de maquettes à part : les réglages se voient tout de suite dans l'appli. À ajuster selon ce que tu en penses.
+- ✅ Panneau Claude : boutons « Mode Prof » et « Générer un schéma » au début d'une conversation.
 
 ## 9. Tests et guide
 - Tests Playwright PC + téléphone, guide d'une page.

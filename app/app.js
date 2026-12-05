@@ -390,11 +390,15 @@
   var THEMES = [
     ['Ardoise', '#22262d', '#2c313a', '#4fc1a6'], ['Nuit marine', '#131b2e', '#1c2740', '#f2c14e'], ['Forêt', '#1b2420', '#25302b', '#8ccf9f'],
     ['Prune', '#241f2b', '#30283a', '#e6a3c8'], ['Graphite', '#17181b', '#222428', '#7aa2ff'],
-    ['Clair', '#f5f6f8', '#ffffff', '#2f5fd0'], ['Lavande', '#f3f1fa', '#ffffff', '#6a5acd'], ['Menthe', '#eef5f2', '#ffffff', '#1f7a5c']
+    ['Clair', '#f5f6f8', '#ffffff', '#2f5fd0'], ['Lavande', '#f3f1fa', '#ffffff', '#6a5acd'], ['Menthe', '#eef5f2', '#ffffff', '#1f7a5c'],
+    ['Pêche', '#fbf1ea', '#ffffff', '#c8552d'], ['Ciel', '#edf4fb', '#ffffff', '#2c6db0'], ['Rose', '#fbeff3', '#ffffff', '#b8396f'], ['Sable', '#f6f1e4', '#fffdf7', '#8a6a1f']
   ];
+  // Ambiance du fond, style des cartes, effets légers (coupés aussi par « réduire les animations » de Windows) : voir style.css.
+  var AMBIANCES = [['uni', 'Uni'], ['pastel', 'Pastel'], ['degrade', 'Dégradé'], ['aurore', 'Aurore']];
+  var STYLES_CARTES = [['plat', 'Plat'], ['arrondi', 'Arrondi'], ['contour', 'Contour'], ['verre', 'Verre']];
   var ACCENTS = [['#4fc1a6', 'Vert d’eau'], ['#6fa8ff', 'Bleu'], ['#f2c14e', 'Jaune'], ['#e98a6b', 'Corail'], ['#b39ddb', 'Lilas'], ['#1f4e9c', 'Bleu foncé']];
   function reglages() {
-    var r = lire(CLE_REG, {}), def = { taille: 1, mode: 'retourner', fond: FONDS[0][0], cases: CASES[0][0], accent: ACCENTS[0][0] };
+    var r = lire(CLE_REG, {}), def = { taille: 1, mode: 'retourner', fond: FONDS[0][0], cases: CASES[0][0], accent: ACCENTS[0][0], ambiance: 'uni', cartes: 'plat', effets: '1' };
     Object.keys(def).forEach(function (k) { if (!r[k] || (/^(fond|cases|accent)$/.test(k) && !/^#[0-9a-f]{6}$/i.test(r[k]))) r[k] = def[k]; });
     return r;
   }
@@ -412,6 +416,9 @@
     h.style.setProperty('--sur-accent', luminance(r.accent) > 0.3 ? '#11181f' : '#ffffff');
     h.setAttribute('data-clair', luminance(r.fond) > 0.4 ? '1' : '0');
     h.setAttribute('data-cases-clair', luminance(r.cases) > 0.4 ? '1' : '0');
+    h.setAttribute('data-ambiance', r.ambiance);
+    h.setAttribute('data-cartes', r.cartes);
+    h.setAttribute('data-effets', r.effets);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = r.fond;
   }
@@ -2531,6 +2538,10 @@
           '<span class="theme-nom" style="color:' + (luminance(t[1]) > 0.4 ? '#1f2633' : '#e8ebf0') + '">' + t[0] + '</span></button>';
       }).join('') + '</div><p class="info">Ou règle chaque couleur toi-même :</p>' +
       nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
+      '<h2 class="rubrique">Ambiance du fond</h2>' + choix('ambiance', AMBIANCES) +
+      '<h2 class="rubrique">Style des cartes</h2>' + choix('cartes', STYLES_CARTES) +
+      '<h2 class="rubrique">Effets légers</h2>' + choix('effets', [['1', 'Activés'], ['0', 'Désactivés']]) +
+      '<p class="info">Apparition douce des pages, cartes qui bougent un peu au survol. Toujours coupés si Windows demande de réduire les animations.</p>' +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
       (APPLI_PC ? '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Claude</h2><div class="contenu bilan" id="reg-claude"><p class="info">Chargement…</p></div>' +
@@ -2984,7 +2995,11 @@
   }
   // Retour = page précédente ; le lien « MyStudies » ramène au menu.
   retour.onclick = function () { if (history.length > 1) history.back(); else aller('#/'); };
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', function () {
+    // fondu d'arrivée seulement en changeant de page (pas quand la page se remet à jour toute seule)
+    vue.classList.add('entree'); clearTimeout(vue.tEntree); vue.tEntree = setTimeout(function () { vue.classList.remove('entree'); }, 400);
+    route();
+  });
   if (APPLI_PC) {
     vue.innerHTML = '<p class="info centre">Lecture de tes dossiers de cours…</p>';
     fetch('/api/donnees').then(function (r) { return r.json(); }).then(function (j) {

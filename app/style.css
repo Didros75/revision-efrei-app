@@ -586,3 +586,42 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .ress-nav { font-size: 28px; min-width: 40px; height: 64px; flex: none; }
 .pc-depart { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
 #pa-demande, #pa-partie { flex: 1 1 100%; width: 100%; min-width: 0; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); }
+
+/* ---------- Étape 8 : ambiance du fond, style des cartes, effets légers (Réglages) ---------- */
+:root:not([data-ambiance="uni"]) body { min-height: 100vh; background-attachment: fixed; }
+:root[data-ambiance="pastel"] body {
+  background: radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--accent) 16%, var(--papier)), transparent 60%),
+    radial-gradient(100% 70% at 100% 100%, color-mix(in srgb, var(--accent) 10%, var(--papier)), transparent 60%), var(--papier);
+  background-attachment: fixed;
+}
+:root[data-ambiance="degrade"] body {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 26%, var(--papier)) 0%, var(--papier) 55%, color-mix(in srgb, var(--accent) 12%, var(--papier)) 100%) fixed;
+}
+:root[data-ambiance="aurore"] body {
+  background: radial-gradient(40% 35% at 12% 18%, color-mix(in srgb, var(--accent) 32%, transparent), transparent 70%),
+    radial-gradient(35% 30% at 88% 28%, color-mix(in srgb, #b39ddb 26%, transparent), transparent 70%),
+    radial-gradient(45% 40% at 60% 92%, color-mix(in srgb, #6fa8ff 20%, transparent), transparent 70%), var(--papier);
+  background-attachment: fixed;
+}
+/* le haut de page et les onglets laissent voir le fond, flouté */
+:root:not([data-ambiance="uni"]) :is(header, .onglets) { background: color-mix(in srgb, var(--papier) 78%, transparent); backdrop-filter: blur(12px); }
+
+:root[data-cartes="arrondi"] :is(.grille, .contenu, .carte-mat, .formulaire, .org-chap, .dash-carte, .trouve-c) { border-radius: 16px; border-color: transparent; box-shadow: 0 6px 22px rgba(0, 0, 0, .22); }
+:root[data-clair="1"][data-cartes="arrondi"] :is(.grille, .contenu, .carte-mat, .formulaire, .org-chap, .dash-carte, .trouve-c) { box-shadow: 0 6px 22px rgba(30, 40, 60, .09); }
+:root[data-cartes="contour"] :is(.grille, .contenu, .carte-mat, .formulaire, .org-chap, .dash-carte, .trouve-c) { border: 2px solid color-mix(in srgb, var(--accent) 40%, var(--trait)); border-radius: 10px; }
+:root[data-cartes="verre"] :is(.grille, .contenu, .carte-mat, .formulaire, .org-chap, .dash-carte, .trouve-c) {
+  background: color-mix(in srgb, var(--feuille) 68%, transparent); backdrop-filter: blur(14px);
+  border: 1px solid color-mix(in srgb, var(--encre) 12%, transparent); border-radius: 14px;
+}
+
+@keyframes apparaitre { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+:root[data-effets="1"] #vue.entree > * { animation: apparaitre .22s ease-out both; }
+:root[data-effets="1"] .tuile { transition: background-color .15s, transform .15s; }
+:root[data-effets="1"] .grille > .tuile:hover, :root[data-effets="1"] .grille > * > .tuile:hover { transform: translateX(3px); }
+:root[data-effets="1"] :is(.bouton, .bouton-lien) { transition: transform .12s, box-shadow .12s, filter .12s; }
+:root[data-effets="1"] :is(.bouton, .bouton-lien):not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+:root[data-effets="1"] .onglets button { transition: color .15s, border-color .2s; }
+:root[data-effets="0"] .carte-mat:hover { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-effets="1"] :is(.tuile, .bouton, .bouton-lien, .carte-mat):hover { transform: none; }
+}
