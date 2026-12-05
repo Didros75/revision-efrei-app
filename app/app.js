@@ -277,7 +277,7 @@
         clearTimeout(minuterie);
         copier(cmd);
         bandeauClaude('<strong>Commande copiée</strong><br><code>' + esc(cmd) + '</code><br>Colle-la dans Claude (Ctrl+V) puis Entrée.' +
-          '<br><span class="info">Pour que le bouton ouvre Claude tout seul : ouvre l’appli MyStudies sur ton PC (son serveur tourne en fond). Si Chrome demande l’accès aux appareils du réseau local, clique « Autoriser ».</span>', 20000);
+          '', 20000);
       });
   });
   var contexteClaude = { m: null, cours: null, pages: [] };
@@ -1300,7 +1300,7 @@
     f.addEventListener('close', function () { f.remove(); });
     f.addEventListener('click', function (e) { if (e.target === f) f.close(); });
     function dessiner() {
-      f.innerHTML = '<h2>Modules de ' + esc(a) + '</h2><p class="info">Renomme, ajoute, retire ou change l’ordre. Un module qui a des matières ne peut pas être retiré.</p>' +
+      f.innerHTML = '<h2>Modules de ' + esc(a) + '</h2>' +
         '<div class="fm-liste">' + lignes.map(function (l, i) {
           return '<div class="fm-ligne" style="--pole:' + couleurPole(l.nom) + '"><input data-i="' + i + '" value="' + esc(l.nom) + '" maxlength="80" aria-label="Nom du module ' + (i + 1) + '">' +
             '<button class="fm-petit" data-haut="' + i + '" aria-label="Monter"' + (i ? '' : ' disabled') + '>↑</button>' +
@@ -1761,7 +1761,7 @@
         '<fieldset class="champ feuilles" id="aj-corrige-l"><legend>Elle corrige (une ou plusieurs feuilles, facultatif)</legend>' +
         (m.exercices.filter(function (e) { return e.chemin; }).map(function (e) {
           return '<label><input type="checkbox" class="aj-corrige" value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' checked' : '') + '> ' + esc(e.titre) + '</label>';
-        }).join('') || '<p class="info">Pas encore de feuille d’exercices dans cette matière : tu pourras la lier plus tard.</p>') + '</fieldset>' +
+        }).join('') || '<p class="info">Aucune feuille d’exercices.</p>') + '</fieldset>' +
         '<label class="case"><input type="checkbox" id="aj-preparer" checked> Préparer pour le mode Cours (découpage en chapitres par script, sans IA)</label>' +
         '<p class="info" id="aj-info"></p>' +
         '<div class="boutons"><button class="bouton" id="aj-ok">Ajouter</button><button class="bouton second" id="aj-non">Choisir un autre fichier</button></div>';
@@ -1774,7 +1774,7 @@
         form.querySelector('#aj-corrige-l').hidden = t !== 'correction';
         var ok = TYPES_AJOUT[i][2].split(',').some(function (e) { return f.name.toLowerCase().slice(-e.length) === e; });
         form.querySelector('#aj-info').textContent = !ok ? 'Ce type de document doit être un ' + TYPES_AJOUT[i][2].replace(/\./g, '').toUpperCase().replace(/,/g, ' ou ') + '.'
-          : t === 'onenote' ? 'Claude transcrit ton manuscrit à côté de l’original' + (pc.estimations.transcrire ? ' : ' + texteCout(pc.estimations.transcrire) + '.' : ' (coût mesuré la première fois).') : '';
+          : '';
         form.querySelector('#aj-ok').disabled = !ok;
       }
       form.querySelectorAll('[name="aj-type"]').forEach(function (r) { r.onchange = majType; });
@@ -2436,7 +2436,6 @@
       corps.insertAdjacentHTML('afterbegin', '<div class="outils-chap"><button class="bouton second" id="ajout-mes">Ajouter un cours à moi</button></div>');
       document.getElementById('ajout-mes').onclick = function () { bAjout.click(); };
     } else if (pontPossible()) corps.insertBefore(zoneMesCours(m, ''), corps.firstChild);
-    else corps.insertAdjacentHTML('afterbegin', '<p class="info">Tes notes s’ajoutent depuis ton PC (site ouvert dans Chrome, ou Menu du mod).</p>');
   }
 
   // ---------- déposer un cours à moi (PC, via le pont) : on demande à quel chapitre et à quel TP il correspond ----------
@@ -2484,7 +2483,6 @@
         '<label class="champ">Feuille d’exercices, TP ou DE corrigé dedans<select id="mc-exo"><option value="">Aucune</option>' +
         m.exercices.filter(function (e) { return e.chemin; }).map(function (e) { return '<option value="' + esc(e.chemin) + '"' + (e.chemin === sug.exo ? ' selected' : '') + '>' + esc(e.titre) + '</option>'; }).join('') +
         '</select></label>' +
-        '<p class="info">' + (sug.chap || sug.exo ? 'J’ai présélectionné d’après le nom du fichier : vérifie. ' : '') + 'Il sera rangé dans « Mes cours » de la matière, à côté du cours du prof et des exercices choisis.</p>' +
         '<div class="boutons"><button class="bouton" id="mc-ok">Ajouter</button><button class="bouton second" id="mc-non">Annuler</button></div>';
       var selChap = form.querySelector('#mc-chap');
       selChap.onchange = function () { form.querySelector('#mc-nouveau-l').hidden = selChap.value !== '__nouveau__'; };
@@ -2772,7 +2770,7 @@
     var dues = m.cartes.filter(function (c) { return estDue(c.id, s); }).length;
     var pct = maitrise(m.cartes, s);
     var html = '<div class="contenu bilan"><div class="ligne-bilan"><span>Maîtrisé</span><strong>' + pct + ' %</strong></div>' +
-      '<div class="progres"><div style="width:' + pct + '%"></div></div><div class="info">Une carte est maîtrisée quand tu la sais encore une semaine après.</div></div>' +
+      '<div class="progres"><div style="width:' + pct + '%"></div></div></div>' +
       '<div class="segment"><button data-mode="retourner"' + (mode !== 'ecrire' ? ' class="actif"' : '') + '>Retourner la carte</button>' +
       '<button data-mode="ecrire"' + (mode === 'ecrire' ? ' class="actif"' : '') + '>Écrire ma réponse</button></div>' +
       '<div class="boutons"><a class="bouton" href="#/m/' + m.id + '/revoir/*">' +
@@ -2906,7 +2904,7 @@
     function chercher() {
       try { sessionStorage.setItem('revisions-q', champ.value); } catch (e) { /* rien */ }
       var mots = sansAccent(champ.value).split(/\s+/).filter(function (x) { return x.length > 1; });
-      if (!mots.length) { res.innerHTML = '<p class="info">Cherche dans les fiches, résumés, cartes, QCM et sujets de toutes tes matières.</p>'; return; }
+      if (!mots.length) { res.innerHTML = ''; return; }
       if (!index) construireIndex();
       var trouves = index.filter(function (x) { return mots.every(function (w) { return x.cle.indexOf(w) >= 0; }); });
       res.innerHTML = '<p class="info">' + pluriel(trouves.length, 'résultat') + '</p><div class="grille">' + trouves.slice(0, 60).map(function (x) {
@@ -2948,21 +2946,19 @@
       '<h2 class="rubrique">Ambiance du fond</h2>' + choix('ambiance', AMBIANCES) +
       '<h2 class="rubrique">Style des cartes</h2>' + choix('cartes', STYLES_CARTES) +
       '<h2 class="rubrique">Effets légers</h2>' + choix('effets', [['1', 'Activés'], ['0', 'Désactivés']]) +
-      '<p class="info">Apparition douce des pages, cartes qui bougent un peu au survol. Toujours coupés si Windows demande de réduire les animations.</p>' +
       '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
       (APPLI_PC ? '<h2 class="rubrique">Dossier de tes cours</h2><div class="contenu bilan" id="reg-dossier"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Claude</h2><div class="contenu bilan" id="reg-claude"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Gemini (Google AI Studio)</h2><div class="contenu bilan" id="reg-gemini"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Appli</h2><div class="contenu bilan" id="reg-appli"><p class="info">Chargement…</p></div>' +
-        '<p class="info">Ta progression (cartes, scores des QCM) est dans tes dossiers de cours, comme pour le mod.</p>' +
         '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
-        '<h2 class="rubrique">Désinstaller</h2><div class="contenu bilan"><p class="info">Enlève l’appli de ce PC (icônes, serveur en fond, fichiers de l’appli). Tes cours et tes documents restent sur le PC, rien n’y est supprimé.</p>' +
+        '<h2 class="rubrique">Désinstaller</h2><div class="contenu bilan">' +
         '<div class="boutons"><button class="bouton danger" id="reg-desinstaller">Désinstaller l’appli</button></div></div>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
       '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
-      '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu"><p class="info">Colle ton jeton GitHub (accès à la boîte « mystudies-boite » seulement). Il reste sur ce téléphone. Les événements ajoutés arrivent sur le PC à son prochain allumage.</p>' +
+      '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu">' +
       '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p></div>' +
-      '<p class="info centre">Ta progression (cartes, scores des QCM) reste sur ce téléphone.</p>');
+      '');
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
         var v = b.dataset.v;
@@ -3013,8 +3009,7 @@
         .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.erreur); return j; });
     }
     fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (k) {
-      z.innerHTML = '<p class="info">Le dossier qui contient tes années (P1, P2…). L’appli lit et range tes cours dedans.</p>' +
-        '<div class="champs-ligne"><input type="text" id="dos-chemin" spellcheck="false" aria-label="Dossier de tes cours" value="' + esc(k.racine) + '"' + (k.force ? ' disabled' : '') + '>' +
+      z.innerHTML = '<div class="champs-ligne"><input type="text" id="dos-chemin" spellcheck="false" aria-label="Dossier de tes cours" value="' + esc(k.racine) + '"' + (k.force ? ' disabled' : '') + '>' +
         '<button class="bouton second" id="dos-parcourir"' + (k.force ? ' disabled' : '') + '>Parcourir…</button></div>' +
         '<div class="boutons"><button class="bouton second" id="dos-ok"' + (k.force ? ' disabled' : '') + '>Utiliser ce dossier</button></div>' +
         '<p class="info" id="dos-msg">' + (k.force ? 'Dossier imposé au lancement (MYSTUDIES_RACINE).' : '') + '</p>';
@@ -3058,7 +3053,7 @@
     fetch('/api/site').then(function (r) { return r.json(); }).then(function (c) {
       var enCours = c.etat === 'en-cours';
       z.innerHTML = (c.url ? '<p><a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.url) + '</a></p>' : '') +
-        '<p class="info">' + (c.maj ? 'Dernière publication : ' + esc(c.maj) : 'Jamais publié depuis ce PC.') + ' Les documents cochés « Privé » n’y sont pas.</p>' +
+        '<p class="info">' + (c.maj ? 'Dernière publication : ' + esc(c.maj) : 'Jamais publié depuis ce PC.') + '</p>' +
         (c.etat === 'fini' ? '<div class="bandeau ok">Site publié (' + esc(c.message) + '). Sur le téléphone, il se met à jour en 1 à 2 minutes.</div>' : '') +
         (c.etat === 'erreur' ? '<div class="bandeau urgent">Pas publié : ' + esc(c.message) + '</div>' : '') +
         '<div class="boutons"><button class="bouton" id="reg-publier">' + (enCours ? 'Publication en cours… (une minute environ)' : 'Publier') + '</button></div>';
@@ -3084,8 +3079,6 @@
       z.innerHTML = '<p>Qui transcrit tes manuscrits :</p><div class="segment">' + [['claude', 'Claude'], ['gemini', 'Gemini']].map(function (x) {
         return '<button data-moteur-reg="' + x[0] + '"' + (g.moteur === x[0] ? ' class="actif"' : '') + (x[0] === 'gemini' && !g.configuree ? ' disabled title="Ajoute d’abord ta clé ci-dessous"' : '') + '>' + x[1] + '</button>';
       }).join('') + '</div>' +
-        '<p class="info">Sert à transcrire tes manuscrits gratuitement, sans toucher à ta limite Claude. ' +
-        'Sur l’offre gratuite, Google peut se servir de ce que tu envoies pour améliorer ses produits.</p>' +
         (g.configuree ? '<p>Clé enregistrée (…' + esc(g.fin) + ').</p><label class="champ">Modèle<select id="gm-modele">' + g.modeles.map(function (x) {
           return '<option' + (x === g.modele ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label>' : '') +
         '<label class="champ">' + (g.configuree ? 'Remplacer la clé' : 'Ta clé (aistudio.google.com, « Get API key »)') +
@@ -3224,7 +3217,7 @@
     if (!id) {
       pcMessages.innerHTML = '<div class="pc-depart"><button class="bouton" data-pc-act="prof">Mode Prof</button>' +
         '<button class="bouton second" data-pc-act="ressource">Générer un schéma</button></div>' +
-        '<p class="info">Ou pose ta question en bas.</p>';
+        '';
       pcMessages.querySelectorAll('[data-pc-act]').forEach(function (b) { b.onclick = function () { preparerAction(b.dataset.pcAct); }; });
       majInfo();
       afficherConnexion();
@@ -3346,7 +3339,7 @@
           '<input id="pa-partie" placeholder="Laquelle ? (ex. base d’un espace vectoriel)" hidden>' : '';
       var e = pc.estimations[type === 'prof' ? 'chat-long' : type];
       pcAction.hidden = false;
-      pcAction.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong>' + (type === 'ressource' ? ' : Claude trouve lui-même la notion dans tes cours (chapitres cochés, sinon toute la matière).' : ' sur les chapitres cochés ci-dessus.') + '</p>' + (opts ? '<div class="pa-options">' + opts + '</div>' : '') +
+      pcAction.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong></p>' + (opts ? '<div class="pa-options">' + opts + '</div>' : '') +
         '<div class="pc-envoi"><span class="meta">' + (e ? texteCout(e) : 'Coût mesuré la première fois') + '</span>' +
         '<span><button class="bouton second" id="pa-annuler">Annuler</button> <button class="bouton" id="pa-lancer">Lancer</button></span></div><p class="erreur" id="pa-erreur"></p>';
       document.querySelector('.pc-perimetre').open = true;
