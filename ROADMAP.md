@@ -7,8 +7,9 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ Skill ui-ux-pro-max installé dans le projet (`.claude/skills/`, hors git).
 - Erreur 129 sur « Question ouverte » : attendre qu'elle revienne (le détail est dans `Claude_Modes/_journal-appli.txt`).
 
-## 1. Appli autonome (sans le mod)
-- Copier dans l'appli les scripts du mode Cours : `site_revision.py`, `publier_site.py`, `importer.py`, `exporter.py`, `vers_pdf.ps1`, `onenote.ps1`, le pont.
+## 1. ✅ Appli autonome (sans le mod)
+- ✅ Scripts du mode Cours copiés dans `scripts/` ; serveur propre `pont_mystudies.py` (lancé au démarrage de Windows). Le mod garde ses copies (le mode Projet s'en sert).
+- Si le pont du mod tourne encore, il charge le même code de l'appli : les deux marchent.
 - Les consignes du mode Cours (transcription, fiches, cartes, résumés, QCM, DE) sont déjà dans `claude_appli.py`.
 - Le mode Projet n'est pas touché. Décider ensuite : garder le mode Cours du mod, ou le retirer.
 - Pourquoi d'abord : les blocs suivants ne modifient alors qu'un seul code, et le partage aux amis devient possible.

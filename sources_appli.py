@@ -15,7 +15,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 
-ONENOTE_PS1 = Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts" / "onenote.ps1"
+ONENOTE_PS1 = Path(__file__).resolve().with_name("scripts") / "onenote.ps1"
 TELECHARGEMENTS = Path.home() / "Downloads"
 FORMATS = {".pdf", ".docx", ".pptx"}
 GENERIQUES = {"pagesanstitre", "untitledpage", "nouvellepage", "sanstitre", "page"}

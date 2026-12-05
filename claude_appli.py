@@ -7,6 +7,7 @@ Claude_Modes/_mesures-appli.json, pour afficher « ≈ N % de la limite 5 h » a
 """
 
 import json
+import os
 import re
 import shlex
 import statistics
@@ -15,8 +16,8 @@ import time
 import uuid
 from pathlib import Path
 
-RACINE = Path.home() / "OneDrive" / "Documents" / "Claude_Modes"
-SCRIPTS = Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts"
+RACINE = Path(os.environ.get("MYSTUDIES_RACINE") or Path.home() / "OneDrive" / "Documents" / "Claude_Modes")
+SCRIPTS = Path(__file__).resolve().with_name("scripts")
 OUTILS_LECTURE = {"Read", "Glob", "Grep", "LS"}
 OUTILS_ECRITURE = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 OUTILS_LIBRES = {"TodoWrite", "Task", "Agent"}

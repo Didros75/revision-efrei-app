@@ -23,9 +23,9 @@ if (Test-Path "$dest\.git") {
 }
 if ($LASTEXITCODE) { throw "Telechargement de l'appli rate (code $LASTEXITCODE)." }
 
-# Fenetre de l'appli (pywebview : moteur Edge WebView2 deja dans Windows) et Claude dans l'appli (claude-agent-sdk)
-py -m pip install --user --quiet --disable-pip-version-check pywebview claude-agent-sdk
-if ($LASTEXITCODE) { throw "Installation de pywebview / claude-agent-sdk ratee (code $LASTEXITCODE)." }
+# Fenetre (pywebview, moteur Edge WebView2 de Windows), Claude (claude-agent-sdk), lecture des PDF / Word / PowerPoint, export en PDF, icones du site
+py -m pip install --user --quiet --disable-pip-version-check pywebview claude-agent-sdk pypdf python-docx python-pptx markdown pillow
+if ($LASTEXITCODE) { throw "Installation des modules Python ratee (code $LASTEXITCODE)." }
 
 # Icone Bureau + menu Demarrer : pythonw = aucune console qui s'affiche
 $nom = "MyStudies"
@@ -44,17 +44,22 @@ foreach ($dossier in [Environment]::GetFolderPath('Desktop'), [Environment]::Get
     $l.Save()
 }
 
-# Le pont tourne en fond des le demarrage de Windows (script du mod, reutilise tel quel)
-$demarrage = "$env:USERPROFILE\.claude\mods\modes-cours-projet\scripts\pont_demarrage.ps1"
-if (Test-Path $demarrage) { & $demarrage | Out-Null } else { Write-Warning "Mod modes-cours-projet introuvable : pont non ajoute au demarrage." }
+# Le serveur de l'appli tourne en fond des le demarrage de Windows (remplace l'ancien pont du mod)
+$startup = [Environment]::GetFolderPath('Startup')
+Remove-Item -LiteralPath (Join-Path $startup 'Pont Revision Efrei - Claude.lnk') -ErrorAction SilentlyContinue
+$l = $w.CreateShortcut((Join-Path $startup 'MyStudies (serveur).lnk'))
+$l.TargetPath = $pythonw
+$l.Arguments = "`"$dest\pont_mystudies.py`""
+$l.WorkingDirectory = $dest
+$l.Description = 'Serveur local de MyStudies (127.0.0.1 seulement)'
+$l.Save()
 
-# Le pont garde l'ancien serveur_appli.py en memoire : on le redemarre, puis on ouvre l'appli.
-Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object CommandLine -like '*pont_claude*' |
+# Le serveur garde l'ancien code en memoire : on le redemarre (et l'ancien pont du mod), puis on ouvre l'appli.
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*pont_claude*' -or $_.CommandLine -like '*pont_mystudies*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 if ($env:REVISION_SANS_FENETRE) {
-    # Mise a jour lancee depuis l'appli : on relance seulement le pont, la fenetre deja ouverte se recharge toute seule.
-    $pont = "$env:USERPROFILE\.claude\mods\modes-cours-projet\scripts\pont_claude.py"
-    Start-Process $pythonw "`"$pont`"" -WorkingDirectory "$env:USERPROFILE\OneDrive\Documents\Claude_Modes" -WindowStyle Hidden
+    # Mise a jour lancee depuis l'appli : on relance seulement le serveur, la fenetre deja ouverte se recharge toute seule.
+    Start-Process $pythonw "`"$dest\pont_mystudies.py`"" -WorkingDirectory $dest -WindowStyle Hidden
 } else {
     Start-Process $pythonw "`"$dest\lancer.pyw`""
 }

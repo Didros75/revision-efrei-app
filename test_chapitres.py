@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts"))
+sys.path.insert(0, str(Path(__file__).with_name("scripts")))
 import site_revision as s  # noqa: E402
 
 

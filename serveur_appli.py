@@ -1,4 +1,4 @@
-"""Routes de l'appli PC, branchées dans le pont du mod (pont_claude.py) : /app/…, /api/donnees, /files/…
+"""Routes de l'appli PC, servies par pont_mystudies.py : /app/…, /api/donnees, /files/…
 
 Tout est relu dans Claude_Modes/Cours à chaque demande de /api/donnees : les fichiers restent la seule source de vérité.
 Les PDF à afficher (copies, Word/PowerPoint convertis) vont dans un cache local, refait seulement si le fichier change.
@@ -17,8 +17,8 @@ import zlib
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-sys.path.insert(0, str(Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts"))
-import site_revision  # noqa: E402  (script du mod : même lecture des dossiers que le site public)
+sys.path.insert(0, str(Path(__file__).with_name("scripts")))
+import site_revision  # noqa: E402  (même lecture des dossiers que le site public)
 import claude_appli  # noqa: E402
 import sources_appli  # noqa: E402
 

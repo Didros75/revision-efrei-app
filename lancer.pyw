@@ -16,7 +16,7 @@ import webview
 
 PORT = 47321
 ICI = Path(__file__).resolve().parent
-PONT = Path.home() / ".claude" / "mods" / "modes-cours-projet" / "scripts" / "pont_claude.py"
+PONT = ICI / "pont_mystudies.py"
 DONNEES = Path(os.environ["LOCALAPPDATA"]) / "RevisionEfrei" / "fenetre"  # progression, réglages (localStorage)
 
 
@@ -34,7 +34,7 @@ def message(texte: str):
 
 if not pont_ok():
     if not PONT.exists():
-        message(f"Le mod modes-cours-projet est introuvable :\n{PONT}")
+        message(f"Fichier de l'appli introuvable :\n{PONT}\nRelance l'installation.")
         sys.exit(1)
     subprocess.Popen([sys.executable, str(PONT)], cwd=str(PONT.parent),
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
