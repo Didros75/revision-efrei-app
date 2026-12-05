@@ -69,7 +69,7 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ Réglages : 4 thèmes clairs de plus (Pêche, Ciel, Rose, Sable) ; « Ambiance du fond » Uni | Pastel | Dégradé | Aurore (d'après la couleur de l'appli ; haut de page flouté) ; « Style des cartes » Plat | Arrondi | Contour | Verre ; « Effets légers » Activés | Désactivés (fondu en changeant de page, cartes et boutons qui bougent un peu au survol), toujours coupés si Windows demande de réduire les animations.
 - Pas de maquettes à part : les réglages se voient tout de suite dans l'appli. À ajuster selon ce que tu en penses.
 - ✅ Panneau Claude : boutons « Mode Prof » et « Générer un schéma » au début d'une conversation.
-- ✅ Clic droit sur un texte sélectionné : « Demander à l'IA » (le texte est mis entre « » dans la question), « Générer un schéma » (le texte devient la demande), « Copier ».
+- ✅ Clic droit sur un texte sélectionné : « Demander à l'IA » (le texte est mis entre « » dans la question), « Générer un schéma » (le texte devient la demande), « Copier ». Marche aussi sur les PDF (couche de texte invisible de PDF.js ; rien à sélectionner sur un scan).
 - ✅ Plus de phrase « Touche une référence… » en haut des fiches.
 
 ## 9. Tests et guide

@@ -93,6 +93,14 @@
             var cv = document.createElement('canvas');
             cv.width = vp.width; cv.height = vp.height;
             c.appendChild(cv);
+            // Texte invisible posé sur la page : on peut le sélectionner (clic droit → Demander à l'IA). Rien sur un scan.
+            var couche = document.createElement('div');
+            couche.className = 'textLayer';
+            function echelle() { c.style.setProperty('--scale-factor', c.clientWidth / base.width); }
+            echelle();
+            new ResizeObserver(echelle).observe(c);
+            c.appendChild(couche);
+            if (pdfjsLib.renderTextLayer) pdfjsLib.renderTextLayer({ textContentSource: pg.streamTextContent(), container: couche, viewport: pg.getViewport({ scale: c.clientWidth / base.width }), textDivs: [] }).promise.catch(function () {});
             return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
           });
         }
