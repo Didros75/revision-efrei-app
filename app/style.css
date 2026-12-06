@@ -530,6 +530,8 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 
 /* ---------- avancement des transcriptions ---------- */
 .barre-av { position: relative; height: 8px; margin: 6px 0 12px; border-radius: 999px; background: var(--accent-doux); overflow: hidden; }
+.trans-ligne { display: flex; align-items: center; gap: 8px; }
+.trans-ligne .barre-av { flex: 1; margin: 6px 0 12px; }
 .barre-av > div { height: 100%; border-radius: inherit; background: var(--accent); transition: width .4s ease; }
 .barre-av.indefinie > div { position: absolute; left: 0; animation: barre-va-vient 1.4s ease-in-out infinite; }
 @keyframes barre-va-vient { from { transform: translateX(-100%); } to { transform: translateX(290%); } }

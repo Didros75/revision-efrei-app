@@ -3044,7 +3044,7 @@
     var z = document.getElementById('trans-suivi');
     if (z) {
       var ici = transListe.filter(function (x) { return x.m === z.dataset.m && x.fichier === z.dataset.f; })[0];
-      z.innerHTML = !ici ? '' : ici.etat === 'en-cours' ? barreAvance(ici) + '<button class="bouton second" data-trans-annuler="' + ici.id + '">Annuler la transcription</button>'
+      z.innerHTML = !ici ? '' : ici.etat === 'en-cours' ? '<div class="trans-ligne">' + barreAvance(ici) + '<button class="icone mini" data-trans-annuler="' + ici.id + '" title="Annuler la transcription" aria-label="Annuler la transcription">✕</button></div>'
         : '<div class="bandeau urgent"><strong>Transcription coupée.</strong> ' + esc(ici.raison || '') + ' <button class="bouton second" data-trans-relancer="' + ici.id + '">Relancer</button></div>';
     }
     var boite = document.getElementById('suivi-trans');
