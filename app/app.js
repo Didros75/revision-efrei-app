@@ -614,6 +614,22 @@
     });
     var y0 = +((g.y || [])[0]), y1 = +((g.y || [])[1]);
     if (!(y1 > y0) && (g.curseurs || []).length) { y0 = x0; y1 = x1; }  // fenêtre fixe : sinon l'échelle saute quand on bouge un curseur
+    // Le point est affine en u, v, w : ses extrêmes sont aux bouts des curseurs. La fenêtre les contient tous (et l'origine), calculée avant de tracer.
+    var cs = (g.curseurs || []).slice(0, 3);
+    if (cs.length && (g.points || []).length && !(g.x || []).length) {
+      var lx = [0], ly = [0];
+      for (var bits = 0; bits < (1 << cs.length); bits++) {
+        var Q = {};
+        cs.forEach(function (c, i) { Q[c.id] = bits >> i & 1 ? +c.max : +c.min; });
+        g.points.forEach(function (p) {
+          var qx = typeof p[0] === 'string' ? compiler(p[0], Q)(0) : +p[0], qy = typeof p[1] === 'string' ? compiler(p[1], Q)(0) : +p[1];
+          if (isFinite(qx) && isFinite(qy)) { lx.push(qx); ly.push(qy); }
+        });
+      }
+      var ex = Math.max.apply(null, lx) - Math.min.apply(null, lx) || 10, ey = Math.max.apply(null, ly) - Math.min.apply(null, ly) || 10;
+      x0 = Math.min.apply(null, lx) - ex * 0.1; x1 = Math.max.apply(null, lx) + ex * 0.1;
+      y0 = Math.min.apply(null, ly) - ey * 0.1; y1 = Math.max.apply(null, ly) + ey * 0.1;
+    }
     if (!(y1 > y0)) {
       var ys = [].concat.apply([], pts.map(function (l) { return l.map(function (p) { return p[1]; }); })).filter(isFinite).sort(function (a, b) { return a - b; });
       y0 = ys.length ? ys[Math.floor(ys.length * 0.02)] : -5; y1 = ys.length ? ys[Math.ceil(ys.length * 0.98) - 1] : 5;
@@ -763,6 +779,7 @@
     });
     var res = { fonctions: fonctions, verticales: verticales, noms: nomsF.concat(nomsV), axes: [nomLisible(vars[0]), nomLisible(vars[1])], x: [-5, 5] };
     if (np) {
+      delete res.x;  // la fenêtre se règle toute seule sur les positions possibles du point
       res.curseurs = vars.slice(2).map(function (v, i) { return { id: NOMS[i + 2], nom: nomLisible(v), min: -5, max: 5, val: 0, pas: 0.1 }; });
       if (droites.length === 2) {  // deux équations : leur point commun suit les curseurs (les coordonnées sont affines en u, v, w)
         var A = droites[0], B = droites[1], det = A.a * B.b - B.a * A.b;
