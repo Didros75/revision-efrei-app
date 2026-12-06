@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 
 import claude_appli
+import latex_verif
 
 CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" / "gemini.json"
 API = "https://generativelanguage.googleapis.com/v1beta"
@@ -27,7 +28,7 @@ PAGES_PAR_LOT = 4
 CONSIGNE = r"""Tu transcris un cours MANUSCRIT (notes d'étudiant écrites à la main, exportées de OneNote en PDF) en Markdown.
 Règles strictes :
 - Recopie fidèlement ce qui est écrit, dans le même ordre, avec les mêmes titres, définitions, théorèmes, exemples et exercices. N'invente rien, ne résume pas, ne corrige pas le fond.
-- Formules en LaTeX : $…$ dans le texte, $$…$$ seules sur leur ligne. Garde exactement les notations de l'auteur.
+- Garde exactement les notations de l'auteur (indices, lettres grecques, ordre des termes). Chaque annotation (note de marge, étiquette, flèche et son texte, mot écrit à côté) est recopiée : n'en perds aucune.
 - Titres → titres Markdown ; listes → listes ; tableaux → tableaux Markdown ; schémas → refaits simplement (bloc ```mermaid, ou tableau / dessin texte).
 - Mises en évidence de l'auteur (à ne JAMAIS ignorer, elles signalent ce qui est important), notées ainsi, sans sauter de ligne à l'intérieur :
   {rouge}…{/rouge}, {bleu}…{/bleu}, {vert}…{/vert}, {orange}…{/orange}, {violet}…{/violet} pour ce qui est écrit dans une autre couleur que le reste (uniquement ces cinq noms) ;
@@ -37,10 +38,10 @@ Règles strictes :
   une ligne seule {fleche} (ou {fleche: texte écrit sur la flèche}) quand une flèche relie la ligne du dessus à celle du dessous ;
   une flèche qui relie deux éléments précis (mots, formules, morceaux de formule), droite, courbe ou en diagonale : entoure son départ de {de:N}…{/de} et son arrivée de {vers:N}…{/vers}, N = 1, 2, 3… numéroté dans tout le document ; texte écrit sur la flèche : {de:N: texte}…{/de}. L'appli dessine la flèche ;
   dans une ligne, une flèche entre deux éléments s'écrit → (ou $\Rightarrow$ dans une formule). Une flèche vers une note dans la marge : → suivi de la note, en italique.
-  Une étiquette qui désigne UN MORCEAU d'une formule (flèche vers un vecteur, une colonne, un terme) : ne l'écris pas sur une ligne à part avec {fleche} (elle ne pointerait pas au bon endroit) ; mets-la dans la formule : \underbrace{morceau}_{\text{étiquette}} (étiquette dessous) ou \overbrace{morceau}^{\text{étiquette}} (dessus) ; nom au-dessus d'une colonne ou d'un terme : \overset{x_2}{1} ; flèche sous un terme : \underset{\uparrow}{0}. Garde la position (dessus / dessous) vue sur la page.
-  Ces marques marchent autour d'une formule ({rouge}$x^2${/rouge}) comme à l'intérieur ($\begin{pmatrix} {rouge}1{/rouge} \\ 0 \end{pmatrix}$) : mets-les au plus près de ce qui est mis en évidence.
-- Dans les formules, seulement du LaTeX standard (KaTeX) : jamais \rotatebox, \hspace, \vspace, \includegraphics ni autre paquet. Une flèche qui redescend à la ligne s'écrit simplement ↳ (hors formule) ; pour séparer deux morceaux, \quad.
-- Aucune commande LaTeX hors des $…$ (pas de \qquad, \quad ni \text, \textit, \textbf dans le texte normal : italique *…*, gras **…**) ; accents écrits directement (é, è, à).
+  Ces marques marchent autour d'une formule ({rouge}$x^2${/rouge}) comme à l'intérieur : mets-les au plus près de ce qui est mis en évidence. Tout ce qui est entre deux marques tient sur UNE ligne.
+  Une flèche qui redescend à la ligne s'écrit simplement ↳ (hors formule).
+- Accents écrits directement (é, è, à), jamais en commande LaTeX.
+- """ + latex_verif.CONSIGNE_FORMULES.replace("\n", "\n  ") + r"""
 - Un passage que tu ne peux pas lire avec certitude : *[illisible]*. Un mot deviné : *[mot ?]*. Ne comble jamais un trou avec ce qui « devrait » être écrit.
 - Pas de phrase d'introduction ni de conclusion à toi : seulement la transcription."""
 
@@ -48,9 +49,10 @@ Règles strictes :
 CONSIGNE_COURS = r"""Tu convertis un cours TAPÉ (PDF d'un professeur : polycopié, diapos, TD) en Markdown fidèle, pour qu'une IA le relise plus tard sans le PDF.
 Règles strictes :
 - Recopie tout le texte, dans le même ordre, avec les mêmes titres, définitions, théorèmes, exemples, exercices et numéros. N'invente rien, ne résume pas.
-- Formules en LaTeX : $…$ dans le texte, $$…$$ seules sur leur ligne. Tableaux → tableaux Markdown. Code → blocs ```.
+- Tableaux → tableaux Markdown. Code → blocs ```.
 - Figures et schémas : une ligne *[figure : ce qu'elle montre, en une phrase]* (ou un tableau / bloc ```mermaid si c'est un graphe simple).
-- Aucune commande LaTeX hors des $…$ ; accents écrits directement. Ignore les en-têtes et pieds de page répétés (nom de l'école, numéro de page).
+- Accents écrits directement. Ignore les en-têtes et pieds de page répétés (nom de l'école, numéro de page).
+- """ + latex_verif.CONSIGNE_FORMULES.replace("\n", "\n  ") + r"""
 - Pas de phrase d'introduction ni de conclusion à toi : seulement le contenu."""
 
 
@@ -276,7 +278,17 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
             consigne = (f"Ces pages sont les pages {a} à {b} du document.\n"
                         f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
                         + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
-            t = nettoyer(generer(cle, modeles, consigne, donnees, attente, systeme, lambda m: ev({"type": "texte", "texte": m}), annule))
+            info = lambda m: ev({"type": "texte", "texte": m})  # noqa: E731
+            t, problemes = latex_verif.nettoyer(nettoyer(generer(cle, modeles, consigne, donnees, attente, systeme, info, annule)))
+            if problemes:  # ce que les règles fixes n'ont pas pu réparer : une seule nouvelle demande, avec la liste exacte des erreurs
+                info(f"Pages {a} à {b} : {len(problemes)} formule(s) à corriger, je redemande une fois.")
+                t2, problemes2 = latex_verif.nettoyer(nettoyer(generer(
+                    cle, modeles, consigne + "\nATTENTION : ta réponse précédente contenait ces erreurs de LaTeX : " + " ; ".join(problemes[:8])
+                    + ". Transcris de nouveau ces pages en les évitant (LaTeX standard KaTeX seulement).", donnees, attente, systeme, info, annule)))
+                if len(problemes2) < len(problemes):
+                    t, problemes = t2, problemes2
+            if problemes:
+                info(f"Pages {a} à {b} : {len(problemes)} formule(s) restent à vérifier ({problemes[0]}).")
             if utilises is not None:
                 utilises.add(modeles[0] if modeles else modele)
             gardes[cle_lot] = t

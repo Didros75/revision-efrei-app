@@ -16,6 +16,8 @@ import time
 import uuid
 from pathlib import Path
 
+import latex_verif
+
 _DOCS = Path.home() / "OneDrive" / "Documents"
 RACINE_DEFAUT = (_DOCS if _DOCS.is_dir() else Path.home() / "Documents") / "CoursMyStudies"
 # Réglages de ce PC (dossier des cours, prénom) : pas dans les cours, qu'ils servent justement à trouver.
@@ -43,6 +45,7 @@ def lire_racine() -> Path:
 
 RACINE = lire_racine()
 SCRIPTS = Path(__file__).resolve().with_name("scripts")
+LATEX_VERIF = Path(__file__).resolve().with_name("latex_verif.py")
 OUTILS_LECTURE = {"Read", "Glob", "Grep", "LS"}
 OUTILS_ECRITURE = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 OUTILS_LIBRES = {"TodoWrite", "Task", "Agent"}
@@ -87,8 +90,10 @@ def autorise(outil: str, entree: dict) -> str | None:
             return None
         if script == (SCRIPTS / "importer.py").resolve() and len(mots) == 4 and mots[2] == "extraire" and dans(mots[3], RACINE):
             return None
-        return (f"Seules ces commandes sont permises, sans « cd » ni « && » : py \"{SCRIPTS / 'exporter.py'}\" \"<fichier .md dans Cours>\" "
-                f"et py \"{SCRIPTS / 'importer.py'}\" extraire \"<fichier dans Cours>\".")
+        if script == LATEX_VERIF.resolve() and len(mots) == 3 and dans(mots[2], RACINE):  # répare / liste les formules d'un fichier de cours
+            return None
+        return (f"Seules ces commandes sont permises, sans « cd » ni « && » : py \"{SCRIPTS / 'exporter.py'}\" \"<fichier .md dans Cours>\", "
+                f"py \"{SCRIPTS / 'importer.py'}\" extraire \"<fichier dans Cours>\" et py \"{LATEX_VERIF}\" \"<fichier .md dans Cours>\".")
     return f"Outil « {outil} » non permis dans l'appli."
 
 
@@ -196,13 +201,16 @@ def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: 
         "- mises en évidence de l'auteur (ne jamais les ignorer, sans sauter de ligne à l'intérieur) : {rouge}…{/rouge} (ou {bleu}, {vert}, {orange}, {violet} : la couleur de l'encre) pour ce qui est écrit dans une autre couleur, "
         "{entoure}…{/entoure} pour ce qui est entouré ou encadré, {souligne}…{/souligne} pour ce qui est souligné, {coeur} devant ce qui est marqué « à apprendre » (cœur, étoile), "
         "une ligne seule {fleche} (ou {fleche: texte}) pour une flèche qui relie deux lignes ; "
-        "une flèche entre deux éléments précis (mots, formules, morceaux de formule), même courbe ou en diagonale : {de:N}départ{/de} et {vers:N}arrivée{/vers}, N = 1, 2, 3… dans tout le document, texte sur la flèche : {de:N: texte}…{/de} (l'appli la dessine) ; les marques marchent aussi dans une formule (ex. {rouge}1{/rouge} dans une matrice) ; une étiquette qui désigne un morceau de formule (vecteur, colonne, terme) va DANS la formule : \\underbrace{morceau}_{\\text{étiquette}} (dessous), \\overbrace{morceau}^{\\text{étiquette}} (dessus), \\overset{x_2}{1} (nom au-dessus d'une colonne), \\underset{\\uparrow}{0}, jamais une ligne {fleche} à part ; aucune commande LaTeX hors des $…$ (italique : *…*, gras : **…**, jamais \\textit ni \\textbf) ;\n"
-        "- tableaux → tableaux Markdown ; schémas et figures → refaits de façon similaire (bloc mermaid, ou tableau / dessin texte si mermaid ne convient pas) ; formules en LaTeX ($…$ et $$…$$) ;\n"
+        "une flèche entre deux éléments précis (mots, formules, morceaux de formule), même courbe ou en diagonale : {de:N}départ{/de} et {vers:N}arrivée{/vers}, N = 1, 2, 3… dans tout le document, texte sur la flèche : {de:N: texte}…{/de} (l'appli la dessine) ; les marques marchent aussi dans une formule (ex. {rouge}1{/rouge} dans une matrice) ; italique : *…*, gras : **…** (jamais \\textit ni \\textbf) ;\n"
+        "- tableaux → tableaux Markdown ; schémas et figures → refaits de façon similaire (bloc mermaid, ou tableau / dessin texte si mermaid ne convient pas) ;\n"
+        "- chaque annotation de l'auteur (note de marge, étiquette, flèche et son texte) est recopiée : n'en perds aucune ;\n"
+        + "- " + latex_verif.CONSIGNE_FORMULES + "\n"
         "- quand le passage reprend clairement une diapo ou une page du cours du prof, ajoute la référence « [nom du fichier du cours, p. N] » ; "
         "quand c'est la correction d'un exercice, cite l'énoncé « [nom du fichier d'exercices, p. N] » : dans l'appli, ces références ouvrent le document à côté ;\n"
         f"- pour un passage difficile à lire, appuie-toi sur le cours lié et les autres cours de la matière (dossiers _extraits de {dossier_matiere}) ; "
         "quand tu complètes ou devines, signale-le en italique entre crochets : *[complété d'après <cours>, p. N]* ; un passage vraiment illisible : *[illisible]* ;\n"
         "- en haut : « Transcription d'un cours manuscrit OneNote », la source et la date.\n"
+        f"Avant de finir : lance py \"{LATEX_VERIF}\" \"{md}\" (il répare les formules et liste ce qui reste) ; corrige toi-même chaque point listé dans le fichier, puis relance-le jusqu'à « Aucun problème ».\n"
         + (f"Ensuite : indexe la transcription comme un cours (texte que tu reliras plus tard, formules gardées) avec py \"{SCRIPTS / 'importer.py'}\" extraire \"{md}\".\n" if md == principal else "")
         + "Pour finir : seulement le nombre de pages transcrites, et les passages complétés ou illisibles."
     )

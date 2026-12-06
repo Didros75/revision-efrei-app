@@ -451,6 +451,7 @@
       morceaux.push(html);
       return '\u0000' + (morceaux.length - 1) + '\u0000';
     }
+    md = md.replace(/\\rotatebox(?:\[[^\]]*\])?\{[^{}]*\}\{\s*\$([^${}]*)\$\s*\}/g, '$1');  // « $ » imbriqués : ils couperaient la formule en deux (transcriptions anciennes)
     md = md.replace(/\$\$([\s\S]+?)\$\$/g, function (_, t) { return garder(t, true); });
     md = md.replace(/\\\[([\s\S]+?)\\\]/g, function (_, t) { return garder(t, true); });
     md = md.replace(/\\\(([\s\S]+?)\\\)/g, function (_, t) { return garder(t, false); });

@@ -33,6 +33,9 @@ class Permissions(unittest.TestCase):
         self.ok("Bash", {"command": f'py "{S / "importer.py"}" extraire "{R / "a.pdf"}"'})
         self.ok("Bash", {"command": f'py "{S / "exporter.py"}" "{R / "a.md"}"'})
         self.ok("PowerShell", {"command": f'py "{S / "exporter.py"}" "{R / "a.md"}"'})
+        self.ok("PowerShell", {"command": f'py "{c.LATEX_VERIF}" "{R / "a.md"}"'})  # vérificateur de formules
+        self.non("PowerShell", {"command": f'py "{c.LATEX_VERIF}" "{R.parent / "a.md"}"'})
+        self.non("PowerShell", {"command": f'py "{c.LATEX_VERIF}" "{R / "a.md"}" x'})
         self.non("PowerShell", {"command": "Get-ChildItem -Recurse C:/Users"})
         self.non("PowerShell", {"command": f'py "{S / "publier_site.py"}" "{R}" x'})
         for mauvais in ("rm -rf C:/", f'py "{S / "importer.py"}" x && del C:\\x', f'py "{S / "importer.py"}" > C:/x',

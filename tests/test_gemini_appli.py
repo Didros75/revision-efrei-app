@@ -70,6 +70,30 @@ class Tests(unittest.TestCase):
         self.assertLess(md.index("[[page 5]]"), md.index("E et F"))
         self.assertEqual((md.count("{de:1001}"), md.count("{vers:1001}"), md.count("{de:2001}"), md.count("{/de}")), (1, 1, 1, 2))  # flèches uniques par lot
 
+    def test_formules_reparees_et_redemandees_une_fois(self):
+        f = Path(self.t.name) / "m.pdf"
+        pdf(2, f)
+        appels = []
+
+        def faux(chemin, cle, corps=None, timeout=300):
+            appels.append(corps["contents"][0]["parts"][1]["text"])
+            if len(appels) == 1:  # réparable d'office (rotatebox + « $ » imbriqués) + une commande inventée : il faut redemander
+                t = r"[[page 1]]\n$\begin{matrix} \rotatebox{-90}{$\rightarrow$} \end{matrix}$ et $\inventee{x}$\n[[page 2]]\n{rouge}oubli".replace(r"\n", "\n")
+            else:
+                t = "[[page 1]]\n$x$\n[[page 2]]\nok"
+            return {"candidates": [{"content": {"parts": [{"text": t}]}}]}
+        g.appel = faux
+        evs = []
+        md = g.transcrire_pdf(f, "k", "gemini-x", "", evs.append)
+        self.assertEqual(len(appels), 2)
+        self.assertIn("ATTENTION", appels[1])
+        self.assertIn("inventee", appels[1])
+        self.assertIn("$x$", md)
+        self.assertNotIn("inventee", md)
+        # la consigne donne les mêmes règles de formules aux deux IA
+        self.assertIn("\\underbrace", g.CONSIGNE)
+        self.assertIn("\\rotatebox", g.CONSIGNE)  # dans la liste des interdits
+
     def test_quota_du_jour_passe_au_modele_suivant_et_s_en_souvient(self):
         f = Path(self.t.name) / "m.pdf"
         pdf(8, f)  # 2 lots
