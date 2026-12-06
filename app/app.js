@@ -427,6 +427,10 @@
   var COULEURS = { rouge: '#e5484d', bleu: '#3e8ed0', vert: '#30a46c', orange: '#f76b15', violet: '#8e4ec6', couleur: '#e5484d' };
   function marquesTex(tex) {
     return tex
+      // Commandes que KaTeX ne connaît pas (écrites par l'IA de transcription) : \rotatebox{180}{\Lsh} = la flèche ↳ ; les autres rotations, retirées ; \hspace{..}, \vspace{..} → espace.
+      .replace(/\\rotatebox(?:\[[^\]]*\])?\{[^{}]*\}\{\\Lsh\}/g, '\\text{↳}\\;')
+      .replace(/\\rotatebox(?:\[[^\]]*\])?\{[^{}]*\}\{([^{}]*)\}/g, '$1')
+      .replace(/\\[hv]space\*?\{[^{}]*\}/g, '\\quad ')
       .replace(/\{(rouge|bleu|vert|orange|violet|couleur)\}([\s\S]*?)\{\/\1\}/g, function (_, c, x) { return '\\textcolor{' + COULEURS[c] + '}{' + x + '}'; })
       .replace(/\{entoure\}([\s\S]*?)\{\/entoure\}/g, function (_, x) { return '\\boxed{' + x + '}'; })
       .replace(/\{souligne\}([\s\S]*?)\{\/souligne\}/g, function (_, x) { return '\\underline{' + x + '}'; })
@@ -451,6 +455,16 @@
     md = md.replace(/\\\[([\s\S]+?)\\\]/g, function (_, t) { return garder(t, true); });
     md = md.replace(/\\\(([\s\S]+?)\\\)/g, function (_, t) { return garder(t, false); });
     md = md.replace(/(^|[^\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$/g, function (_, a, t) { return a + garder(t, false); });
+    // LaTeX écrit SANS $ par l'IA (une ligne de formules, un \begin{cases}…\end{cases}) : rendu quand même, hors blocs de code.
+    md = md.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/).map(function (seg, n) {
+      if (n % 2) return seg;  // bloc de code : intact
+      seg = seg.replace(/\\begin\{(cases|pmatrix|bmatrix|vmatrix|matrix|array|aligned|align\*?)\}[\s\S]*?\\end\{\1\}/g, function (t) { return t.indexOf('\n') < 0 ? t : garder(t, true); });  // sur plusieurs lignes : formule en bloc
+      return seg.split('\n').map(function (l) {
+        if (/`|^ {4}/.test(l) || (l.match(/\\[a-zA-Z]+/g) || []).filter(function (c) { return !/^\\(textit|textbf|emph|textrm|mathrm|q?quad)$/.test(c); }).length < 2) return l;
+        var p = /^(\s*(?:[-*+>]|\d+[.)]|#{1,6})\s+)?([\s\S]*)$/.exec(l);
+        return (p[1] || '') + garder(p[2], false);
+      }).join('\n');
+    }).join('');
     return { md: md, remettre: function (html) { return html.replace(/\u0000(\d+)\u0000/g, function (_, i) { return morceaux[+i]; }); } };
   }
   function rendre(md, enLigne) {
