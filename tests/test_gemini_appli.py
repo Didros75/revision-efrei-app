@@ -94,6 +94,34 @@ class Tests(unittest.TestCase):
         self.assertIn("\\underbrace", g.CONSIGNE)
         self.assertIn("\\rotatebox", g.CONSIGNE)  # dans la liste des interdits
 
+    def test_fleches_verifiees_sur_les_pages(self):
+        f = Path(self.t.name) / "m.pdf"
+        pdf(1, f)
+        appels = []
+
+        def faux(chemin, cle, corps=None, timeout=300):
+            appels.append(corps["contents"][0]["parts"][1]["text"])
+            if len(appels) == 1:  # un chiffre entouré pris pour une flèche + une vraie flèche
+                t = "[[page 1]]\n{de:1}①{/de} {vers:1}(0,1,0){/vers} et {de:2}a{/de} {vers:2}b{/vers}"
+            else:
+                t = 'Voilà : [{"n": 1, "vraie": false}, {"n": 2, "vraie": true}]'
+            return {"candidates": [{"content": {"parts": [{"text": t}]}}]}
+        g.appel = faux
+        md = g.transcrire_pdf(f, "k", "gemini-x", "", lambda e: None)
+        self.assertEqual(len(appels), 2)
+        self.assertIn("n=1 : de « ① » vers « (0,1,0) »", appels[1])
+        self.assertIn("① (0,1,0)", md)  # fausse flèche : marques retirées, texte gardé
+        self.assertIn("{de:1002}a{/de}", md)  # vraie fleche gardee (numerotee par lot)
+        # réponse illisible : on garde tout
+        appels.clear()
+
+        def illisible(chemin, cle, corps=None, timeout=300):
+            appels.append(1)
+            t = "[[page 1]]\n{de:1}a{/de} {vers:1}b{/vers}" if len(appels) == 1 else "je ne sais pas"
+            return {"candidates": [{"content": {"parts": [{"text": t}]}}]}
+        g.appel = illisible
+        self.assertIn("{vers:1001}b{/vers}", g.transcrire_pdf(f, "k", "gemini-x", "", lambda e: None))
+
     def test_quota_du_jour_passe_au_modele_suivant_et_s_en_souvient(self):
         f = Path(self.t.name) / "m.pdf"
         pdf(8, f)  # 2 lots

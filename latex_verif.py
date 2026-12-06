@@ -33,7 +33,8 @@ CONSIGNE_FLECHES = r"""Flèches dessinées à la main :
 - Entre deux éléments précis (mot, formule, morceau de formule), droite, courbe ou en diagonale, dans n'importe quel sens : {de:N}départ{/de} … {vers:N}arrivée{/vers}. Texte écrit sur la flèche : {de:N: texte}départ{/de}. L'appli dessine la flèche.
 - N = 1, 2, 3… : un numéro par flèche, jamais réutilisé ; le départ et l'arrivée sont sur la même page. Plusieurs flèches qui partent du même élément : une paire de numéros par flèche, départs imbriqués ({de:1}{de:2}élément{/de}{/de}). Flèche vers une note de marge : la note est entourée de {vers:N}…{/vers}.
 - Une flèche dessinée n'est JAMAIS écrite comme un symbole (\swarrow, \searrow, \nearrow, \nwarrow, ↙ ↘ ↗ ↖, → seul) : sans {de}/{vers} elle ne pointe nulle part. Un → qui fait partie du texte (« donc → … ») s'écrit →.
-- Une flèche entre deux lignes entières, sans cible plus précise : une ligne seule {fleche} (ou {fleche: texte})."""
+- Une flèche entre deux lignes entières, sans cible plus précise : une ligne seule {fleche} (ou {fleche: texte}).
+- Une flèche = un TRAIT dessiné avec une POINTE. Ne sont PAS des flèches : un chiffre ou une lettre entourée, un cadre, un soulignement, une accolade, un tiret, une étiquette posée à côté d'un résultat. Un chiffre entouré d'un cercle s'écrit ①, ②, ③ (caractères Unicode, ① + ② pour une somme), un résultat encadré {entoure}…{/entoure}. Dans le doute : pas de flèche (une flèche inventée est pire qu'une flèche oubliée)."""
 
 _FLECHE = re.compile(r"\{(de|vers):(\d+)(?::[^{}]*)?\}|\{/(de|vers)\}")
 
@@ -76,6 +77,68 @@ def _fleches(md: str, notes: list) -> str:
         sortie.append(sub.get(m.start(), m[0]))
         pos = m.end()
     return "".join(sortie) + md[pos:]
+
+
+def _spans(md: str) -> list:
+    """Les marques de flèche fermées : [(sorte, n, ouverture, fermeture)] (ouvertures / fermetures = objets re.Match)."""
+    piles, res = {"de": [], "vers": []}, []
+    for m in _FLECHE.finditer(md):
+        if m[1]:
+            piles[m[1]].append(m)
+        elif piles[m[3]]:
+            o = piles[m[3]].pop()
+            res.append((m[3], o[2], o, m))
+    return res
+
+
+def liste_fleches(md: str) -> list[dict]:
+    """Les flèches d'un texte déjà nettoyé : [{n, de, vers}] (texte du départ et de l'arrivée), pour que l'IA vérifie chacune sur la page."""
+    sp = _spans(md)
+    arrivees = {n: md[o.end():c.start()] for k, n, o, c in sp if k == "vers"}
+    return [{"n": int(n), "de": md[o.end():c.start()].strip()[:80], "vers": arrivees[n].strip()[:80]} for k, n, o, c in sp if k == "de" and n in arrivees]
+
+
+def retirer_fleches(md: str, numeros) -> str:
+    """Retire les marques des flèches `numeros` (le texte qu'elles entouraient reste)."""
+    voulus = {str(n) for n in numeros}
+    coupes = sorted([(m.start(), m.end()) for k, n, o, c in _spans(md) if n in voulus for m in (o, c)], reverse=True)
+    for a, b in coupes:
+        md = md[:a] + md[b:]
+    return md
+
+
+def _math_dans_text(tex: str) -> str:
+    """\\text{car L_3 \\leftarrow L_3} : du calcul écrit dans \\text{} (KaTeX refuse « _ » en mode texte) → les mots de calcul sortent du \\text{}."""
+    out, i = [], 0
+    for m in re.finditer(r"\\text\{", tex):
+        if m.start() < i:
+            continue
+        prof, j = 1, m.end()
+        while j < len(tex) and prof:
+            prof += {"{": 1, "}": -1}.get(tex[j], 0) if tex[j - 1] != "\\" else 0
+            j += 1
+        if prof:
+            continue
+        contenu = tex[m.end():j - 1]
+        if not re.search(r"[_^]|\\(?!textcolor|textbf|textit|emph|text\b)[A-Za-z]+", contenu):
+            continue
+        mots = re.findall(r"\\textcolor\{[^{}]*\}\{[^{}]*\}|\{(?:rouge|bleu|vert|orange|violet|couleur|entoure|souligne)\}[\s\S]*?\{/(?:rouge|bleu|vert|orange|violet|couleur|entoure|souligne)\}|\S+", contenu)
+        calcul = [bool(re.search(r"[_^]|\\(?!textcolor|textbf|textit|emph|text\b)[A-Za-z]+", w)) for w in mots]
+        for k, w in enumerate(mots):  # « - », « = » entre deux mots de calcul : du calcul aussi
+            if not calcul[k] and re.fullmatch(r"[-+=]", w) and 0 < k < len(mots) - 1 and calcul[k - 1] and calcul[k + 1]:
+                calcul[k] = True
+        morceaux, k = [], 0
+        while k < len(mots):
+            g = [mots[k]]
+            while k + len(g) < len(mots) and calcul[k + len(g)] == calcul[k]:
+                g.append(mots[k + len(g)])
+            morceaux.append(" ".join(g) if calcul[k] else "\\text{" + " ".join(g) + "}")
+            k += len(g)
+        out.append((m.start(), j, " ".join(morceaux)))
+        i = j
+    for a, b, nouveau in reversed(out):
+        tex = tex[:a] + nouveau + tex[b:]
+    return tex
 
 
 @lru_cache(maxsize=1)
@@ -184,6 +247,7 @@ def verifier_formule(tex: str) -> tuple[str, list]:
     """Rend (formule réparée, problèmes restants)."""
     tex = _versions_ia(tex)
     tex = re.sub(r"(?<!\\)\$", "", tex)  # un $ dans une formule : texte mal découpé
+    tex = _math_dans_text(tex)
     notes: list = []
     tex = _equilibrer(tex, notes)
     for env in sorted({e for e in re.findall(r"\\begin\{([^{}]*)\}", tex) if e.rstrip("*") not in ENVIRONNEMENTS}):

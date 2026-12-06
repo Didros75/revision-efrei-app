@@ -210,7 +210,8 @@ def consigne_transcription(dossier_matiere: Path, relatif: str, chapitre_titre: 
         f"- pour un passage difficile à lire, appuie-toi sur le cours lié et les autres cours de la matière (dossiers _extraits de {dossier_matiere}) ; "
         "quand tu complètes ou devines, signale-le en italique entre crochets : *[complété d'après <cours>, p. N]* ; un passage vraiment illisible : *[illisible]* ;\n"
         "- en haut : « Transcription d'un cours manuscrit OneNote », la source et la date.\n"
-        f"Avant de finir : lance py \"{LATEX_VERIF}\" \"{md}\" (il répare les formules et liste ce qui reste) ; corrige toi-même chaque point listé dans le fichier, puis relance-le jusqu'à « Aucun problème ».\n"
+        "Avant de finir, regarde de nouveau les pages pour CHAQUE {de:N} écrit : s'il n'y a pas, sur la page, un trait dessiné avec une pointe entre ces deux éléments (un chiffre entouré, un cadre ne sont pas des flèches), retire la marque.\n"
+        f"Puis lance py \"{LATEX_VERIF}\" \"{md}\" (il répare les formules et liste ce qui reste) ; corrige toi-même chaque point listé dans le fichier, puis relance-le jusqu'à « Aucun problème ».\n"
         + (f"Ensuite : indexe la transcription comme un cours (texte que tu reliras plus tard, formules gardées) avec py \"{SCRIPTS / 'importer.py'}\" extraire \"{md}\".\n" if md == principal else "")
         + "Pour finir : seulement le nombre de pages transcrites, et les passages complétés ou illisibles."
     )
