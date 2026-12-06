@@ -661,7 +661,9 @@ def graphe_valide(g, notion: str) -> dict:
     verticales = g.get("verticales") or []
     assert 0 < len(fonctions) + len(verticales) <= 5 and len(fonctions) <= 5 and len(verticales) <= 5
     assert all(0 < len(f) <= 300 and re.fullmatch(r"[0-9a-zA-Z+\-*/^().,\s]+", f) for f in fonctions)
-    assert all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in verticales)
+    def nombre_ou_expr(v):  # un nombre, ou une expression en x, y, u, v, w (curseurs) que l'appli lira mot à mot
+        return (isinstance(v, (int, float)) and abs(v) < 1e6) or (isinstance(v, str) and 0 < len(v) <= 300 and re.fullmatch(r"[0-9a-zA-Z+\-*/^().,\s]+", v) is not None)
+    assert all(nombre_ou_expr(v) for v in verticales)
     # Jamais de « \ » dans le bloc : le texte du cours passe par le rendu des formules (\quad, \( … y sont réécrits) avant d'être lu comme du JSON.
     noms = [str(n).replace("\\", "")[:120] for n in g.get("noms") or []][:5]
     res = {"titre": "Courbe", "fonctions": fonctions, "noms": noms or ["f(x) = " + f for f in fonctions]}
@@ -675,11 +677,19 @@ def graphe_valide(g, notion: str) -> dict:
     if axes is not None:
         assert isinstance(axes, list) and len(axes) == 2 and all(isinstance(a, str) and 0 < len(a) <= 12 for a in axes)
         res["axes"] = axes
+    curseurs = g.get("curseurs") or []
+    assert isinstance(curseurs, list) and len(curseurs) <= 3
+    for i, c in enumerate(curseurs):
+        assert isinstance(c, dict) and c.get("id") == "uvw"[i] and isinstance(c.get("nom"), str)
+        nombres = [c.get(k) for k in ("min", "max", "val", "pas")]
+        assert all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in nombres) and c["min"] < c["max"] and c["min"] <= c["val"] <= c["max"] and c["pas"] > 0
+    if curseurs:
+        res["curseurs"] = [{"id": c["id"], "nom": c["nom"].replace("\\", "")[:12], "min": c["min"], "max": c["max"], "val": c["val"], "pas": c["pas"]} for c in curseurs]
     points = g.get("points") or []
     assert isinstance(points, list) and len(points) <= 10
     res["points"] = []
     for p in points:
-        assert isinstance(p, list) and len(p) in (2, 3) and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in p[:2])
+        assert isinstance(p, list) and len(p) in (2, 3) and all(nombre_ou_expr(v) for v in p[:2])
         res["points"].append(p[:2] + ([str(p[2])[:30]] if len(p) == 3 else []))
     return res
 

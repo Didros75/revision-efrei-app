@@ -540,7 +540,8 @@
   // Expression d'une courbe → fonction de x. Lecture mot à mot sur une liste fermée (jamais eval ni Function).
   var FONCS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, ln: Math.log, log: Math.log10, sqrt: Math.sqrt, abs: Math.abs,
     arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh };
-  function compiler(expr) {
+  // params : { u: 1.5, … } = valeurs des curseurs, relues à chaque appel (y, u, v, w en plus de x).
+  function compiler(expr, params) {
     var src = String(expr || '').toLowerCase().replace(/\s+/g, '').replace(/\*\*/g, '^');
     var t = src.match(/\d+(?:\.\d+)?|\.\d+|[a-z]+|[-+*\/^(),]/g) || [];
     if (!t.length || t.join('') !== src) throw new Error('expression illisible');
@@ -590,6 +591,7 @@
         prendre('('); var a = somme(); prendre(')');
         return function (y) { return g(a(y)); };
       }
+      if (params && Object.prototype.hasOwnProperty.call(params, x)) return function () { return params[x]; };
       throw new Error('« ' + x + ' » inconnu');
     }
     var f = somme();
@@ -597,9 +599,12 @@
     return f;
   }
   var COUL_COURBES = ['#3e8ed0', '#e5484d', '#30a46c', '#f76b15', '#8e4ec6'];
-  function tracerGraphe(json) {
-    var g = JSON.parse(json), L = 640, H = 400, M = 36;
-    var fs = (g.fonctions || []).slice(0, 5).map(compiler);
+  // vals : valeurs des curseurs {u: 1}, sinon celles du graphe. Un nombre ou une expression en u, v, w → nombre.
+  function tracerGraphe(json, vals) {
+    var g = JSON.parse(json), L = 640, H = 400, M = 36, P = {};
+    (g.curseurs || []).slice(0, 3).forEach(function (c) { P[c.id] = vals && vals[c.id] !== undefined ? +vals[c.id] : +c.val || 0; });
+    function nb(e) { return typeof e === 'string' ? compiler(e, P)(0) : +e; }
+    var fs = (g.fonctions || []).slice(0, 5).map(function (e) { return compiler(e, P); });
     var x0 = +((g.x || [])[0]), x1 = +((g.x || [])[1]);
     if (!(x1 > x0)) { x0 = -5; x1 = 5; }
     var pts = fs.map(function (f) {
@@ -608,6 +613,7 @@
       return l;
     });
     var y0 = +((g.y || [])[0]), y1 = +((g.y || [])[1]);
+    if (!(y1 > y0) && (g.curseurs || []).length) { y0 = x0; y1 = x1; }  // fenêtre fixe : sinon l'échelle saute quand on bouge un curseur
     if (!(y1 > y0)) {
       var ys = [].concat.apply([], pts.map(function (l) { return l.map(function (p) { return p[1]; }); })).filter(isFinite).sort(function (a, b) { return a - b; });
       y0 = ys.length ? ys[Math.floor(ys.length * 0.02)] : -5; y1 = ys.length ? ys[Math.ceil(ys.length * 0.98) - 1] : 5;
@@ -636,11 +642,13 @@
       s += '<path class="courbe" stroke="' + COUL_COURBES[j] + '" d="' + d + '"/>';
     });
     (g.verticales || []).slice(0, 5 - pts.length).forEach(function (v, j) {  // droite x = constante : pas une fonction de x
-      if (isFinite(+v)) s += '<line class="courbe" stroke="' + COUL_COURBES[pts.length + j] + '" x1="' + X(+v) + '" x2="' + X(+v) + '" y1="' + M + '" y2="' + (H - M) + '"/>';
+      v = nb(v);
+      if (isFinite(v)) s += '<line class="courbe" stroke="' + COUL_COURBES[pts.length + j] + '" x1="' + X(v) + '" x2="' + X(v) + '" y1="' + M + '" y2="' + (H - M) + '"/>';
     });
     (g.points || []).slice(0, 30).forEach(function (p) {
-      if (!isFinite(+p[0]) || !isFinite(+p[1])) return;
-      s += '<circle class="point" cx="' + X(+p[0]) + '" cy="' + Y(+p[1]) + '" r="4"/>' + (p[2] ? '<text class="etiq" x="' + (X(+p[0]) + 7) + '" y="' + (Y(+p[1]) - 7) + '">' + esc(String(p[2])) + '</text>' : '');
+      var px = nb(p[0]), py = nb(p[1]);
+      if (!isFinite(px) || !isFinite(py)) return;
+      s += '<circle class="point" cx="' + X(px) + '" cy="' + Y(py) + '" r="4"/>' + (p[2] ? '<text class="etiq" x="' + (X(px) + 7) + '" y="' + (Y(py) - 7) + '">' + esc(String(p[2])) + '</text>' : '');
     });
     s += '</g>';
     (g.noms || g.fonctions || []).slice(0, 5).forEach(function (nom, j) {
@@ -721,27 +729,51 @@
         (s.match(NOM_VAR) || []).forEach(function (n) { n = n.toLowerCase().replace(/[()]/g, ''); if (!NON_VAR.test(n) && vars.indexOf(n) < 0) vars.push(n); });
       });
     });
-    if (vars.length !== 2) return null;
+    // 2 inconnues = les axes ; les autres (jusqu'à 3) deviennent des curseurs u, v, w.
+    if (vars.length < 2 || vars.length > 5) return null;
     if (!m && !(vars.indexOf('x') >= 0 && vars.indexOf('y') >= 0)) return null;  // une équation seule : seulement en x et y (« k = n » ou « x₂ = x₄ » ne sont pas des droites à dessiner)
-    function versXY(s) { return s.replace(NOM_VAR, function (n) { n = n.toLowerCase().replace(/[()]/g, ''); return NON_VAR.test(n) ? n : vars.indexOf(n) ? 'y' : 'x'; }); }
+    var NOMS = ['x', 'y', 'u', 'v', 'w'], np = vars.length - 2;
+    function versXY(s) { return s.replace(NOM_VAR, function (n) { n = n.toLowerCase().replace(/[()]/g, ''); return NON_VAR.test(n) ? n : NOMS[vars.indexOf(n)]; }); }
     function lisible(s) { return s.replace(NOM_VAR, function (n) { n = n.toLowerCase().replace(/[()]/g, ''); return NON_VAR.test(n) ? n : nomLisible(n); }).replace(/\s*\*\s*/g, '·').replace(/\s+/g, ' ').trim(); }
     var droites = [];
     for (var j = 0; j < eqs.length; j++) {
       var expr = '(' + versXY(eqs[j][0]) + ')-(' + versXY(eqs[j][1]) + ')';
-      var ev = function (X, Y) { return compiler(expr.replace(/(^|[^a-z])y(?![a-z])/g, '$1(' + Y + ')'))(X); };
+      var P = { y: 0, u: 0, v: 0, w: 0 }, fx = null;
+      var ev = function (pt) { P.y = pt[1] || 0; P.u = pt[2] || 0; P.v = pt[3] || 0; P.w = pt[4] || 0; return fx(pt[0] || 0); };
       try {
-        var c0 = ev(0, 0), a = ev(1, 0) - c0, b = ev(0, 1) - c0;
-        if (![a, b, c0].every(isFinite) || (Math.abs(a) < 1e-12 && Math.abs(b) < 1e-12)) return null;
-        if (Math.abs(ev(2, 3) - (2 * a + 3 * b + c0)) > 1e-9 || Math.abs(ev(-1.5, 4) - (-1.5 * a + 4 * b + c0)) > 1e-9) return null;  // pas de degré 1
-        droites.push({ a: a, b: b, c: c0, nom: lisible(eqs[j][0]) + ' = ' + lisible(eqs[j][1]) });
+        fx = compiler(expr, P);
+        // expression de degré 1 dans TOUTES les inconnues : coefficients a (x), b (y), k[i] (curseurs), c0 ; vérifiés en deux autres points
+        var base = vars.map(function () { return 0; }), c0 = ev(base), co = vars.map(function (_, i) { var p = base.slice(); p[i] = 1; return ev(p) - c0; });
+        if (![c0].concat(co).every(isFinite) || (Math.abs(co[0]) < 1e-12 && Math.abs(co[1]) < 1e-12)) return null;
+        var essais = [[2, 3, -1, 0.5, 4], [-1.5, 4, 2, -3, 1]];
+        for (var t = 0; t < 2; t++) {
+          var pt = essais[t].slice(0, vars.length), att = c0;
+          pt.forEach(function (v, i) { att += co[i] * v; });
+          if (Math.abs(ev(pt) - att) > 1e-9) return null;  // pas de degré 1
+        }
+        droites.push({ a: co[0], b: co[1], k: co.slice(2), c: c0, nom: lisible(eqs[j][0]) + ' = ' + lisible(eqs[j][1]) });
       } catch (e) { return null; }
     }
     var n6 = function (v) { return String(+v.toFixed(6)); }, fonctions = [], nomsF = [], verticales = [], nomsV = [];
+    // partie qui dépend des curseurs : « -(k)*u-(k)*v » (vide sans curseur)
+    var enU = function (ks) { return ks.map(function (k, i) { return '-(' + n6(k) + ')*' + NOMS[i + 2]; }).join(''); };
     droites.forEach(function (d) {
-      if (Math.abs(d.b) > 1e-12) { fonctions.push('((' + n6(-d.c) + ')-(' + n6(d.a) + ')*x)/(' + n6(d.b) + ')'); nomsF.push(d.nom); }
-      else { verticales.push(+(-d.c / d.a).toFixed(6)); nomsV.push(d.nom); }
+      if (Math.abs(d.b) > 1e-12) { fonctions.push('((' + n6(-d.c) + ')' + enU(d.k) + '-(' + n6(d.a) + ')*x)/(' + n6(d.b) + ')'); nomsF.push(d.nom); }
+      else { verticales.push(np ? '((' + n6(-d.c) + ')' + enU(d.k) + ')/(' + n6(d.a) + ')' : +(-d.c / d.a).toFixed(6)); nomsV.push(d.nom); }
     });
     var res = { fonctions: fonctions, verticales: verticales, noms: nomsF.concat(nomsV), axes: [nomLisible(vars[0]), nomLisible(vars[1])], x: [-5, 5] };
+    if (np) {
+      res.curseurs = vars.slice(2).map(function (v, i) { return { id: NOMS[i + 2], nom: nomLisible(v), min: -5, max: 5, val: 0, pas: 0.1 }; });
+      if (droites.length === 2) {  // deux équations : leur point commun suit les curseurs (les coordonnées sont affines en u, v, w)
+        var A = droites[0], B = droites[1], det = A.a * B.b - B.a * A.b;
+        if (Math.abs(det) > 1e-12) {
+          var aff = function (c0, ks) { return '(' + n6(c0) + ks.map(function (k, i) { return '+(' + n6(k) + ')*' + NOMS[i + 2]; }).join('') + ')'; };
+          res.points = [[aff((-A.c * B.b + B.c * A.b) / det, A.k.map(function (k, i) { return (-k * B.b + B.k[i] * A.b) / det; })),
+            aff((-A.a * B.c + B.a * A.c) / det, A.k.map(function (k, i) { return (-A.a * B.k[i] + B.a * k) / det; })), 'solution']];
+        }
+      }
+      return res;
+    }
     // Point commun : première paire de droites qui se coupent, puis on vérifie que toutes y passent.
     for (var p = 0; p < droites.length; p++) {
       for (var q = p + 1; q < droites.length; q++) {
@@ -758,12 +790,34 @@
     return res;
   }
   var enleverEspaces = function (t) { return String(t || '').replace(/\s+/g, ''); };
+  // Inconnues en trop (x₃…) : un curseur chacune, le tracé se refait à chaque mouvement.
+  function curseursGraphe(div, json) {
+    var cs = (JSON.parse(json).curseurs || []).slice(0, 3);
+    if (!cs.length) return;
+    var vals = {}, boite = document.createElement('div');
+    boite.className = 'curseurs';
+    cs.forEach(function (c) { vals[c.id] = +c.val || 0; });
+    boite.innerHTML = cs.map(function (c) {
+      return '<label class="curseur"><span>' + esc(String(c.nom)) + ' = <b data-v="' + c.id + '">' + vals[c.id] + '</b></span>' +
+        '<input type="range" data-c="' + c.id + '" min="' + +c.min + '" max="' + +c.max + '" step="' + (+c.pas || 0.1) + '" value="' + vals[c.id] + '"></label>';
+    }).join('');
+    boite.addEventListener('input', function (e) {
+      var id = e.target.dataset.c;
+      if (!id) return;
+      vals[id] = +e.target.value;
+      boite.querySelector('b[data-v="' + id + '"]').textContent = vals[id];
+      var vieux = div.querySelector('svg.graphe');
+      vieux.insertAdjacentHTML('beforebegin', tracerGraphe(json, vals));
+      vieux.remove();
+    });
+    div.appendChild(boite);
+  }
   // ```graphe → courbes tracées ici ; ```svg → affiché comme une image (un SVG en image n'exécute jamais de script).
   function visuels(racine) {
     racine.querySelectorAll('code.language-graphe').forEach(function (c) {
       var div = document.createElement('div');
       div.className = 'visuel';
-      try { div.innerHTML = tracerGraphe(c.textContent); }
+      try { div.innerHTML = tracerGraphe(c.textContent); curseursGraphe(div, c.textContent); }
       catch (e) { div.innerHTML = '<p class="erreur">Graphe illisible : ' + esc(e.message) + '</p>'; }
       c.parentNode.replaceWith(div);
     });

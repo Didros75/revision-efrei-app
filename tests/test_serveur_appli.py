@@ -532,14 +532,20 @@ class Tests(unittest.TestCase):
             # Un système de droites : le graphe vient de l'appli, vérifié champ par champ ; aucun « \ » ne doit entrer dans le bloc (le rendu des formules le casserait).
             bon = {"fonctions": ["((9)-(1)*x)/(3)"], "verticales": [2], "noms": ["\\alpha + 3\\beta = 9", "x = 2"], "axes": ["α", "β"], "x": [-5, 5], "points": [[2, 1, "solution"]]}
             self.assertEqual(poster({"notion": "\\begin{cases} x=2 \\\\ y=1 \\end{cases}", "graphe": bon, "tex": True})[0], 200)
-            for mauvais in ({**bon, "fonctions": ["__import__('os')"]}, {**bon, "verticales": ["a"]}, {**bon, "axes": ["trop long pour un nom d'axe", "b"]},
-                            {**bon, "points": [["x", 1]]}, {"fonctions": [], "verticales": []}, {**bon, "x": [3, 1]}):
+            for mauvais in ({**bon, "fonctions": ["__import__('os')"]}, {**bon, "verticales": ["a$"]}, {**bon, "curseurs": [{"id": "z", "nom": "z", "min": -5, "max": 5, "val": 0, "pas": 0.1}]},
+                            {**bon, "curseurs": [{"id": "u", "nom": "z", "min": 5, "max": -5, "val": 0, "pas": 0.1}]}, {**bon, "axes": ["trop long pour un nom d'axe", "b"]},
+                            {**bon, "points": [["x;", 1]]}, {"fonctions": [], "verticales": []}, {**bon, "x": [3, 1]}):
                 self.assertEqual(poster({"notion": "ok ok", "graphe": mauvais})[0], 400, mauvais)
+            # Inconnue en trop : un curseur (u), les droites et le point en dépendent.
+            vivant = {"fonctions": ["((-7)-(-2)*u-(1)*x)/(1)"], "verticales": ["((1)-(0)*u)/(1)"], "noms": ["x₁ + x₂ - 2x₃ = -7"], "axes": ["x₁", "x₂"], "x": [-5, 5],
+                      "curseurs": [{"id": "u", "nom": "x₃", "min": -5, "max": 5, "val": 0, "pas": 0.1}], "points": [["(-8.5+(6)*u)", "(1.5+(-4)*u)", "solution"]]}
+            self.assertEqual(poster({"notion": "x_1 + x_2 - 2x_3 = -7", "graphe": vivant})[0], 200)
             fichiers = list((d / "Ressources").glob("courbe-*.md"))
-            self.assertEqual(len(fichiers), 2)
+            self.assertEqual(len(fichiers), 3)
             blocs = {r["notion"]: r["md"] for r in site_revision.matiere(d, racine / "sortie")["ressources"]}
             systeme = "\\begin{cases} x=2 \\\\ y=1 \\end{cases}"
-            self.assertEqual(sorted(blocs), sorted([systeme, "x^2 + 1"]))
+            self.assertEqual(sorted(blocs), sorted([systeme, "x^2 + 1", "x_1 + x_2 - 2x_3 = -7"]))
+            self.assertEqual(json.loads(blocs["x_1 + x_2 - 2x_3 = -7"].split("```graphe")[1].split("```")[0])["curseurs"][0]["id"], "u")
             self.assertIn('"fonctions": ["x^2+1"]', blocs["x^2 + 1"])
             graphe = blocs[systeme].split("```graphe")[1].split("```")[0]
             self.assertNotIn(chr(92), graphe)  # aucun antislash dans le bloc

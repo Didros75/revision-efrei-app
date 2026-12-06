@@ -571,6 +571,9 @@ svg.graphe .courbe { fill: none; stroke-width: 2.2; }
 svg.graphe .point { fill: var(--encre); }
 svg.graphe .etiq { fill: var(--encre); font-size: 13px; font-weight: 600; }
 svg.graphe .legende { font-size: 14px; font-weight: 700; }
+.curseurs { display: grid; gap: 8px; margin-top: 10px; }
+.curseur { display: grid; grid-template-columns: 9em 1fr; align-items: center; gap: 10px; font-size: .92em; }
+.curseur input { width: 100%; accent-color: var(--accent, currentColor); }
 a.notion-ress { color: inherit; text-decoration: underline dotted var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
 a.notion-ress:hover { color: var(--accent-texte); }
 .katex.notion-ress { cursor: pointer; border-bottom: 2px dotted var(--accent); }
