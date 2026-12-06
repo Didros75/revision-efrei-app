@@ -29,7 +29,10 @@ AUTORISES = {"data.json", "files", ".gitignore"}  # tout ce qui peut aller dans 
 
 
 def run(args, cwd=None, timeout=300, entree=None):
-    r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, input=entree)
+    try:
+        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, input=entree)
+    except subprocess.TimeoutExpired:
+        return False, f"délai dépassé ({timeout} s)"
     return r.returncode == 0, (r.stdout + r.stderr).strip()
 
 
@@ -57,21 +60,47 @@ def verifier_public(site: Path):
         raise ValueError("data.js contient des données")
 
 
+def commit_unique(d: Path, message: str, interdit, lancer=run) -> tuple[bool, str]:
+    """Un seul commit, sans historique, de tout le dossier d. Vérifie le COMMIT (pas seulement le dossier) : `interdit(chemin)` ne doit
+    rien trouver dedans, et il ne doit y avoir qu'un commit. Sans ça, un `git add` raté republierait l'ancien contenu."""
+    if not (d / ".git").exists():
+        lancer(["git", "init"], cwd=d)
+    if lancer(["git", "rev-parse", "--verify", "HEAD"], cwd=d)[0]:  # déjà des commits : on repart d'une branche vide
+        lancer(["git", "branch", "-D", "publication"], cwd=d)
+        ok, s = lancer(["git", "checkout", "--orphan", "publication"], cwd=d)
+        if not ok:
+            return False, "Git n'a pas pu repartir de zéro : " + s[-200:]
+    ok, s = lancer(["git", "add", "-A"], cwd=d)
+    if not ok:
+        return False, "git add impossible (un fichier est-il ouvert ou verrouillé ?) : " + s[-200:]
+    ok, fichiers = lancer(["git", "ls-files", "-z"], cwd=d)
+    if not ok or any(interdit(l) for l in fichiers.split("\0") if l):
+        return False, "fichier inattendu dans ce qui allait être envoyé"
+    ok, s = lancer(["git", "commit", "-m", message], cwd=d)
+    if not ok:
+        return False, "Commit impossible : " + s[-250:]
+    ok, n = lancer(["git", "rev-list", "--count", "HEAD"], cwd=d)
+    if not ok or n.strip() != "1":
+        return False, "l'historique n'est pas vide : rien n'est envoyé"
+    return True, ""
+
+
+def interdit_prive(chemin: str) -> bool:
+    return chemin.split("/")[0] not in AUTORISES
+
+
+def interdit_public(chemin: str) -> bool:
+    return chemin.split("/")[0] == "files" or chemin == "data.json"
+
+
 def pousser_prive(prive: Path, adresse: str, lancer=run) -> tuple[bool, str]:
-    """Un seul commit (sans historique) de data.json + files/ dans la branche « cours » de `adresse`, rien d'autre. La branche main n'est jamais touchée."""
+    """data.json + files/ dans la branche « cours » de `adresse`, rien d'autre. La branche main (les événements) n'est jamais touchée."""
     for f in prive.iterdir():
         if f.name not in AUTORISES and f.name != ".git":
             shutil.rmtree(f) if f.is_dir() else f.unlink()
-    if not (prive / ".git").exists():
-        lancer(["git", "init"], cwd=prive)
-    lancer(["git", "checkout", "--orphan", "cours-en-cours"], cwd=prive)
-    lancer(["git", "add", "-A"], cwd=prive)
-    ok, fichiers = lancer(["git", "ls-files", "-z"], cwd=prive)
-    if not ok or any(l.split("/")[0] not in AUTORISES for l in fichiers.split("\0") if l):
-        return False, "fichier inattendu dans le dépôt privé"
-    ok, s = lancer(["git", "commit", "-m", "Mise à jour des cours"], cwd=prive)
+    ok, s = commit_unique(prive, "Mise à jour des cours", interdit_prive, lancer)
     if not ok:
-        return False, "Commit impossible : " + s[-250:]
+        return False, s
     lancer(["git", "branch", "-D", BRANCHE], cwd=prive)
     lancer(["git", "branch", "-m", BRANCHE], cwd=prive)
     ok, s = lancer(["git", "push", adresse, f"{BRANCHE}:refs/heads/{BRANCHE}", "--force"], cwd=prive, timeout=900)
@@ -113,7 +142,9 @@ def main():
 
     # 1. Les cours, dans un dossier à part (hors OneDrive).
     PRIVE.mkdir(parents=True, exist_ok=True)
-    ok, sortie = run([sys.executable, str(Path(site_revision.__file__)), str(racine), str(PRIVE), "prive"])
+    if (site / "files").is_dir() and not (PRIVE / "files").exists():  # première fois : les PDF déjà convertis (dates gardées) ne le sont pas deux fois
+        shutil.copytree(site / "files", PRIVE / "files")
+    ok, sortie = run([sys.executable, str(Path(site_revision.__file__)), str(racine), str(PRIVE), "prive"], timeout=800)
     try:
         bilan = json.loads(sortie.splitlines()[-1])
     except Exception:
@@ -135,13 +166,9 @@ def main():
         verifier_public(site)
     except ValueError as e:
         fin(False, message=f"Site public pas envoyé : {e}")
-    if not (site / ".git").exists():
-        run(["git", "init"], cwd=site)
-    run(["git", "checkout", "--orphan", "publication"], cwd=site)
-    run(["git", "add", "-A"], cwd=site)
-    ok, s = run(["git", "commit", "-m", "Mise à jour de l'interface"], cwd=site)
+    ok, s = commit_unique(site, "Mise à jour de l'interface", interdit_public)
     if not ok:
-        fin(False, message="Commit impossible : " + s[-250:])
+        fin(False, message="Site public pas envoyé : " + s)
     run(["git", "branch", "-D", "main"], cwd=site)
     run(["git", "branch", "-m", "main"], cwd=site)
 

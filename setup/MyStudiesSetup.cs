@@ -188,7 +188,7 @@ class Assistant : Form
             using (var d = new FolderBrowserDialog { Description = "Dossier de tes cours", SelectedPath = dossier.Text })
                 if (d.ShowDialog(this) == DialogResult.OK) dossier.Text = d.SelectedPath;
         };
-        boite.Text = "Ajouter des événements depuis mon téléphone (crée le dépôt privé mystudies-boite sur mon GitHub)";
+        boite.Text = "Lire mes cours et ajouter des événements depuis mon téléphone (crée le dépôt privé mystudies-boite sur mon GitHub)";
         boite.SetBounds(22, 262, 410, 40);
         contenu.Controls.AddRange(new Control[] { lp, prenom, ld, dossier, parcourir, boite, etatGithub, boutonGithub });
 
@@ -324,7 +324,7 @@ class Assistant : Form
     void PageFin()
     {
         Entete("MyStudies est installé", "Tu le retrouves sur le Bureau et dans le menu Démarrer.\n\nPour utiliser Claude dans l'appli, connecte ton compte Claude depuis l'appli (panneau Claude)." +
-            (boite.Checked ? "\nPour le téléphone : dans l'appli, Réglages → Site public → « Créer le jeton », puis scanne le QR code." : ""));
+            (boite.Checked ? "\nPour le téléphone : dans l'appli, Réglages → Téléphone → « Créer le jeton », puis scanne le QR code." : ""));
         texte.Height = 110;
         Montrer(ouvrir);
         retour.Enabled = false;

@@ -864,6 +864,7 @@
     }).observe(vue, { childList: true, subtree: true });
   }
   // Charge data.json (branche « cours ») puis lance l'appli. Sans jeton : on le demande (collé ici, ou scanné depuis le PC).
+  var coursCharges = false;
   function demarrerPrive() {
     if (!BOITE || !lire(CLE_JETON, '')) {
       vue.innerHTML = '<div class="contenu"><h2>Ces cours sont privés</h2><p>Sur ton PC, ouvre <strong>Réglages → Téléphone</strong>, crée le jeton et clique sur « Afficher le QR code », puis scanne-le avec ce téléphone.</p>' +
@@ -880,7 +881,7 @@
     vue.innerHTML = '<p class="info centre">Chargement de tes cours…</p>';
     github('/contents/data.json?ref=cours', { headers: { Accept: 'application/vnd.github.raw+json' } })
       .then(function (r) { return r.json(); })
-      .then(function (j) { D = j; route(); chargerEvenementsBoite(); })
+      .then(function (j) { D = j; coursCharges = true; route(); chargerEvenementsBoite(); })
       .catch(function (e) {
         var pasPublie = /\(404/.test(e.message);
         vue.innerHTML = '<div class="bandeau urgent"><strong>' + (pasPublie ? 'Tes cours ne sont pas publiés, ou le jeton ne voit pas le dépôt mystudies-boite.' : 'Impossible de charger tes cours.') + '</strong><br>' +
@@ -3681,7 +3682,7 @@
   retour.onclick = function () { if (history.length > 1) history.back(); else aller('#/'); };
   window.addEventListener('hashchange', function () {
     if (prendreJeton()) { if (SITE_PRIVE) demarrerPrive(); else { chargerEvenementsBoite(); route(); } return; }
-    if (SITE_PRIVE && !D.matieres.length) return;  // cours pas encore chargés : demarrerPrive() affiche la suite
+    if (SITE_PRIVE && !coursCharges) return;  // cours pas encore chargés : demarrerPrive() affiche la suite
     // fondu d'arrivée seulement en changeant de page (pas quand la page se remet à jour toute seule)
     vue.classList.add('entree'); clearTimeout(vue.tEntree); vue.tEntree = setTimeout(function () { vue.classList.remove('entree'); }, 400);
     route();

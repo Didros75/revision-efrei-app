@@ -77,6 +77,42 @@ class TestPublier(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.verifier_public(site)
 
+    def test_commit_public_repart_de_zero_et_refuse_des_cours(self):
+        with tempfile.TemporaryDirectory() as t:
+            site = Path(t) / "_site"
+            (site / "files").mkdir(parents=True)
+            (site / "files" / "cours.pdf").write_bytes(b"%PDF")
+            git("init", "-b", "main", str(site))
+            git("add", "-A", cwd=site)
+            git("commit", "-m", "ancien site avec cours", cwd=site)
+            (site / "a.txt").write_text("2", encoding="utf-8")
+            git("add", "-A", cwd=site)
+            git("commit", "-m", "deuxieme", cwd=site)
+            p.construire_public(site, "20260101000000")
+            ok, msg = p.commit_unique(site, "interface", p.interdit_public)
+            self.assertTrue(ok, msg)
+            self.assertEqual(git("rev-list", "--count", "HEAD", cwd=site), "1")  # plus d'historique : l'ancien PDF n'y est plus
+            self.assertNotIn("files/", git("ls-files", cwd=site))
+            # Un cours qui s'est glissé dans le dossier : le commit est refusé.
+            git("checkout", "-q", "-B", "main", cwd=site)
+            (site / "files").mkdir()
+            (site / "files" / "intrus.pdf").write_bytes(b"%PDF")
+            ok, msg = p.commit_unique(site, "interface", p.interdit_public)
+            self.assertFalse(ok)
+            self.assertIn("inattendu", msg)
+
+    def test_git_add_rate_rien_n_est_envoye(self):
+        with tempfile.TemporaryDirectory() as t:
+            site = Path(t) / "_site"
+            site.mkdir()
+            (site / "a.txt").write_text("1", encoding="utf-8")
+
+            def lancer(args, cwd=None, timeout=300, entree=None):
+                return (False, "verrouillé") if args[:2] == ["git", "add"] else p.run(args, cwd=cwd, timeout=timeout, entree=entree)
+            ok, msg = p.commit_unique(site, "x", p.interdit_public, lancer)
+            self.assertFalse(ok)
+            self.assertIn("git add", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
