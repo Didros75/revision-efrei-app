@@ -511,6 +511,30 @@ class Tests(unittest.TestCase):
             finally:
                 serveur_appli.vers_corbeille = vrai
 
+    def test_courbe_devient_une_ressource(self):
+        import json, tempfile
+        import site_revision
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            d = racine / "Ingé 1" / "Maths" / "Crypto"
+            d.mkdir(parents=True)
+
+            def poster(corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", chemin="/api/courbe?m=Ingé 1/Maths/Crypto", corps=json.dumps(corps).encode())
+                serveur_appli.traiter(h, "/api/courbe", racine)
+                return h.code, h
+            code, h = poster({"notion": "x^2 + 1", "expr": "x^2+1", "tex": True})
+            self.assertEqual(code, 200)
+            for mauvais in ({"notion": "x", "expr": "x^2"}, {"notion": "ok ok", "expr": "__import__('os')"}, {"notion": "--- x", "expr": "x"},
+                            {"notion": "ok ok", "expr": "x", "x": [3, 1]}, {"notion": "ok ok"}):
+                self.assertEqual(poster(mauvais)[0], 400, mauvais)
+            self.assertEqual(poster({"notion": "x^2 + 1", "expr": "x^2+1", "tex": True})[0], 200)  # même formule : même fichier
+            fichiers = list((d / "Ressources").glob("courbe-*.md"))
+            self.assertEqual(len(fichiers), 1)
+            mat = site_revision.matiere(d, racine / "sortie")
+            self.assertEqual([(r["notion"], r["type"]) for r in mat["ressources"]], [("x^2 + 1", "graphe")])
+            self.assertIn('"fonctions": ["x^2+1"]', mat["ressources"][0]["md"])
+
     def test_evenements(self):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:

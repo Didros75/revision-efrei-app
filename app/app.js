@@ -631,6 +631,48 @@
     });
     return s + '</svg>';
   }
+  // Formule (LaTeX ou texte copié) → expression lue par compiler(). Rend '' si rien d'utilisable.
+  function texVersExpr(t) {
+    var s = String(t || '').replace(/\\(?:left|right|displaystyle)\b|\\[,;!]|\\q?quad\b/g, ' ');
+    s = s.replace(/^\s*[a-zA-Z]\w*\s*\(\s*x\s*\)\s*=\s*/, '').replace(/^\s*y\s*=\s*/, '');
+    for (var k = 0; k < 6; k++) {  // les accolades les plus profondes d'abord
+      s = s.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1))/(($2))')
+        .replace(/\\sqrt\s*\{([^{}]*)\}/g, 'sqrt($1)')
+        .replace(/\^\s*\{([^{}]*)\}/g, '^($1)');
+    }
+    s = s.replace(/\\(?:cdot|times)\b/g, '*').replace(/\\pi\b/g, 'pi').replace(/\\(sin|cos|tan|ln|log|exp|arcsin|arccos|arctan|sinh|cosh|tanh)\b/g, '$1')
+      .replace(/[{}]/g, function (c) { return c === '{' ? '(' : ')'; })
+      .replace(/²/g, '^2').replace(/³/g, '^3').replace(/[−–]/g, '-').replace(/[×·⋅]/g, '*').replace(/π/g, 'pi')
+      .replace(/√\s*\(([^()]*)\)/g, 'sqrt($1)').replace(/√\s*(\w+)/g, 'sqrt($1)');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+  // Ce qui est sélectionné peut-il devenir une courbe ? Rend {notion, expr, tex} ou null. Formules rendues (KaTeX) : on lit leur LaTeX d'origine.
+  function courbeDe(sel, texte) {
+    var cands = [];
+    if (sel && sel.rangeCount) {
+      var r = sel.getRangeAt(0), anc = r.commonAncestorContainer;
+      anc = anc.nodeType === 1 ? anc : anc.parentElement;
+      if (anc) {
+        var k = anc.closest('.katex');
+        (k ? [k] : Array.prototype.filter.call(anc.querySelectorAll('.katex'), function (e) { return r.intersectsNode(e); })).forEach(function (e) {
+          var a = e.querySelector('annotation[encoding="application/x-tex"]');
+          if (a) cands.push({ tex: a.textContent.trim(), katex: true });
+        });
+      }
+    }
+    if (!cands.length) cands.push({ tex: texte.replace(/^\$+|\$+$/g, '').trim(), katex: false });
+    for (var i = 0; i < cands.length && i < 5; i++) {
+      var c = cands[i], expr = c.tex.length <= 300 ? texVersExpr(c.tex) : '';
+      if (expr.length < 2 || !/(^|[^a-z])x([^a-z]|$)/i.test(expr)) continue;
+      try {
+        var f = compiler(expr), bons = 0;
+        for (var x = -9.5; x < 10; x++) if (isFinite(f(x))) bons++;
+        if (bons >= 3) return { notion: c.tex, expr: expr, tex: c.katex };
+      } catch (e) { /* pas une courbe */ }
+    }
+    return null;
+  }
+  var enleverEspaces = function (t) { return String(t || '').replace(/\s+/g, ''); };
   // ```graphe → courbes tracées ici ; ```svg → affiché comme une image (un SVG en image n'exécute jamais de script).
   function visuels(racine) {
     racine.querySelectorAll('code.language-graphe').forEach(function (c) {
@@ -713,11 +755,23 @@
         }
       });
     });
+    // Une formule rendue dont le LaTeX est le nom d'une ressource (courbe tracée par clic droit) devient cliquable.
+    racine.querySelectorAll('.katex').forEach(function (k) {
+      var an = k.querySelector('annotation[encoding="application/x-tex"]');
+      var tex = an ? enleverEspaces(an.textContent) : '';
+      var r = tex && m.ressources.filter(function (x) { return enleverEspaces(x.notion) === tex; })[0];
+      if (!r) return;
+      k.classList.add('notion-ress');
+      k.dataset.notion = r.notion;
+      k.title = 'Voir la courbe de cette formule';
+    });
+    if (racine._clicNotions) return;  // lierNotions peut repasser sur la même page (nouvelle courbe) : un seul écouteur
+    racine._clicNotions = true;
     racine.addEventListener('click', function (e) {
-      var a = e.target.closest && e.target.closest('a.notion-ress');
+      var a = e.target.closest && e.target.closest('a.notion-ress, .katex.notion-ress');
       if (!a) return;
       e.preventDefault();
-      ouvrirRessources(m, ressourcesDe(m, a.dataset.notion), 0);
+      ouvrirRessources(matiere(m.id) || m, ressourcesDe(matiere(m.id) || m, a.dataset.notion), 0);
     });
   }
   function diagrammes(racine) {
@@ -2345,7 +2399,7 @@
       var bi = document.getElementById('imprimer-doc');
       if (bi) bi.onclick = function () { bi.closest('details').open = false; imprimer(vue.querySelector('article.contenu')); };
       diagrammes(vue);
-      if (genre === 'fiches' || genre === 'resumes') lierNotions(vue.querySelector('article.contenu'), m);
+      lierNotions(vue.querySelector('article.contenu'), m);
       var bc = document.getElementById('voir-corrige');
       if (bc) bc.onclick = function () {
         var art = document.getElementById('corrige');
@@ -3584,14 +3638,34 @@
   menuIA.className = 'menu-ia';
   menuIA.hidden = true;
   menuIA.setAttribute('role', 'menu');
-  menuIA.innerHTML = '<button role="menuitem" data-ia="question">Demander à l’IA</button><button role="menuitem" data-ia="ressource">Générer un schéma</button><button role="menuitem" data-ia="copier">Copier</button>';
+  menuIA.innerHTML = '<button role="menuitem" data-ia="question">Demander à l’IA</button><button role="menuitem" data-ia="courbe" hidden>Tracer la courbe</button><button role="menuitem" data-ia="ressource">Générer un schéma</button><button role="menuitem" data-ia="copier">Copier</button>';
   document.body.appendChild(menuIA);
   function fermerMenuIA() { menuIA.hidden = true; }
+  function matiereDePage() { var p = morceaux(); return p[0] === 'm' ? matiere(p[1]) : null; }
+  // Clic droit → « Tracer la courbe » : la formule devient une ressource (Ressources/courbe-….md, 0 token) ; elle se lie toute seule dans les textes.
+  function tracerCourbe(c) {
+    var m = matiereDePage();
+    if (!m) return;
+    fetch('/api/courbe?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) throw new Error(j.erreur);
+        return rechargerDonnees(true).then(function () {
+          var m2 = matiere(m.id) || m, r = (m2.ressources || []).filter(function (x) { return x.chemin === j.chemin; });
+          document.querySelectorAll('article.contenu').forEach(function (a) { lierNotions(a, m2); });  // la formule devient un lien sans redessiner la page
+          if (r.length) ouvrirRessources(m2, r, 0);
+        });
+      })
+      .catch(function (err) { bandeauClaude('<strong>Courbe pas créée</strong><br>' + esc(err.message), 6000); });
+  }
   document.addEventListener('contextmenu', function (e) {
     var sel = window.getSelection(), texte = sel ? sel.toString().trim() : '';
     if (!APPLI_PC || !texte || !D.matieres.length || e.target.closest('input, textarea, .menu-ia')) return fermerMenuIA();
     e.preventDefault();
     menuIA.dataset.texte = texte.slice(0, 1500);
+    var courbe = matiereDePage() && courbeDe(sel, texte);  // proposé seulement si la sélection est une fonction de x
+    menuIA.dataset.courbe = courbe ? JSON.stringify(courbe) : '';
+    menuIA.querySelector('[data-ia="courbe"]').hidden = !courbe;
     menuIA.hidden = false;
     menuIA.style.left = Math.min(e.clientX, window.innerWidth - menuIA.offsetWidth - 8) + 'px';
     menuIA.style.top = Math.min(e.clientY, window.innerHeight - menuIA.offsetHeight - 8) + 'px';
@@ -3602,6 +3676,7 @@
     if (!b) return;
     fermerMenuIA();
     if (b.dataset.ia === 'copier') return copier(texte);
+    if (b.dataset.ia === 'courbe') return tracerCourbe(JSON.parse(menuIA.dataset.courbe));
     if (b.dataset.ia === 'ressource') return preparerAction('ressource', texte);
     ouvrirClaude().then(function () { pcTexte.value = '« ' + texte + ' »\n\n'; pcTexte.focus(); pcTexte.setSelectionRange(pcTexte.value.length, pcTexte.value.length); });
   });

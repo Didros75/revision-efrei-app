@@ -573,6 +573,8 @@ svg.graphe .etiq { fill: var(--encre); font-size: 13px; font-weight: 600; }
 svg.graphe .legende { font-size: 14px; font-weight: 700; }
 a.notion-ress { color: inherit; text-decoration: underline dotted var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
 a.notion-ress:hover { color: var(--accent-texte); }
+.katex.notion-ress { cursor: pointer; border-bottom: 2px dotted var(--accent); }
+.katex.notion-ress:hover { color: var(--accent-texte); }
 .fenetre-ress { width: min(860px, 94vw); max-height: 90vh; padding: 0; border: 1px solid var(--trait); border-radius: 14px; background: var(--papier); color: var(--encre); }
 .fenetre-ress::backdrop { background: rgba(10, 14, 22, .55); }
 .ress-haut { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--trait); }

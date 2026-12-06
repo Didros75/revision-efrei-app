@@ -647,6 +647,33 @@ def vers_corbeille(fichiers: list[Path]) -> bool:
     return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.fAnyOperationsAborted
 
 
+def enregistrer_courbe(h, racine: Path):
+    """POST /api/courbe?m=, corps {notion, expr, tex?: bool, x?: [a, b]}. Une formule sélectionnée devient la ressource Ressources/courbe-<empreinte>.md
+    (bloc ```graphe, tracé par l'appli : aucun token). La notion = le texte de la formule : c'est elle qui devient un lien dans les cours."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    taille = int(h.headers.get("Content-Length") or 0)
+    try:
+        corps = json.loads(h.rfile.read(taille)) if d and 0 < taille <= 5_000 else None
+        notion = " ".join(str(corps["notion"]).split()).strip('"')
+        expr = str(corps["expr"]).strip()
+        assert 2 < len(notion) <= 300 and not notion.startswith("---") and 0 < len(expr) <= 300 and re.fullmatch(r"[0-9a-zA-Z+\-*/^().,\s]+", expr)
+        x = corps.get("x")
+        if x is not None:
+            assert isinstance(x, list) and len(x) == 2 and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in x) and x[0] < x[1]
+    except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
+        return 400, {"ok": False, "erreur": "formule refusée"}
+    graphe = {"titre": notion, "fonctions": [expr], "noms": ["f(x) = " + expr]}
+    if x:
+        graphe["x"] = x
+    rel = f"Ressources/courbe-{zlib.crc32((notion + chr(0) + expr).encode('utf-8')):08x}.md"
+    with _verrou:
+        (d / "Ressources").mkdir(exist_ok=True)
+        formule = f"${notion}$\n\n" if corps.get("tex") is True else ""
+        contenu = f"---\nnotion: {notion}\ntype: graphe\n---\n# Courbe\n\n{formule}```graphe\n{json.dumps(graphe, ensure_ascii=False)}\n```\n"
+        (d / rel).write_text(contenu, encoding="utf-8")
+    return 200, {"ok": True, "chemin": rel}
+
+
 def corbeille(h, racine: Path):
     """POST /api/corbeille?m=, corps {fichiers: [chemins dans la matière]}. Retire aussi leurs liens dans _liens.json."""
     d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
@@ -1219,8 +1246,8 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/modules", "/api/semestre") and h.command == "POST":
-        code, rep = {"/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/modules", "/api/semestre", "/api/courbe") and h.command == "POST":
+        code, rep = {"/api/courbe": enregistrer_courbe, "/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
                      "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":
