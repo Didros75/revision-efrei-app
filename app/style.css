@@ -829,6 +829,11 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .aj-ligne .aj-n { grid-column: 2 / 4; }
 @media (max-width: 640px) { .aj-ligne { grid-template-columns: 1fr; } .aj-ligne .aj-n { grid-column: auto; } }
 .depot[hidden] + .info { display: none; }
+.copiable { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.copiable code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 6px 8px; background: var(--feuille); border: 1px solid var(--trait); border-radius: 6px; font-size: .85em; }
+.etapes { padding-left: 1.3em; display: grid; gap: 8px; }
+.tuile-reg { margin-top: 14px; }
+.tuile-reg summary { cursor: pointer; }
 .qr { display: inline-block; margin-top: 14px; background: #fff; padding: 8px; border-radius: 8px; width: 240px; max-width: 100%; }
 .qr svg { display: block; width: 100%; height: auto; }
 .prep { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: var(--doux); }

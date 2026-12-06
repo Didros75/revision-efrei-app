@@ -3687,6 +3687,27 @@
         '<p class="info">Scanne-le avec l’appareil photo du téléphone : le site s’ouvre et garde le jeton.</p>';
     }).catch(function () { zone.innerHTML = '<p class="info">Le générateur de QR code n’a pas pu se charger.</p>'; });
   }
+  // Raccourci iPhone : ajouter un événement depuis l'écran verrouillé. Le raccourci fait ce que fait le « + » du site : il dépose evenements/<id>.json dans la boîte privée.
+  function raccourciIphone(urlSite) {
+    var compte = (/^https?:\/\/([a-z0-9-]+)\.github\.io/i.exec(urlSite) || [])[1] || '<ton compte GitHub>';
+    function bloc(t) { return '<div class="copiable"><code>' + esc(t) + '</code><button class="bouton second" data-copie>Copier</button></div>'; }
+    return '<details class="tuile-reg"><summary><h3 style="display:inline">Raccourci iPhone : ajouter un événement depuis l’écran verrouillé</h3></summary>' +
+      '<p class="info">Dans l’appli Raccourcis de l’iPhone (iOS 16 ou plus). Le jeton du téléphone (celui de l’étape 1) est écrit dans le raccourci : ne le partage pas.</p>' +
+      '<ol class="etapes">' +
+      '<li>Nouveau raccourci, nommé par exemple « Contrôle ».</li>' +
+      '<li>Action <strong>Demander une saisie</strong> (type Texte), question « Titre ? ».</li>' +
+      '<li>Action <strong>Demander une saisie</strong> (type Date), question « Date ? ».</li>' +
+      '<li>Action <strong>Formater la date</strong> sur la date saisie : format <em>Personnalisé</em>, ' + bloc('yyyy-MM-dd') + '</li>' +
+      '<li>Action <strong>Texte</strong> avec ce modèle ; remplace TITRE par la variable du titre et DATE par la date formatée (pas de guillemets dans le titre). Types possibles : ' + TYPES_EVT.map(esc).join(', ') + '.' +
+        bloc('{"titre":"TITRE","type":"Contrôle de cours","date":"DATE","heure":""}') + '</li>' +
+      '<li>Action <strong>Encoder</strong> ce texte (Encoder en <em>Base64</em>, sans retours à la ligne).</li>' +
+      '<li>Action <strong>Date actuelle</strong>, puis <strong>Formater la date</strong> en <em>Personnalisé</em> : ' + bloc('yyyyMMddHHmmss') + '</li>' +
+      '<li>Action <strong>Obtenir le contenu de l’URL</strong>. URL (remplace ID par cette dernière date formatée) :' + bloc('https://api.github.com/repos/' + compte + '/mystudies-boite/contents/evenements/iphone-ID.json') +
+        'Méthode <strong>PUT</strong>. En-têtes : <code>Authorization</code> = <code>Bearer </code> suivi de ton jeton <code>github_pat_…</code>, et <code>Accept</code> = <code>application/vnd.github+json</code>. ' +
+        'Corps de la requête : <strong>JSON</strong>, deux champs Texte : <code>message</code> = <code>Événement</code> et <code>content</code> = le texte encodé en Base64.</li>' +
+      '<li>Écran verrouillé : appui long sur l’écran → Personnaliser → Verrouillé → ajoute un widget <strong>Raccourcis</strong> et choisis ce raccourci. Ou bouton Action / Centre de contrôle (iOS 18).</li>' +
+      '</ol><p class="info">Le PC range l’événement dans les 5 minutes (il doit être allumé), puis il apparaît dans « À venir ». iOS peut demander de déverrouiller le téléphone avant l’envoi.</p></details>';
+  }
   // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
   function reglageSite() {
     var z = document.getElementById('reg-site');
@@ -3702,7 +3723,13 @@
           '<div class="boutons"><a class="bouton second" href="' + LIEN_JETON + '" target="_blank" rel="noopener">1. Créer le jeton sur GitHub</a></div>' +
           '<p class="info">Sur GitHub : « Only select repositories » → mystudies-boite, puis « Generate token », et copie-le.</p>' +
           '<div class="champs-ligne"><input type="password" id="tel-jeton" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Jeton GitHub du téléphone">' +
-          '<button class="bouton second" id="tel-qr">2. Afficher le QR code</button></div><div id="tel-qr-zone"></div>' : '');
+          '<button class="bouton second" id="tel-qr">2. Afficher le QR code</button></div><div id="tel-qr-zone"></div>' + raccourciIphone(c.url) : '');
+      z.querySelectorAll('[data-copie]').forEach(function (b) {
+        b.onclick = function () {
+          var t = b.parentElement.querySelector('code').textContent;
+          (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = 'Copié'; }).catch(function () { b.textContent = 'Sélectionne et copie à la main'; });
+        };
+      });
       if (c.url) document.getElementById('tel-qr').onclick = function () {
         var jeton = document.getElementById('tel-jeton').value.trim(), zone = document.getElementById('tel-qr-zone');
         if (!/^github_pat_\w{20,}$/.test(jeton)) { qrJeton(c.url, jeton, zone); return; }  // message « colle le jeton complet »
