@@ -799,12 +799,16 @@
   BOITE = BOITE ? BOITE + '/mystudies-boite' : '';
   var CLE_JETON = 'mystudies-jeton-boite', CLE_ATTENTE = 'mystudies-evt-attente';
   // QR code du PC : <site>#jeton=… → on garde le jeton sur ce téléphone et on l'efface de l'adresse.
-  var jetonQr = /^#jeton=([^&]+)/.exec(location.hash);
-  if (jetonQr && !APPLI_PC) {
-    ecrire(CLE_JETON, decodeURIComponent(jetonQr[1]));
+  // Appelé au chargement ET quand l'adresse change : si le site était déjà ouvert, le scan ne recharge pas la page.
+  function prendreJeton() {
+    var j = /^#jeton=([^&]+)/.exec(location.hash);
+    if (!j || APPLI_PC) return false;
+    ecrire(CLE_JETON, decodeURIComponent(j[1]));
     history.replaceState(null, '', location.pathname + location.search + '#/');
     setTimeout(function () { bandeauClaude('<strong>Jeton enregistré</strong><br>Le + apparaît dans « À venir ».', 8000); }, 500);
+    return true;
   }
+  prendreJeton();
   function peutAjouterEvt() { return APPLI_PC || !!(BOITE && lire(CLE_JETON, '')); }
   function github(chemin, options) {
     options = options || {};
@@ -3594,6 +3598,7 @@
   // Retour = page précédente ; le lien « MyStudies » ramène au menu.
   retour.onclick = function () { if (history.length > 1) history.back(); else aller('#/'); };
   window.addEventListener('hashchange', function () {
+    if (prendreJeton()) { chargerEvenementsBoite(); route(); return; }
     // fondu d'arrivée seulement en changeant de page (pas quand la page se remet à jour toute seule)
     vue.classList.add('entree'); clearTimeout(vue.tEntree); vue.tEntree = setTimeout(function () { vue.classList.remove('entree'); }, 400);
     route();
