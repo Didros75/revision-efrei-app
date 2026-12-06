@@ -706,21 +706,51 @@
     }
     if (!cands.length) cands.push({ tex: texte.replace(/^\$+|\$+$/g, '').trim(), katex: false });
     for (var i = 0; i < cands.length && i < 5; i++) {
-      var c = cands[i];
+      var c = cands[i], notion = c.tex;
       if (c.tex.length > 300) continue;
+      c = { tex: chaine(c.tex), katex: c.katex };  // x = 2x + 3 + 2x = 4x + 3 : on garde x = 4x + 3
       // « x ↦ exp(x) » : la fonction exp(x).
       var expr = texVersExpr(c.tex.replace(/^\s*(?:[a-zA-Z]\s*:\s*)?x\s*(?:\\mapsto|↦)\s*/, ''));
       if (expr.length >= 2 && /(^|[^a-z])x([^a-z]|$)/i.test(expr)) {
         try {
           var f = compiler(expr), bons = 0;
           for (var x = -9.5; x < 10; x++) if (isFinite(f(x))) bons++;
-          if (bons >= 3) return { notion: c.tex, tex: c.katex, libelle: 'Tracer la courbe', graphe: { titre: c.tex, fonctions: [expr], noms: ['f(x) = ' + expr] } };
+          if (bons >= 3) return { notion: notion, tex: c.katex, libelle: 'Tracer la courbe', graphe: { titre: c.tex, fonctions: [expr], noms: ['f(x) = ' + expr] } };
         } catch (e) { /* pas une fonction de x : peut-être des droites */ }
       }
-      var d = droitesDe(c.tex);
-      if (d) return { notion: c.tex, tex: c.katex, libelle: d.fonctions.length + d.verticales.length > 1 ? 'Tracer les droites' : 'Tracer la droite', graphe: Object.assign({ titre: c.tex }, d) };
+      var d = droitesDe(c.tex) || egaliteEnX(c.tex);
+      if (d) return { notion: notion, tex: c.katex, libelle: d.libelle || (d.fonctions.length + d.verticales.length > 1 ? 'Tracer les droites' : 'Tracer la droite'), graphe: Object.assign({ titre: c.tex }, d, { libelle: undefined }) };
     }
     return null;
+  }
+  // Calcul écrit à la suite (a = b = c = d) : on garde « a = d », la première et la dernière partie. Les systèmes \begin{cases} se lisent ligne par ligne.
+  function chaine(t) {
+    if (/\\begin/.test(t)) return t;
+    var p = t.split('=');
+    return p.length > 2 ? p[0] + '=' + p[p.length - 1] : t;
+  }
+  // x = 4x + 3 (une seule inconnue, x) : chaque côté est une courbe, et là où elles se croisent, c'est la solution.
+  function egaliteEnX(tex) {
+    var p = tex.split('=');
+    if (p.length !== 2 || /\\(?:iff|Rightarrow|Leftrightarrow|in|text|begin|left|ldots|dots|sum|leq?|geq?|neq)\b|[<>≤≥]/.test(tex)) return null;
+    var e = p.map(texVersExpr), f, g;
+    if (e.join('').length < 4 || !/(^|[^a-z])x([^a-z]|$)/.test(e.join(' '))) return null;
+    try { f = compiler(e[0]); g = compiler(e[1]); } catch (err) { return null; }
+    var racines = [], h = function (x) { return f(x) - g(x); }, pas = 0.05, a = -20, ha = h(a);
+    for (var x = a + pas; x <= 20 && racines.length < 5; x += pas) {
+      var hx = h(x);
+      if (isFinite(ha) && isFinite(hx) && ha * hx <= 0 && !(ha === 0 && hx === 0)) {
+        var lo = x - pas, hi = x;
+        for (var k = 0; k < 50; k++) { var mi = (lo + hi) / 2; if (h(lo) * h(mi) <= 0) hi = mi; else lo = mi; }
+        var r = +((lo + hi) / 2).toFixed(6);
+        if (Math.abs(h(r)) < 1e-6 * (1 + Math.abs(f(r))) && isFinite(f(r)) && (!racines.length || r - racines[racines.length - 1] > 1e-3)) racines.push(r);
+      }
+      ha = hx;
+    }
+    var res = { libelle: 'Tracer les deux côtés', fonctions: [e[0], e[1]], noms: [e[0], e[1]], x: [Math.min(-5, Math.floor(Math.min.apply(null, racines) - 3)), Math.max(5, Math.ceil(Math.max.apply(null, racines) + 3))] };
+    if (!racines.length) { res.x = [-5, 5]; return res; }
+    res.points = racines.map(function (r) { return [r, +f(r).toFixed(6), 'x = ' + r]; });
+    return res;
   }
   // Équations à DEUX inconnues, de degré 1 (x + 2y = 3 ; un système \begin{cases}…\end{cases} en α, β ; x_1, x_2…) : chaque équation est une droite, et si toutes se
   // coupent au même point, c'est la solution. 3 inconnues ou plus (plans, espaces) : pas de dessin à plat, rien n'est proposé.
@@ -737,6 +767,7 @@
     for (var i = 0; i < lignes.length; i++) {
       if (/\\(?:iff|Rightarrow|Leftrightarrow|mapsto|in|text|begin|left|ldots|dots|sum|leq?|geq?|neq)\b|[<>≤≥]/.test(lignes[i])) return null;
       var gd = lignes[i].replace(/\\(alpha|beta|gamma|delta|lambda|mu|theta|rho|sigma)\b/g, ' $1 ').split('=');
+      if (gd.length > 2) gd = [gd[0], gd[gd.length - 1]];  // calcul à la suite : première et dernière partie
       if (gd.length !== 2) return null;
       eqs.push(gd.map(texVersExpr));
     }
