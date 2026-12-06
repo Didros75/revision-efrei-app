@@ -827,8 +827,12 @@
     var j = /^#jeton=([^&]+)/.exec(location.hash);
     if (!j || APPLI_PC) return false;
     ecrire(CLE_JETON, decodeURIComponent(j[1]));
+    // Copié aussi dans le presse-papiers pour l'icône de l'écran d'accueil. iOS veut un geste de l'utilisateur : sinon, au premier toucher.
+    var jeton = decodeURIComponent(j[1]);
+    function copier() { return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(jeton) : Promise.reject(); }
+    copier().catch(function () { document.addEventListener('pointerdown', function une() { document.removeEventListener('pointerdown', une); copier().catch(function () {}); }); });
     history.replaceState(null, '', location.pathname + location.search + '#/');
-    setTimeout(function () { bandeauClaude('<strong>Jeton enregistré</strong><br>Le + apparaît dans « À venir ». Icône de l’écran d’accueil (iPhone) : Réglages → « Copier le jeton ».', 12000); }, 500);
+    setTimeout(function () { bandeauClaude('<strong>Jeton enregistré</strong><br>Le + apparaît dans « À venir ». Il est aussi copié : une fois l’icône ajoutée à l’écran d’accueil, ouvre-la et touche « Coller le jeton ».', 12000); }, 500);
     return true;
   }
   prendreJeton();
