@@ -70,6 +70,61 @@ class Tests(unittest.TestCase):
         self.assertLess(md.index("[[page 5]]"), md.index("E et F"))
         self.assertEqual((md.count("{de:1001}"), md.count("{vers:1001}"), md.count("{de:2001}"), md.count("{/de}")), (1, 1, 1, 2))  # flèches uniques par lot
 
+    def test_quota_du_jour_passe_au_modele_suivant_et_s_en_souvient(self):
+        f = Path(self.t.name) / "m.pdf"
+        pdf(8, f)  # 2 lots
+        vus, messages = [], []
+
+        def faux(chemin, cle, corps=None, timeout=300):
+            vus.append(chemin)
+            if "gros" in chemin:
+                raise g.ErreurGemini("429 Quota exceeded for metric: GenerateRequestsPerDay")
+            return {"candidates": [{"content": {"parts": [{"text": "[[page 1]]\n[[page 2]]\n[[page 3]]\n[[page 4]]\n[[page 5]]\n[[page 6]]\n[[page 7]]\n[[page 8]]"}]}}]}
+        g.appel = faux
+        utilises = set()
+        g.transcrire_pdf(f, "k", "gros", "", messages.append, lambda s: None, rechange=["petit", "gros"], utilises=utilises)
+        self.assertEqual([v.split("/")[1].split(":")[0] for v in vus], ["gros", "petit", "petit"])  # « gros » n'est pas retenté au 2e lot
+        self.assertEqual(utilises, {"petit"})
+        self.assertTrue(any("petit" in str(m.get("texte")) for m in messages))
+
+    def test_lots_finis_gardes_apres_une_panne(self):
+        f = Path(self.t.name) / "m.pdf"
+        pdf(8, f)
+        appels = []
+
+        def faux(chemin, cle, corps=None, timeout=300):
+            appels.append(1)
+            if len(appels) >= 2:
+                raise g.ErreurGemini("pas de réponse de Google (timed out)")
+            return {"candidates": [{"content": {"parts": [{"text": "[[page 1]]\n[[page 2]]\n[[page 3]]\n[[page 4]]"}]}}]}
+        g.appel = faux
+        with self.assertRaisesRegex(g.ErreurGemini, "est gardé"):
+            g.transcrire_pdf(f, "k", "m", "", lambda e: None, lambda s: None)
+        appels.clear()
+        g.appel = lambda chemin, cle, corps=None, timeout=300: (appels.append(1), {"candidates": [{"content": {"parts": [{"text": "[[page 5]]\n[[page 6]]\n[[page 7]]\n[[page 8]]"}]}}]})[1]
+        md = g.transcrire_pdf(f, "k", "m", "", lambda e: None, lambda s: None)
+        self.assertEqual(len(appels), 1)  # seul le 2e lot est redemandé
+        self.assertEqual([md.count(f"[[page {n}]]") for n in range(1, 9)], [1] * 8)
+        self.assertFalse(list((g.CONFIG.parent / "gemini-reprise").glob("*.json")))  # fini : plus rien à reprendre
+
+    def test_reflexion_coupee_puis_retiree_si_refusee(self):
+        f = Path(self.t.name) / "m.pdf"
+        pdf(1, f)
+        corps_vus = []
+
+        def faux(chemin, cle, corps=None, timeout=300):
+            corps_vus.append("thinkingConfig" in corps["generationConfig"])
+            if corps_vus[-1]:
+                raise g.ErreurGemini("400 Budget 0 is invalid. Thinking can't be disabled for this model")
+            return {"candidates": [{"content": {"parts": [{"text": "[[page 1]]\nx"}]}}]}
+        g.appel = faux
+        g.transcrire_pdf(f, "k", "gemini-9-flash", "", lambda e: None, lambda s: None)
+        self.assertEqual(corps_vus, [True, False])
+
+    def test_secours(self):
+        c = {"modele": "gemini-4-neon", "modeles": ["gemini-4-neon", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash"]}
+        self.assertEqual(g.secours(c), ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.5-flash-lite"])
+
     def test_quota_du_jour(self):
         f = Path(self.t.name) / "m.pdf"
         pdf(1, f)

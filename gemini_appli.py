@@ -6,6 +6,7 @@ Le PDF est envoyé par lots de pages ; l'appli écrit elle-même les repères [[
 """
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -162,27 +163,71 @@ def lots(pdf: Path) -> list[tuple[int, int, bytes]]:
     return res
 
 
-def generer(cle: str, modele: str, consigne: str, pdf: bytes, attente=time.sleep, systeme: str = CONSIGNE) -> str:
-    corps = {"system_instruction": {"parts": [{"text": systeme}]},
-             "contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(pdf).decode()}},
-                                                     {"text": consigne}]}],
-             "generationConfig": {"temperature": 0}}
-    for essai in range(5):
-        try:
-            r = appel(f"models/{modele}:generateContent", cle, corps)
-            break
-        except ErreurGemini as e:
-            m = str(e)
-            if not m.startswith(("429", "500", "503")) or "PerDay" in m or "per day" in m.lower() or essai == 4:
-                if m.startswith("429"):
-                    raise ErreurGemini("quota gratuit de Gemini épuisé pour aujourd'hui (ou trop de demandes) : réessaie plus tard. " + m[:200]) from None
-                raise
-            attente(20 * (essai + 1))  # trop de demandes à la minute : on patiente
+def lire_reponse(r: dict) -> str:
     cand = (r.get("candidates") or [{}])[0]
     texte = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []))
     if not texte.strip():
         raise ErreurGemini(f"réponse vide (raison : {cand.get('finishReason') or r.get('promptFeedback', {}).get('blockReason', '?')})")
     return texte.strip()
+
+
+def secours(c: dict) -> list[str]:
+    """Modèles de rechange (chacun a son propre quota gratuit) : des « flash » stables, les plus récents d'abord, les « lite » en dernier."""
+    l = [n for n in c.get("modeles", []) if "flash" in n and n != c.get("modele") and not re.search(r"preview|exp|omni|nano|banana|transcribe|latest|-\d{3}$", n)]
+    return sorted(l, key=lambda n: "lite" in n)[:3]
+
+
+def generer(cle: str, modeles, consigne: str, pdf: bytes, attente=time.sleep, systeme: str = CONSIGNE, info=lambda t: None) -> str:
+    """Un lot de pages. `modeles` : liste (le premier d'abord). Quota du jour fini → on passe au suivant, et on le retire de la liste (les lots
+    suivants ne le retentent pas). Trop de demandes / panne : une seule nouvelle tentative après 20 s, puis le modèle suivant. Pas de réponse en 90 s : le modèle suivant tout de suite."""
+    if isinstance(modeles, str):
+        modeles = [modeles]
+    corps = {"system_instruction": {"parts": [{"text": systeme}]},
+             "contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(pdf).decode()}},
+                                                     {"text": consigne}]}],
+             "generationConfig": {"temperature": 0}}
+    jour, saturees, derniere = [], [], ""
+    for rang, modele in enumerate(list(modeles)):
+        if rang:
+            info(f"Je passe au modèle {modele}.")
+        reflexion = "flash" in modele  # recopier n'a pas besoin de « réfléchir » : plus rapide, moins de quota
+        essais = 0
+        while essais < 2:
+            c = dict(corps)
+            if reflexion:
+                c["generationConfig"] = {"temperature": 0, "thinkingConfig": {"thinkingBudget": 0}}
+            try:
+                texte = lire_reponse(appel(f"models/{modele}:generateContent", cle, c, timeout=90))
+                if modele in modeles:  # celui qui répond passe devant : les lots suivants commencent par lui
+                    modeles.remove(modele)
+                modeles.insert(0, modele)
+                return texte
+            except ErreurGemini as e:
+                m, bas = str(e), str(e).lower()
+                derniere = m
+                if m.startswith("400") and "think" in bas and reflexion:
+                    reflexion = False  # ce modèle n'accepte pas ce réglage : on le retire et on recommence
+                    continue
+                if m.startswith("429") and ("perday" in bas or "per day" in bas):
+                    jour.append(modele)
+                    if modele in modeles:
+                        modeles.remove(modele)
+                    break
+                if m.startswith("pas de réponse"):  # délai dépassé : inutile de réattendre autant sur le même modèle
+                    saturees.append(modele)
+                    break
+                if m.startswith(("429", "500", "503")):
+                    essais += 1
+                    if essais < 2:
+                        info(f"Google est occupé ({modele}) : pause de 20 s puis nouvel essai.")
+                        attente(20)
+                    else:
+                        saturees.append(modele)
+                    continue
+                raise
+    if jour and not saturees:
+        raise ErreurGemini(f"quota gratuit de Gemini épuisé pour aujourd'hui ({', '.join(jour)}) : réessaie demain, ajoute un autre modèle dans Réglages, ou active la facturation sur Google AI Studio.")
+    raise ErreurGemini(f"Google ne répond pas ou est saturé ({', '.join(saturees + jour)}) : réessaie dans quelques minutes (ce qui est déjà transcrit est gardé). " + derniere[:160])
 
 
 def nettoyer(texte: str) -> str:
@@ -191,15 +236,42 @@ def nettoyer(texte: str) -> str:
     return re.sub(r"\n```\s*$", "", t)
 
 
-def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=time.sleep, systeme: str = CONSIGNE) -> str:
+def fichier_reprise(pdf: Path, systeme: str) -> Path:
+    """Où sont gardés les lots déjà transcrits de CE pdf (empreinte du contenu) : une panne en cours de route ne fait pas tout recommencer."""
+    h = hashlib.sha1(pdf.read_bytes())
+    h.update((systeme + str(PAGES_PAR_LOT)).encode("utf-8"))
+    return CONFIG.parent / "gemini-reprise" / (h.hexdigest()[:20] + ".json")
+
+
+def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=time.sleep, systeme: str = CONSIGNE, rechange=(), utilises=None) -> str:
     morceaux = []
     tous = lots(pdf)
+    modeles = [modele] + [x for x in rechange if x != modele]
+    reprise = fichier_reprise(pdf, systeme)
+    try:
+        gardes = json.loads(reprise.read_text(encoding="utf-8"))
+        gardes = gardes if isinstance(gardes, dict) else {}
+    except (OSError, ValueError):
+        gardes = {}
+    for vieux in reprise.parent.glob("*.json") if reprise.parent.is_dir() else []:  # rien ne traîne plus d'une semaine
+        if time.time() - vieux.stat().st_mtime > 7 * 86400:
+            vieux.unlink(missing_ok=True)
     for i, (a, b, donnees) in enumerate(tous, 1):
         ev({"type": "progres", "fait": i - 1, "total": len(tous)})  # barre d'avancement (par lot de pages)
-        consigne = (f"Ces pages sont les pages {a} à {b} du document.\n"
-                    f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
-                    + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
-        t = nettoyer(generer(cle, modele, consigne, donnees, attente, systeme))
+        cle_lot = f"{a}-{b}"
+        if isinstance(gardes.get(cle_lot), str):
+            t = gardes[cle_lot]
+            ev({"type": "texte", "texte": f"Pages {a} à {b} : déjà transcrites, gardées."})
+        else:
+            consigne = (f"Ces pages sont les pages {a} à {b} du document.\n"
+                        f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
+                        + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
+            t = nettoyer(generer(cle, modeles, consigne, donnees, attente, systeme, lambda m: ev({"type": "texte", "texte": m})))
+            if utilises is not None:
+                utilises.add(modeles[0] if modeles else modele)
+            gardes[cle_lot] = t
+            reprise.parent.mkdir(parents=True, exist_ok=True)
+            reprise.write_text(json.dumps(gardes), encoding="utf-8")
         # chaque lot renumérote ses flèches à partir de 1 : on les rend uniques dans le document
         # shortcut: une flèche dont les deux bouts sont dans deux lots différents n'est pas dessinée ; à revoir si ça arrive souvent
         t = re.sub(r"\{(de|vers):(\d+)", lambda x: f"{{{x[1]}:{i * 1000 + int(x[2])}", t)
@@ -208,6 +280,7 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
                 t = (f"[[page {n}]]\n\n" + t) if n == a else t + f"\n\n[[page {n}]]\n\n*[page non séparée par Gemini : son contenu est peut-être au-dessus]*"
         morceaux.append(t)
     ev({"type": "progres", "fait": len(tous), "total": len(tous)})
+    reprise.unlink(missing_ok=True)
     return "\n\n".join(morceaux)
 
 
@@ -230,8 +303,9 @@ def lancer(pdf: Path, sortie: Path, contexte: str, apres=None, cours: bool = Fal
             if _une_a_la_fois.locked():
                 ev({"type": "texte", "texte": "En attente : une autre transcription Gemini passe d'abord."})
             with _une_a_la_fois:
-                md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE)
-            entete = (f"# {pdf.stem}\n\n*{"Conversion d'un cours tapé" if cours else "Transcription d'un cours manuscrit OneNote"} par Gemini ({c['modele']}). "
+                utilises = set()
+                md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE, rechange=secours(c), utilises=utilises)
+            entete = (f"# {pdf.stem}\n\n*{"Conversion d'un cours tapé" if cours else "Transcription d'un cours manuscrit OneNote"} par Gemini ({', '.join(sorted(utilises)) or c['modele']}). "
                       f"Source : {pdf.name}. Date : {time.strftime('%d/%m/%Y')}.*\n\n")
             sortie.parent.mkdir(parents=True, exist_ok=True)
             sortie.write_text(entete + md + "\n", encoding="utf-8")
