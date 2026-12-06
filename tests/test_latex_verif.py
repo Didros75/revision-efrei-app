@@ -96,11 +96,6 @@ class TestLatexVerif(unittest.TestCase):
         self.assertNotIn(r"\text{{rouge}car{/rouge} x_1", res)  # le calcul sort du \text{}, la marque reste avec « car »
         self.assertIn(r"\text{{rouge}car{/rouge}} x_1", res)
 
-    def test_liste_et_retrait_de_fleches(self):
-        md = "{de:1}①{/de} puis {vers:1}(0,1,0){/vers} et {de:2}a{/de} {vers:2}b{/vers}"
-        self.assertEqual(latex_verif.liste_fleches(md), [{"n": 1, "de": "①", "vers": "(0,1,0)"}, {"n": 2, "de": "a", "vers": "b"}])
-        self.assertEqual(latex_verif.retirer_fleches(md, [1]), "① puis (0,1,0) et {de:2}a{/de} {vers:2}b{/vers}")
-
     def test_idempotent(self):
         md = r"$\begin{cases} {rouge}x{/rouge} = 1 \\ y = 2 \end{cases}$ $\underbrace{t}_{\text{homogène}} \overset{x_2}{1}$"
         une, _ = latex_verif.nettoyer(md)

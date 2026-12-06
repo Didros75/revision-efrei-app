@@ -238,27 +238,6 @@ def generer(cle: str, modeles, consigne: str, pdf: bytes, attente=time.sleep, sy
     raise ErreurGemini(f"Google ne répond pas ou est saturé ({', '.join(saturees + jour)}) : réessaie dans quelques minutes (ce qui est déjà transcrit est gardé). " + derniere[:160])
 
 
-SYSTEME_VERIF = """Tu vérifies la transcription d'un cours manuscrit en regardant les pages. On te donne les flèches que la transcription prétend avoir vues.
-Une flèche = un trait dessiné à la main avec une pointe, qui relie deux éléments. Ne sont PAS des flèches : un chiffre ou une lettre entourée (①, ②), un cadre, un soulignement, une accolade, une étiquette posée à côté d'un résultat, un tiret.
-Réponds seulement par un tableau JSON, sans autre texte : [{"n": 1, "vraie": true}, {"n": 2, "vraie": false}]. Dans le doute : false."""
-
-
-def verifier_fleches(cle, modeles, pdf: bytes, fleches: list, attente, info, annule) -> list[int]:
-    """Deuxième regard sur les pages, flèche par flèche (oui / non) : l'IA se trompe moins à vérifier qu'à recopier. Rend les numéros des flèches fausses.
-    Réponse illisible ou panne : on garde toutes les flèches (le programme ne devine rien)."""
-    if not fleches:
-        return []
-    liste = "\n".join(f"- n={f['n']} : de « {f['de']} » vers « {f['vers']} »" for f in fleches[:30])
-    try:
-        brut = generer(cle, modeles, "Flèches à vérifier :\n" + liste, pdf, attente, SYSTEME_VERIF, info, annule)
-        reponse = json.loads(re.search(r"\[[\s\S]*\]", brut)[0])
-        return [int(x["n"]) for x in reponse if isinstance(x, dict) and x.get("vraie") is False and any(x.get("n") == f["n"] for f in fleches)]
-    except Annulee:
-        raise
-    except (ErreurGemini, ValueError, TypeError, KeyError):
-        return []
-
-
 def nettoyer(texte: str) -> str:
     """Enlève un éventuel bloc ```markdown autour de la réponse."""
     t = re.sub(r"^```(?:markdown|md)?\s*\n", "", texte.strip())
@@ -298,20 +277,10 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
                         f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
                         + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
             info = lambda m: ev({"type": "texte", "texte": m})  # noqa: E731
+            # Réparation par règles fixes (0 appel) : jamais de nouvelle demande à l'IA, ce qui reste est seulement signalé.
             t, problemes = latex_verif.nettoyer(nettoyer(generer(cle, modeles, consigne, donnees, attente, systeme, info, annule)))
-            if problemes:  # ce que les règles fixes n'ont pas pu réparer : une seule nouvelle demande, avec la liste exacte des erreurs
-                info(f"Pages {a} à {b} : {len(problemes)} formule(s) à corriger, je redemande une fois.")
-                t2, problemes2 = latex_verif.nettoyer(nettoyer(generer(
-                    cle, modeles, consigne + "\nATTENTION : ta réponse précédente contenait ces erreurs de LaTeX : " + " ; ".join(problemes[:8])
-                    + ". Transcris de nouveau ces pages en les évitant (LaTeX standard KaTeX seulement).", donnees, attente, systeme, info, annule)))
-                if len(problemes2) < len(problemes):
-                    t, problemes = t2, problemes2
             if problemes:
-                info(f"Pages {a} à {b} : {len(problemes)} formule(s) restent à vérifier ({problemes[0]}).")
-            fausses = verifier_fleches(cle, modeles, donnees, latex_verif.liste_fleches(t), attente, info, annule)
-            if fausses:
-                t = latex_verif.retirer_fleches(t, fausses)
-                info(f"Pages {a} à {b} : {len(fausses)} flèche(s) retirée(s) (pas de trait dessiné sur la page).")
+                info(f"Pages {a} à {b} : {len(problemes)} point(s) à vérifier ({problemes[0]}).")
             if utilises is not None:
                 utilises.add(modeles[0] if modeles else modele)
             gardes[cle_lot] = t

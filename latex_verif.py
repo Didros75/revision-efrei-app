@@ -16,25 +16,14 @@ ENVIRONNEMENTS = {"array", "darray", "subarray", "matrix", "pmatrix", "bmatrix",
                   "aligned", "alignedat", "align", "alignat", "gathered", "gather", "equation", "split", "CD", "eqnarray", "multline", "flalign"}  # ceux de KaTeX
 MARQUES = ("rouge", "bleu", "vert", "orange", "violet", "couleur", "entoure", "souligne")
 
-# Ce que les IA doivent savoir sur les formules : un seul texte pour Gemini et pour Claude (même précision des deux côtés).
-CONSIGNE_FORMULES = r"""Formules (rendues par KaTeX : seulement du LaTeX standard) :
-- Une formule = $…$ dans le texte, ou $$…$$ seule sur sa ligne. Ouverte et fermée sur la MÊME ligne, jamais de ligne vide à l'intérieur, jamais de $ dans une formule (texte dans une formule : \text{…}).
-- Interdit, car inconnu de KaTeX : \rotatebox, \hspace, \vspace, \includegraphics, \newcommand, \usepackage, \begin{tabular}, \begin{figure}. À la place : espace = \quad ; flèche qui redescend = \text{↳} ; tableau = \begin{array}{cc}…\end{array} ou tableau Markdown.
-- Chaque { a son }, chaque \begin{x} son \end{x}, chaque \left son \right (\right. si rien à fermer). Système d'équations : \begin{cases} a \\ b \end{cases}. Matrice : \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}.
-- Un texte commenté / une étiquette qui désigne UN MORCEAU de formule (flèche vers un vecteur, un terme, une colonne) va DANS la formule, jamais sur une ligne à part :
-  étiquette dessous \underbrace{morceau}_{\text{étiquette}} ; dessus \overbrace{morceau}^{\text{étiquette}} ; petit nom au-dessus d'un terme \overset{x_2}{1} ; flèche ou mot sous un terme \underset{\uparrow}{0}.
-  Garde la position vue sur la page (dessus ou dessous). Une flèche entre deux lignes entières : une ligne seule {fleche} (ou {fleche: texte}).
-- Les marques de couleur marchent dans une formule : $\begin{pmatrix} {rouge}1{/rouge} & 0 \end{pmatrix}$ ; chaque {rouge} est fermé par {/rouge} sur la même ligne, jamais de marque ouverte et oubliée.
-- Hors des $…$ : aucune commande LaTeX (pas de \rightarrow, \quad, \text… : écris → directement ; italique *…*, gras **…**).
-- Avant de répondre, relis chaque formule : accolades, \begin/\end et \left/\right équilibrés, aucune commande de la liste interdite."""
+# Règles courtes (chaque mot est payé à chaque lot de pages) : un seul texte pour Gemini et pour Claude.
+CONSIGNE_FORMULES = r"""Formules (KaTeX) :
+- $…$ dans le texte, $$…$$ seul sur sa ligne ; tout sur UNE ligne, jamais de $ dedans (texte : \text{…}). Accolades, \begin/\end et \left/\right toujours fermés.
+- Interdit : \rotatebox, \hspace, \vspace, \includegraphics, tabular. Espace : \quad. Système : \begin{cases} a \\ b \end{cases}. Matrice : \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}.
+- Étiquette sur UN morceau : \underbrace{…}_{\text{…}} ou \overbrace{…}^{\text{…}}. Annotation compliquée (flèches sous une matrice, noms au-dessus des colonnes) : une phrase en italique sous la formule, sans la dessiner.
+- Couleur dans une formule : {rouge}1{/rouge}, fermée sur la même ligne. Hors des $…$ : aucune commande LaTeX (écris → directement)."""
 
-
-CONSIGNE_FLECHES = r"""Flèches dessinées à la main :
-- Entre deux éléments précis (mot, formule, morceau de formule), droite, courbe ou en diagonale, dans n'importe quel sens : {de:N}départ{/de} … {vers:N}arrivée{/vers}. Texte écrit sur la flèche : {de:N: texte}départ{/de}. L'appli dessine la flèche.
-- N = 1, 2, 3… : un numéro par flèche, jamais réutilisé ; le départ et l'arrivée sont sur la même page. Plusieurs flèches qui partent du même élément : une paire de numéros par flèche, départs imbriqués ({de:1}{de:2}élément{/de}{/de}). Flèche vers une note de marge : la note est entourée de {vers:N}…{/vers}.
-- Une flèche dessinée n'est JAMAIS écrite comme un symbole (\swarrow, \searrow, \nearrow, \nwarrow, ↙ ↘ ↗ ↖, → seul) : sans {de}/{vers} elle ne pointe nulle part. Un → qui fait partie du texte (« donc → … ») s'écrit →.
-- Une flèche entre deux lignes entières, sans cible plus précise : une ligne seule {fleche} (ou {fleche: texte}).
-- Une flèche = un TRAIT dessiné avec une POINTE. Ne sont PAS des flèches : un chiffre ou une lettre entourée, un cadre, un soulignement, une accolade, un tiret, une étiquette posée à côté d'un résultat. Un chiffre entouré d'un cercle s'écrit ①, ②, ③ (caractères Unicode, ① + ② pour une somme), un résultat encadré {entoure}…{/entoure}. Dans le doute : pas de flèche (une flèche inventée est pire qu'une flèche oubliée)."""
+CONSIGNE_FLECHES = r"""Flèches : seulement un TRAIT dessiné avec une POINTE entre deux éléments précis : {de:N}départ{/de} {vers:N}arrivée{/vers} (N = 1, 2, 3…, jamais réutilisé, même page ; texte sur la flèche : {de:N: texte}). Jamais de symbole à la place (\swarrow, ↙, ↘). Chiffre entouré = ①②, encadré = {entoure}…{/entoure} : ce ne sont pas des flèches. Dans le doute : pas de flèche. Entre deux lignes entières : une ligne seule {fleche}."""
 
 _FLECHE = re.compile(r"\{(de|vers):(\d+)(?::[^{}]*)?\}|\{/(de|vers)\}")
 
@@ -77,34 +66,6 @@ def _fleches(md: str, notes: list) -> str:
         sortie.append(sub.get(m.start(), m[0]))
         pos = m.end()
     return "".join(sortie) + md[pos:]
-
-
-def _spans(md: str) -> list:
-    """Les marques de flèche fermées : [(sorte, n, ouverture, fermeture)] (ouvertures / fermetures = objets re.Match)."""
-    piles, res = {"de": [], "vers": []}, []
-    for m in _FLECHE.finditer(md):
-        if m[1]:
-            piles[m[1]].append(m)
-        elif piles[m[3]]:
-            o = piles[m[3]].pop()
-            res.append((m[3], o[2], o, m))
-    return res
-
-
-def liste_fleches(md: str) -> list[dict]:
-    """Les flèches d'un texte déjà nettoyé : [{n, de, vers}] (texte du départ et de l'arrivée), pour que l'IA vérifie chacune sur la page."""
-    sp = _spans(md)
-    arrivees = {n: md[o.end():c.start()] for k, n, o, c in sp if k == "vers"}
-    return [{"n": int(n), "de": md[o.end():c.start()].strip()[:80], "vers": arrivees[n].strip()[:80]} for k, n, o, c in sp if k == "de" and n in arrivees]
-
-
-def retirer_fleches(md: str, numeros) -> str:
-    """Retire les marques des flèches `numeros` (le texte qu'elles entouraient reste)."""
-    voulus = {str(n) for n in numeros}
-    coupes = sorted([(m.start(), m.end()) for k, n, o, c in _spans(md) if n in voulus for m in (o, c)], reverse=True)
-    for a, b in coupes:
-        md = md[:a] + md[b:]
-    return md
 
 
 def _math_dans_text(tex: str) -> str:

@@ -70,57 +70,25 @@ class Tests(unittest.TestCase):
         self.assertLess(md.index("[[page 5]]"), md.index("E et F"))
         self.assertEqual((md.count("{de:1001}"), md.count("{vers:1001}"), md.count("{de:2001}"), md.count("{/de}")), (1, 1, 1, 2))  # flèches uniques par lot
 
-    def test_formules_reparees_et_redemandees_une_fois(self):
+    def test_formules_reparees_sans_nouvel_appel(self):
         f = Path(self.t.name) / "m.pdf"
         pdf(2, f)
         appels = []
 
         def faux(chemin, cle, corps=None, timeout=300):
-            appels.append(corps["contents"][0]["parts"][1]["text"])
-            if len(appels) == 1:  # réparable d'office (rotatebox + « $ » imbriqués) + une commande inventée : il faut redemander
-                t = r"[[page 1]]\n$\begin{matrix} \rotatebox{-90}{$\rightarrow$} \end{matrix}$ et $\inventee{x}$\n[[page 2]]\n{rouge}oubli".replace(r"\n", "\n")
-            else:
-                t = "[[page 1]]\n$x$\n[[page 2]]\nok"
+            appels.append(1)  # réparable d'office (rotatebox + « $ » imbriqués) + une commande inventée : signalée, JAMAIS redemandée (coût)
+            t = "\n".join(["[[page 1]]", r"$\begin{matrix} \rotatebox{-90}{$\rightarrow$} \end{matrix}$ et $\inventee{x}$", "[[page 2]]", "{rouge}oubli"])
             return {"candidates": [{"content": {"parts": [{"text": t}]}}]}
         g.appel = faux
         evs = []
         md = g.transcrire_pdf(f, "k", "gemini-x", "", evs.append)
-        self.assertEqual(len(appels), 2)
-        self.assertIn("ATTENTION", appels[1])
-        self.assertIn("inventee", appels[1])
-        self.assertIn("$x$", md)
-        self.assertNotIn("inventee", md)
+        self.assertEqual(len(appels), 1)
+        self.assertNotIn("rotatebox", md)
+        self.assertNotIn("{rouge}", md)
+        self.assertTrue(any("à vérifier" in str(e) and "inventee" in str(e) for e in evs))
         # la consigne donne les mêmes règles de formules aux deux IA
         self.assertIn("\\underbrace", g.CONSIGNE)
         self.assertIn("\\rotatebox", g.CONSIGNE)  # dans la liste des interdits
-
-    def test_fleches_verifiees_sur_les_pages(self):
-        f = Path(self.t.name) / "m.pdf"
-        pdf(1, f)
-        appels = []
-
-        def faux(chemin, cle, corps=None, timeout=300):
-            appels.append(corps["contents"][0]["parts"][1]["text"])
-            if len(appels) == 1:  # un chiffre entouré pris pour une flèche + une vraie flèche
-                t = "[[page 1]]\n{de:1}①{/de} {vers:1}(0,1,0){/vers} et {de:2}a{/de} {vers:2}b{/vers}"
-            else:
-                t = 'Voilà : [{"n": 1, "vraie": false}, {"n": 2, "vraie": true}]'
-            return {"candidates": [{"content": {"parts": [{"text": t}]}}]}
-        g.appel = faux
-        md = g.transcrire_pdf(f, "k", "gemini-x", "", lambda e: None)
-        self.assertEqual(len(appels), 2)
-        self.assertIn("n=1 : de « ① » vers « (0,1,0) »", appels[1])
-        self.assertIn("① (0,1,0)", md)  # fausse flèche : marques retirées, texte gardé
-        self.assertIn("{de:1002}a{/de}", md)  # vraie fleche gardee (numerotee par lot)
-        # réponse illisible : on garde tout
-        appels.clear()
-
-        def illisible(chemin, cle, corps=None, timeout=300):
-            appels.append(1)
-            t = "[[page 1]]\n{de:1}a{/de} {vers:1}b{/vers}" if len(appels) == 1 else "je ne sais pas"
-            return {"candidates": [{"content": {"parts": [{"text": t}]}}]}
-        g.appel = illisible
-        self.assertIn("{vers:1001}b{/vers}", g.transcrire_pdf(f, "k", "gemini-x", "", lambda e: None))
 
     def test_quota_du_jour_passe_au_modele_suivant_et_s_en_souvient(self):
         f = Path(self.t.name) / "m.pdf"
