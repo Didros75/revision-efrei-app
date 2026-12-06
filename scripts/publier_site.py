@@ -3,7 +3,7 @@
 Usage : py publier_site.py <dossier des cours> <nom du dépôt du site>
 Deux dépôts, deux contenus :
 - le site public (GitHub Pages, <compte>/<nom du dépôt>) n'a que l'INTERFACE : aucun cours, aucune fiche, aucun PDF ;
-- les cours (data.json + files/) vont dans la branche « cours » du dépôt PRIVÉ <compte>/mystudies-boite, le même qui
+- les cours (data.json + files/) et la clé Gemini (cle-ia.json) vont dans la branche « cours » du dépôt PRIVÉ <compte>/mystudies-boite, le même qui
   reçoit les événements du téléphone (branche main, jamais touchée ici). Le téléphone les lit avec son jeton (QR code).
 Les commits sont faits sous ton identité git, sans co-auteur. Aucune IA : 0 token.
 Répond une ligne JSON : {"ok": bool, "url": "...", "message": "..."}.
@@ -28,7 +28,7 @@ PRIVE = ATELIER / "site-prive"
 PUBLIC = ATELIER / "site-public"
 BOITE = "mystudies-boite"
 BRANCHE = "cours"
-AUTORISES = {"data.json", "files", ".gitignore"}  # tout ce qui peut aller dans le dépôt privé
+AUTORISES = {"data.json", "cle-ia.json", "files", ".gitignore"}  # tout ce qui peut aller dans le dépôt privé
 
 
 def run(args, cwd=None, timeout=300, entree=None):
@@ -53,6 +53,19 @@ def effacer(f: Path):
     shutil.rmtree(f, onerror=_ecriture) if f.is_dir() else (os.chmod(f, stat.S_IWRITE), f.unlink())
 
 
+def ecrire_cle_ia(prive: Path, config: Path):
+    """La clé Gemini du PC, dans le dépôt PRIVÉ seulement (le téléphone la lit avec son jeton, pour les questions de dernière minute). Sans clé : le fichier disparaît."""
+    cible = prive / "cle-ia.json"
+    try:
+        cle = str(json.loads(config.read_text(encoding="utf-8")).get("cle") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        cle = ""
+    if cle:
+        cible.write_text(json.dumps({"cle": cle}), encoding="utf-8")
+    else:
+        cible.unlink(missing_ok=True)
+
+
 def construire_public(site: Path, version: str):
     """Le site public refait de zéro avec l'interface seule : rien d'ancien (cours, PDF) ne peut y rester."""
     site.mkdir(parents=True, exist_ok=True)
@@ -65,7 +78,7 @@ def construire_public(site: Path, version: str):
 
 def verifier_public(site: Path):
     """Garde-fou avant l'envoi : le site public ne contient aucun cours. Lève ValueError sinon."""
-    if (site / "files").exists() or (site / "data.json").exists():
+    if (site / "files").exists() or (site / "data.json").exists() or (site / "cle-ia.json").exists():
         raise ValueError("des cours sont dans le site public")
     marqueur = (site / "data.js").read_text(encoding="utf-8") if (site / "data.js").exists() else ""
     if "matieres" in marqueur or len(marqueur) > 200:
@@ -102,7 +115,7 @@ def interdit_prive(chemin: str) -> bool:
 
 
 def interdit_public(chemin: str) -> bool:
-    return chemin.split("/")[0] == "files" or chemin == "data.json"
+    return chemin.split("/")[0] == "files" or chemin in ("data.json", "cle-ia.json")
 
 
 def pousser_prive(prive: Path, adresse: str, lancer=run) -> tuple[bool, str]:
@@ -165,6 +178,7 @@ def main():
     if not bilan.get("ok"):
         fin(False, message="Construction impossible : " + str(bilan.get("avertissement", "")))
 
+    ecrire_cle_ia(PRIVE, ATELIER / "gemini.json")
     # 2. Le dépôt privé : les cours (branche cours). Avant le site public : si ça échoue, l'ancien site reste tel quel.
     erreur = preparer_boite(compte)
     if erreur:

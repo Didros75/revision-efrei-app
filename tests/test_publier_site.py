@@ -60,6 +60,26 @@ class TestPublier(unittest.TestCase):
             self.assertNotIn("files/lac/cours", git("-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "cours", cwd=distant))
             self.assertEqual(git("rev-parse", "main", cwd=distant), main_avant)
 
+    def test_cle_ia_seulement_dans_le_prive(self):
+        import json
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            config, prive = t / "gemini.json", t / "prive"
+            prive.mkdir()
+            config.write_text(json.dumps({"cle": "AIza-secrete", "modele": "m"}), encoding="utf-8")
+            p.ecrire_cle_ia(prive, config)
+            self.assertEqual(json.loads((prive / "cle-ia.json").read_text(encoding="utf-8")), {"cle": "AIza-secrete"})  # que la clé, pas le reste
+            self.assertFalse(p.interdit_prive("cle-ia.json"))
+            self.assertTrue(p.interdit_public("cle-ia.json"))
+            site = t / "site"
+            p.construire_public(site, "20260101000000")
+            (site / "cle-ia.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                p.verifier_public(site)  # jamais de clé dans le site public
+            config.write_text("{}", encoding="utf-8")  # clé retirée du PC : elle disparaît aussi du dépôt privé
+            p.ecrire_cle_ia(prive, config)
+            self.assertFalse((prive / "cle-ia.json").exists())
+
     def test_site_public_sans_cours(self):
         with tempfile.TemporaryDirectory() as t:
             site = Path(t) / "_site"

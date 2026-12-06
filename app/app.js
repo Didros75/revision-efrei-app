@@ -286,7 +286,7 @@
     clearTimeout(b.minuterie);
     b.minuterie = setTimeout(function () { b.remove(); }, duree);
   }
-  if (bClaude) bClaude.addEventListener('click', function (e) { e.preventDefault(); if (APPLI_PC) ouvrirClaude(); });
+  if (bClaude) bClaude.addEventListener('click', function (e) { e.preventDefault(); if (APPLI_PC) ouvrirClaude(); else ouvrirTel(); });
   var contexteClaude = { m: null, cours: null, pages: [] };
   function boutonClaude(m, cours, quoi, pages) {
     if (!APPLI_PC) return;
@@ -796,7 +796,7 @@
     // Appli PC : + et Claude sont toujours là, accueil compris ; une page de matière précise ensuite le contexte.
     contexteClaude = { m: null, cours: null, pages: [] };
     ajoutMatiere = null;
-    if (bClaude) bClaude.hidden = !APPLI_PC;
+    if (bClaude) bClaude.hidden = !APPLI_PC && !(D.matieres || []).length;  // téléphone : questions de dernière minute
     if (bAjout) bAjout.hidden = !APPLI_PC;
     titre.textContent = t;
     document.title = t === NOM ? t : t + ', ' + NOM;
@@ -3292,6 +3292,163 @@
   var LIEN_JETON = 'https://github.com/settings/personal-access-tokens/new?name=MyStudies+telephone&description=' +
     encodeURIComponent('Boîte mystudies-boite : événements ajoutés depuis le téléphone') + '&expires_in=none&contents=write';
   // Le jeton passe au téléphone dans le QR code (après #, jamais envoyé à un serveur) ; le PC ne le garde pas.
+  // ---------- téléphone : questions de dernière minute sur les chapitres cochés (Gemini, clé lue dans le dépôt privé avec le jeton) ----------
+  var API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta', CLE_IA = 'mystudies-cle-ia', CLE_TEL = 'mystudies-tel-chapitres';
+  var SYSTEME_TEL = 'Tu aides un étudiant qui révise à la dernière minute, juste avant un contrôle. Réponds en français, court et direct (quelques phrases ou une liste), ' +
+    'sans introduction. Appuie-toi UNIQUEMENT sur le cours fourni ci-dessous ; cite le document entre crochets, ex. [Fiche : Chapitre 2]. ' +
+    'Formules en LaTeX ($…$). Si la réponse n’est pas dans ce cours, dis-le franchement au lieu d’inventer.';
+  var tel = { m: null, chaps: {}, histo: [], envoi: false, boite: null };
+  function cleIA(neuve) {
+    var c = neuve ? '' : lire(CLE_IA, '');
+    if (c) return Promise.resolve(c);
+    if (!BOITE || !lire(CLE_JETON, '')) return Promise.reject(new Error('Il faut d’abord le jeton du téléphone (QR code du PC).'));
+    return github('/contents/cle-ia.json?ref=cours', { headers: { Accept: 'application/vnd.github.raw+json' } }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.cle) throw new Error('vide');
+      ecrire(CLE_IA, j.cle);
+      return j.cle;
+    }).catch(function () { throw new Error('Pas de clé Gemini sur ce téléphone : sur le PC, mets-la dans Réglages (Gemini), puis publie pour le téléphone.'); });
+  }
+  function modelesTel(cle) {
+    var c = lire('mystudies-modeles-ia', null);
+    if (c && c.cle === cle.slice(-8) && Date.now() - c.t < 7 * 864e5) return Promise.resolve(c.l);
+    return fetch(API_GEMINI + '/models?pageSize=200', { headers: { 'x-goog-api-key': cle } }).then(function (r) {
+      if (!r.ok) { if (r.status === 400 || r.status === 403) ecrire(CLE_IA, ''); throw new Error(r.status === 400 || r.status === 403 ? 'Google refuse la clé : republie depuis le PC après l’avoir mise à jour.' : 'Google a répondu ' + r.status + '.'); }
+      return r.json();
+    }).then(function (j) {
+      var ver = function (n) { return parseFloat((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [0, 0])[1]); }, lite = function (n) { return /lite/.test(n) ? 1 : 0; };
+      var l = (j.models || []).filter(function (m) { return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0; })
+        .map(function (m) { return m.name.replace(/^models\//, ''); })
+        .filter(function (n) { return /^gemini/.test(n) && /flash/.test(n) && !/tts|image|embedding|live|audio|robotics|computer|transcribe|omni|nano|banana|preview|exp|latest|-\d{3}$/.test(n); })
+        .sort(function (a, b) { return lite(a) - lite(b) || ver(b) - ver(a); }).slice(0, 4);
+      if (!l.length) throw new Error('Aucun modèle Gemini utilisable avec cette clé.');
+      ecrire('mystudies-modeles-ia', { cle: cle.slice(-8), t: Date.now(), l: l });
+      return l;
+    });
+  }
+  // Ce que Gemini lit : fiches, résumés, notes transcrites et exercices des chapitres cochés (le texte des cours du prof n'est pas sur le téléphone).
+  function texteChapitresTel(m, ids) {
+    var out = [], taille = 0;
+    chapitresDe(m).filter(function (c) { return ids[c.id]; }).forEach(function (c) {
+      var docs = [];
+      c.mes.forEach(function (it) { docs.push(['Mes notes', m.mesCours[it.k]]); });
+      c.fiches.forEach(function (it) { docs.push([it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : 'Fiche', m[it.g][it.k]]); });
+      c.exos.forEach(function (it) { docs.push(['Exercice', m.exercices[it.k]]); });
+      docs.forEach(function (x) {
+        var d = x[1], md = d && d.md ? d.md.replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim() : '';
+        if (!md) return;
+        var t = '### [' + x[0] + ' : ' + d.titre + '] (chapitre : ' + c.titre + ')\n' + md;
+        if (taille + t.length > 350000) return;
+        taille += t.length;
+        out.push(t);
+      });
+    });
+    return out.join('\n\n');
+  }
+  function appelGemini(cle, modeles, corps, i) {
+    var modele = modeles[i], essaiSans = false;
+    function essayer(avecReflexion) {
+      var c = Object.assign({}, corps, { generationConfig: Object.assign({ temperature: 0.3 }, avecReflexion ? { thinkingConfig: { thinkingBudget: 0 } } : {}) });
+      var ctl = new AbortController(), minuterie = setTimeout(function () { ctl.abort(); }, 60000);
+      return fetch(API_GEMINI + '/models/' + modele + ':generateContent', { method: 'POST', signal: ctl.signal, headers: { 'x-goog-api-key': cle, 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
+        .then(function (r) { clearTimeout(minuterie); return r.json().then(function (j) { return { r: r, j: j }; }); }, function (e) { clearTimeout(minuterie); throw e; });
+    }
+    return essayer(/flash/.test(modele)).then(function (x) {
+      var msg = ((x.j.error || {}).message || '').toLowerCase();
+      if (!x.r.ok && x.r.status === 400 && /think/.test(msg)) return essayer(false);  // ce modèle refuse le réglage : sans
+      return x;
+    }).then(function (x) {
+      if (x.r.ok) {
+        var cand = (x.j.candidates || [{}])[0], t = ((cand.content || {}).parts || []).map(function (p) { return p.text || ''; }).join('').trim();
+        if (!t) throw new Error('Réponse vide de Gemini (' + (cand.finishReason || (x.j.promptFeedback || {}).blockReason || '?') + ').');
+        tel.bon = modele;  // les questions suivantes commencent par le modèle qui répond
+        return { texte: t, modele: modele };
+      }
+      if ((x.r.status === 400 || x.r.status === 403) && /api key|api_key/.test(JSON.stringify(x.j).toLowerCase())) { ecrire(CLE_IA, ''); throw new Error('Google refuse la clé : republie depuis le PC après l’avoir mise à jour.'); }
+      var suivant = i + 1 < modeles.length;
+      if (suivant && (x.r.status === 429 || x.r.status === 404 || x.r.status >= 500)) return appelGemini(cle, modeles, corps, i + 1);  // quota fini ou panne : modèle suivant
+      throw new Error(x.r.status === 429 ? 'Quota gratuit de Gemini atteint : réessaie dans quelques minutes (ou demain).' : 'Gemini a répondu une erreur (' + x.r.status + ').');
+    }, function (e) {
+      if (i + 1 < modeles.length) return appelGemini(cle, modeles, corps, i + 1);
+      throw new Error(e && e.name === 'AbortError' ? 'Gemini ne répond pas : réessaie.' : 'Pas de connexion à Google.');
+    });
+  }
+  function fenetreTel() {
+    var f = document.getElementById('fenetre-tel');
+    if (f) return f;
+    f = document.createElement('dialog');
+    f.id = 'fenetre-tel';
+    f.innerHTML = '<div class="tel-haut"><strong>Questions sur le cours</strong><select id="tel-m" aria-label="Matière"></select><button class="icone" id="tel-fermer" aria-label="Fermer">✕</button></div>' +
+      '<details id="tel-chaps"><summary id="tel-resume">Chapitres</summary><div id="tel-liste"></div></details>' +
+      '<div id="tel-msgs" aria-live="polite"></div>' +
+      '<form id="tel-form"><textarea id="tel-q" rows="2" placeholder="Ex. rappelle-moi la définition d’un sous-espace…"></textarea><button class="bouton" id="tel-envoyer">Envoyer</button></form>' +
+      '<p class="info" id="tel-pied">Réponses de Gemini d’après tes fiches, résumés et notes : vérifie l’essentiel avec ton cours.</p>';
+    document.body.appendChild(f);
+    f.querySelector('#tel-fermer').onclick = function () { f.close(); };
+    f.querySelector('#tel-m').onchange = function () { choisirMatiereTel(matiere(this.value)); };
+    f.querySelector('#tel-form').onsubmit = function (e) { e.preventDefault(); envoyerTel(); };
+    f.querySelector('#tel-q').onkeydown = function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); envoyerTel(); } };
+    f.querySelector('#tel-liste').onchange = function (e) {
+      var c = e.target.closest('input[data-tel-chap]');
+      if (!c) return;
+      if (c.dataset.telChap === '*') chapitresDe(tel.m).forEach(function (x) { tel.chaps[x.id] = c.checked; });
+      else tel.chaps[c.dataset.telChap] = c.checked;
+      var tous = lire(CLE_TEL, {}); tous[tel.m.id] = Object.keys(tel.chaps).filter(function (k) { return tel.chaps[k]; }); ecrire(CLE_TEL, tous);
+      dessinerChapitresTel();
+    };
+    return f;
+  }
+  function dessinerChapitresTel() {
+    var chaps = chapitresDe(tel.m), n = chaps.filter(function (c) { return tel.chaps[c.id]; }).length;
+    document.getElementById('tel-resume').textContent = n ? n + ' chapitre' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '') : 'Choisis les chapitres';
+    document.getElementById('tel-liste').innerHTML = '<label class="tel-chap"><input type="checkbox" data-tel-chap="*"' + (n === chaps.length && n ? ' checked' : '') + '> Tout</label>' +
+      chaps.map(function (c) { return '<label class="tel-chap"><input type="checkbox" data-tel-chap="' + esc(c.id) + '"' + (tel.chaps[c.id] ? ' checked' : '') + '> ' + esc(c.titre) + '</label>'; }).join('');
+  }
+  function choisirMatiereTel(m) {
+    tel.m = m; tel.histo = []; tel.chaps = {};
+    (lire(CLE_TEL, {})[m.id] || []).forEach(function (id) { tel.chaps[id] = true; });
+    document.getElementById('tel-msgs').innerHTML = '';
+    dessinerChapitresTel();
+    document.getElementById('tel-chaps').open = !Object.keys(tel.chaps).length;
+  }
+  function bulleTel(role, html) {
+    var d = document.createElement('div');
+    d.className = 'tel-msg ' + role;
+    d.innerHTML = html;
+    var z = document.getElementById('tel-msgs');
+    z.appendChild(d);
+    z.scrollTop = z.scrollHeight;
+    return d;
+  }
+  function ouvrirTel() {
+    var f = fenetreTel(), liste = rangees();
+    if (!liste.length) return;
+    var courante = matiereDePage() || matiere(lire(CLE_DERNIERE, '')) || liste[0];
+    f.querySelector('#tel-m').innerHTML = liste.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x === courante ? ' selected' : '') + '>' + esc(x.nom) + '</option>'; }).join('');
+    if (!tel.m || tel.m.id !== courante.id) choisirMatiereTel(courante);
+    if (!f.open) f.showModal();
+    f.querySelector('#tel-q').focus();
+  }
+  function envoyerTel() {
+    var q = document.getElementById('tel-q'), question = q.value.trim(), m = tel.m;
+    if (!question || tel.envoi) return;
+    if (!BOITE) return bulleTel('claude', '<p class="erreur">Cette fonction demande le site privé (jeton du téléphone).</p>');
+    var ctx = texteChapitresTel(m, tel.chaps);
+    if (!Object.keys(tel.chaps).some(function (k) { return tel.chaps[k]; })) { document.getElementById('tel-chaps').open = true; return bulleTel('claude', '<p class="info">Coche d’abord un ou plusieurs chapitres.</p>'); }
+    if (!ctx) return bulleTel('claude', '<p class="info">Ces chapitres n’ont ni fiche, ni résumé, ni notes transcrites sur le téléphone : coche-en d’autres.</p>');
+    q.value = '';
+    tel.envoi = true;
+    document.getElementById('tel-envoyer').disabled = true;
+    bulleTel('moi', esc(question).replace(/\n/g, '<br>'));
+    var att = bulleTel('claude', '<p class="info">Gemini réfléchit…</p>');
+    var corps = { system_instruction: { parts: [{ text: SYSTEME_TEL + '\n\nMatière : ' + m.nom + '\n\nCOURS :\n' + ctx }] },
+      contents: tel.histo.slice(-8).concat([{ role: 'user', parts: [{ text: question }] }]) };
+    cleIA().then(function (cle) { return modelesTel(cle).then(function (l) { if (tel.bon && l.indexOf(tel.bon) > 0) l = [tel.bon].concat(l.filter(function (x) { return x !== tel.bon; })); return appelGemini(cle, l, corps, 0); }); }).then(function (r) {
+      tel.histo.push({ role: 'user', parts: [{ text: question }] }, { role: 'model', parts: [{ text: r.texte }] });
+      att.innerHTML = rendre(r.texte);
+      diagrammes(att);
+    }).catch(function (e) { att.innerHTML = '<p class="erreur">' + esc(e.message) + '</p>'; })
+      .then(function () { tel.envoi = false; document.getElementById('tel-envoyer').disabled = false; document.getElementById('tel-msgs').scrollTop = 1e9; });
+  }
   function qrJeton(url, jeton, zone) {
     if (!/^github_pat_\w{20,}$/.test(jeton)) { zone.innerHTML = '<p class="info">Colle le jeton complet (il commence par github_pat_).</p>'; return; }
     charger('vendor/qrcode.js').then(function () {
