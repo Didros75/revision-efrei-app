@@ -121,6 +121,40 @@ class Tests(unittest.TestCase):
         g.transcrire_pdf(f, "k", "gemini-9-flash", "", lambda e: None, lambda s: None)
         self.assertEqual(corps_vus, [True, False])
 
+    def test_annulation_entre_deux_lots(self):
+        f = Path(self.t.name) / "m.pdf"
+        pdf(8, f)
+        appels, drapeau = [], []
+
+        def faux(chemin, cle, corps=None, timeout=300):
+            appels.append(1)
+            drapeau.append(1)  # « Annuler » touché pendant le 1er lot
+            return {"candidates": [{"content": {"parts": [{"text": "[[page 1]]\n[[page 2]]\n[[page 3]]\n[[page 4]]"}]}}]}
+        g.appel = faux
+        with self.assertRaises(g.Annulee):
+            g.transcrire_pdf(f, "k", "m", "", lambda e: None, lambda s: None, annule=lambda: bool(drapeau))
+        self.assertEqual(len(appels), 1)  # le 2e lot n'est pas demandé
+
+    def test_route_annuler_une_transcription_en_cours(self):
+        import json
+        import serveur_appli
+        f = Path(self.t.name) / "x"
+        h = serveur_appli.claude_appli
+        h._taches["tid1"] = {"id": "tid1", "etat": "en-cours", "evenements": []}
+        try:
+            serveur_appli.noter_transcription("tid1", "Ingé 1/Maths/Crypto", "Mes cours/a.pdf", "gemini")
+
+            class R:  # requête minimale pour lire_json
+                command, path = "POST", "/api/transcriptions"
+                headers = {"Content-Length": "40"}
+                rfile = __import__("io").BytesIO(json.dumps({"id": "tid1", "action": "annuler"}).encode().ljust(40))
+            code, rep = serveur_appli.suivi(R, Path(self.t.name))
+            self.assertEqual((code, rep["ok"]), (200, True))
+            self.assertTrue(h._taches["tid1"]["annule"])
+            self.assertEqual(serveur_appli.lire_suivi(), [])
+        finally:
+            h._taches.pop("tid1", None)
+
     def test_secours(self):
         c = {"modele": "gemini-4-neon", "modeles": ["gemini-4-neon", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash"]}
         self.assertEqual(g.secours(c), ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.5-flash-lite"])

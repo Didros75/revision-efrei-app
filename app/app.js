@@ -2857,7 +2857,7 @@
     var z = document.getElementById('trans-suivi');
     if (z) {
       var ici = transListe.filter(function (x) { return x.m === z.dataset.m && x.fichier === z.dataset.f; })[0];
-      z.innerHTML = !ici ? '' : ici.etat === 'en-cours' ? barreAvance(ici)
+      z.innerHTML = !ici ? '' : ici.etat === 'en-cours' ? barreAvance(ici) + '<button class="bouton second" data-trans-annuler="' + ici.id + '">Annuler la transcription</button>'
         : '<div class="bandeau urgent"><strong>Transcription coupée.</strong> ' + esc(ici.raison || '') + ' <button class="bouton second" data-trans-relancer="' + ici.id + '">Relancer</button></div>';
     }
     var boite = document.getElementById('suivi-trans');
@@ -2870,8 +2870,8 @@
     boite.classList.toggle('alerte', !!coupees);
     boite.querySelector('.suivi-liste').innerHTML = '<strong>Transcriptions</strong>' + transListe.map(function (x) {
       return '<div class="suivi-ligne"><div class="suivi-haut">' + lienTranscription(x) + '<span class="meta">' + (x.moteur === 'gemini' ? 'Gemini' : 'Claude') + '</span>' +
-        (x.etat === 'coupee' ? '<button class="icone mini" data-trans-relancer="' + x.id + '" title="Relancer" aria-label="Relancer ' + esc(x.titre) + '">↻</button>' +
-          '<button class="icone mini" data-trans-annuler="' + x.id + '" title="Annuler" aria-label="Annuler ' + esc(x.titre) + '">✕</button>' : '') + '</div>' +
+        (x.etat === 'coupee' ? '<button class="icone mini" data-trans-relancer="' + x.id + '" title="Relancer" aria-label="Relancer ' + esc(x.titre) + '">↻</button>' : '') +
+        '<button class="icone mini" data-trans-annuler="' + x.id + '" title="Annuler" aria-label="Annuler ' + esc(x.titre) + '">✕</button></div>' +
         (x.etat === 'en-cours' ? barreAvance(x) : '<span class="meta">Coupée : ' + esc(x.raison || '') + '</span>') + '</div>';
     }).join('');
   }
@@ -2880,6 +2880,7 @@
     if (!r) return;
     var rel = !!r.dataset.transRelancer;
     r.disabled = true;
+    if (!rel) transListe = transListe.filter(function (x) { return x.id !== r.dataset.transAnnuler; });  // annulée : pas de bandeau « Transcription finie »
     posterJson('/api/transcriptions', { id: r.dataset.transRelancer || r.dataset.transAnnuler, action: rel ? 'relancer' : 'annuler' })
       .then(majTranscriptions).catch(function (err) { r.disabled = false; alert(err.message); });
   });

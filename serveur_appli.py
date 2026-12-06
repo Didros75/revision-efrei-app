@@ -362,7 +362,7 @@ def etat_transcriptions() -> list:
             if x.get("etat") == "en-cours":
                 if t is None:
                     x.update(etat="coupee", raison="Le PC s'est éteint ou l'appli a redémarré pendant la transcription.")
-                elif t["etat"] == "fini":
+                elif t["etat"] in ("fini", "annule"):
                     continue
                 elif t["etat"] != "en-cours":
                     erreurs = [e["texte"] for e in t["evenements"] if e.get("type") == "erreur"]
@@ -385,6 +385,13 @@ def suivi(h, racine: Path):
     except (ValueError, TypeError):
         return 400, {"ok": False, "erreur": "demande illisible"}
     x = next((y for y in etat_transcriptions() if y["id"] == str(c.get("id"))), None)
+    if x and x["etat"] == "en-cours" and c.get("action") == "annuler":
+        t = claude_appli._taches.get(x["id"])
+        if t:
+            t["annule"] = True  # la tâche s'arrête toute seule (Gemini entre deux appels, Claude tout de suite) et n'écrit rien de plus
+        with _verrou_suivi:
+            ecrire_suivi([y for y in lire_suivi() if y["id"] != x["id"]])
+        return 200, {"ok": True}
     if not x or x["etat"] != "coupee":
         return 404, {"ok": False, "erreur": "transcription introuvable ou encore en cours"}
     if c.get("action") == "relancer" and x.get("genre") == "cours":

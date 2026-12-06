@@ -56,6 +56,10 @@ class ErreurGemini(Exception):
     pass
 
 
+class Annulee(Exception):
+    """Le bouton « Annuler » a été touché."""
+
+
 # ---------- clé et modèle ----------
 def lire_config() -> dict:
     try:
@@ -177,7 +181,7 @@ def secours(c: dict) -> list[str]:
     return sorted(l, key=lambda n: "lite" in n)[:3]
 
 
-def generer(cle: str, modeles, consigne: str, pdf: bytes, attente=time.sleep, systeme: str = CONSIGNE, info=lambda t: None) -> str:
+def generer(cle: str, modeles, consigne: str, pdf: bytes, attente=time.sleep, systeme: str = CONSIGNE, info=lambda t: None, annule=lambda: False) -> str:
     """Un lot de pages. `modeles` : liste (le premier d'abord). Quota du jour fini → on passe au suivant, et on le retire de la liste (les lots
     suivants ne le retentent pas). Trop de demandes / panne : une seule nouvelle tentative après 20 s, puis le modèle suivant. Pas de réponse en 90 s : le modèle suivant tout de suite."""
     if isinstance(modeles, str):
@@ -193,6 +197,8 @@ def generer(cle: str, modeles, consigne: str, pdf: bytes, attente=time.sleep, sy
         reflexion = "flash" in modele  # recopier n'a pas besoin de « réfléchir » : plus rapide, moins de quota
         essais = 0
         while essais < 2:
+            if annule():
+                raise Annulee()
             c = dict(corps)
             if reflexion:
                 c["generationConfig"] = {"temperature": 0, "thinkingConfig": {"thinkingBudget": 0}}
@@ -243,7 +249,7 @@ def fichier_reprise(pdf: Path, systeme: str) -> Path:
     return CONFIG.parent / "gemini-reprise" / (h.hexdigest()[:20] + ".json")
 
 
-def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=time.sleep, systeme: str = CONSIGNE, rechange=(), utilises=None) -> str:
+def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=time.sleep, systeme: str = CONSIGNE, rechange=(), utilises=None, annule=lambda: False) -> str:
     morceaux = []
     tous = lots(pdf)
     modeles = [modele] + [x for x in rechange if x != modele]
@@ -257,6 +263,8 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
         if time.time() - vieux.stat().st_mtime > 7 * 86400:
             vieux.unlink(missing_ok=True)
     for i, (a, b, donnees) in enumerate(tous, 1):
+        if annule():
+            raise Annulee()
         ev({"type": "progres", "fait": i - 1, "total": len(tous)})  # barre d'avancement (par lot de pages)
         cle_lot = f"{a}-{b}"
         if isinstance(gardes.get(cle_lot), str):
@@ -266,7 +274,7 @@ def transcrire_pdf(pdf: Path, cle: str, modele: str, contexte: str, ev, attente=
             consigne = (f"Ces pages sont les pages {a} à {b} du document.\n"
                         f"Commence CHAQUE page par une ligne seule « [[page N]] » (N de {a} à {b}), puis sa transcription.\n"
                         + (f"Pour t'aider à lire (sans le recopier) : texte du cours du prof sur ce chapitre :\n{contexte[:12000]}\n" if contexte else ""))
-            t = nettoyer(generer(cle, modeles, consigne, donnees, attente, systeme, lambda m: ev({"type": "texte", "texte": m})))
+            t = nettoyer(generer(cle, modeles, consigne, donnees, attente, systeme, lambda m: ev({"type": "texte", "texte": m}), annule))
             if utilises is not None:
                 utilises.add(modeles[0] if modeles else modele)
             gardes[cle_lot] = t
@@ -304,15 +312,19 @@ def lancer(pdf: Path, sortie: Path, contexte: str, apres=None, cours: bool = Fal
                 ev({"type": "texte", "texte": "En attente : une autre transcription Gemini passe d'abord."})
             with _une_a_la_fois:
                 utilises = set()
-                md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE, rechange=secours(c), utilises=utilises)
+                md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE, rechange=secours(c), utilises=utilises, annule=lambda: bool(t.get("annule")))
             entete = (f"# {pdf.stem}\n\n*{"Conversion d'un cours tapé" if cours else "Transcription d'un cours manuscrit OneNote"} par Gemini ({', '.join(sorted(utilises)) or c['modele']}). "
                       f"Source : {pdf.name}. Date : {time.strftime('%d/%m/%Y')}.*\n\n")
+            if t.get("annule"):
+                raise Annulee()  # annulé pendant le dernier lot : rien n'est écrit
             sortie.parent.mkdir(parents=True, exist_ok=True)
             sortie.write_text(entete + md + "\n", encoding="utf-8")
             if apres:
                 ev({"type": "texte", "texte": "Indexation…"})
                 apres()
             t["etat"] = "fini"
+        except Annulee:
+            t["etat"] = "annule"
         except Exception as e:  # noqa: BLE001 — l'erreur est montrée dans l'appli (sans la clé : elle n'est jamais dans un message)
             ev({"type": "erreur", "texte": f"Gemini : {e}"[:400]})
             t["etat"] = "erreur"

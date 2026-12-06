@@ -284,7 +284,7 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny" if refus else "allow",
                                        **({"permissionDecisionReason": refus} if refus else {})}}
 
-    async def principal():
+    async def corps():
         options = ClaudeAgentOptions(
             cwd=str(cwd), resume=t["session"], setting_sources=[],
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[controle], on_failure="block")]},
@@ -317,9 +317,22 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
                     if m.is_error:
                         raise RuntimeError(m.result or (m.errors or ["erreur inconnue"])[0])
 
+    async def principal():
+        # Annulation (bouton « Annuler ») : t["annule"] est posé depuis un autre thread ; on le surveille et on coupe la tâche (Claude Code est arrêté).
+        async def surveille(portee):
+            while not t.get("annule"):
+                await anyio.sleep(0.4)
+            portee.cancel()
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(surveille, tg.cancel_scope)
+            await corps()
+            tg.cancel_scope.cancel()
+
     etat = "fini"
     try:
         anyio.run(principal)
+        if t.get("annule"):
+            etat = "annule"
     except PermissionError:
         etat = "pas-connecte"
         ev({"type": "erreur", "texte": "Claude n'est pas connecté à ton compte dans l'appli. Clique « Me connecter à Claude »."})
@@ -332,6 +345,8 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
                 f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {t['action']} : {type(e).__name__}: {e}\n" + "\n".join(journal) + "\n")
         except OSError:
             pass
+    if t.get("annule"):
+        etat = "annule"  # même si l'arrêt du processus a levé une erreur
     if cout_usd and cout_usd[0] > 0:
         if etat == "fini":
             noter_mesure(t["action"], cout_usd[0], releve[0] if releve else None)
@@ -340,7 +355,7 @@ def _executer(t: dict, prompt: str, contexte: str, cwd: Path, fin):
             t["cout"] = round(cout_usd[0] * statistics.median(f), 1)
     if releve:
         t["limite"] = round(releve[0][1])
-    if fin:
+    if fin and etat != "annule":
         try:
             fin(t)
         except Exception as e:  # noqa: BLE001
