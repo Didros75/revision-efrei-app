@@ -113,6 +113,19 @@ class TestPublier(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn("git add", msg)
 
+    def test_site_public_dans_un_dossier_neuf_et_fichiers_en_lecture_seule(self):
+        with tempfile.TemporaryDirectory() as t:
+            site = Path(t) / "site-public"  # n'existe pas encore (premier envoi)
+            p.construire_public(site, "20260101000000")
+            ok, msg = p.commit_unique(site, "interface", p.interdit_public)
+            self.assertTrue(ok, msg)
+            (site / "files").mkdir()
+            vieux = site / "files" / "ancien.pdf"
+            vieux.write_bytes(b"%PDF")
+            os.chmod(vieux, 0o444)  # en lecture seule, comme les copies OneDrive
+            p.construire_public(site, "20260101000001")  # ne doit pas planter
+            self.assertFalse((site / "files").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

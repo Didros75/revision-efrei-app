@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +23,9 @@ import site_revision  # noqa: E402
 
 GH = r"C:\Program Files\GitHub CLI\gh.exe"
 BASE = os.environ.get("MYSTUDIES_GITHUB", "https://github.com")  # remplacé dans les tests par des dépôts locaux
-PRIVE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei" / "site-prive"  # hors du dossier des cours (OneDrive)
+ATELIER = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RevisionEfrei"  # hors du dossier des cours : OneDrive verrouille les suppressions
+PRIVE = ATELIER / "site-prive"
+PUBLIC = ATELIER / "site-public"
 BOITE = "mystudies-boite"
 BRANCHE = "cours"
 AUTORISES = {"data.json", "files", ".gitignore"}  # tout ce qui peut aller dans le dépôt privé
@@ -41,12 +44,21 @@ def fin(ok, **k):
     sys.exit(0)
 
 
+def _ecriture(fonction, chemin, _):
+    os.chmod(chemin, stat.S_IWRITE)  # fichier en lecture seule : on lève la protection et on réessaie
+    fonction(chemin)
+
+
+def effacer(f: Path):
+    shutil.rmtree(f, onerror=_ecriture) if f.is_dir() else (os.chmod(f, stat.S_IWRITE), f.unlink())
+
+
 def construire_public(site: Path, version: str):
     """Le site public refait de zéro avec l'interface seule : rien d'ancien (cours, PDF) ne peut y rester."""
     site.mkdir(parents=True, exist_ok=True)
     for f in site.iterdir():
         if f.name != ".git":
-            shutil.rmtree(f) if f.is_dir() else f.unlink()
+            effacer(f)
     site_revision.ecrire_interface(site, version)
     (site / "data.js").write_text("window.SITE_PRIVE = true;\n", encoding="utf-8")  # dit à l'interface d'aller chercher les cours dans le dépôt privé
 
@@ -97,7 +109,7 @@ def pousser_prive(prive: Path, adresse: str, lancer=run) -> tuple[bool, str]:
     """data.json + files/ dans la branche « cours » de `adresse`, rien d'autre. La branche main (les événements) n'est jamais touchée."""
     for f in prive.iterdir():
         if f.name not in AUTORISES and f.name != ".git":
-            shutil.rmtree(f) if f.is_dir() else f.unlink()
+            effacer(f)
     ok, s = commit_unique(prive, "Mise à jour des cours", interdit_prive, lancer)
     if not ok:
         return False, s
@@ -131,7 +143,8 @@ def main():
     if len(sys.argv) < 3:
         fin(False, message="Usage : publier_site.py <dossier des cours> <depot>")
     racine, depot = Path(sys.argv[1]), sys.argv[2].strip()
-    site = racine / "_site"
+    site = PUBLIC
+    ancien = racine / "_site" / "files"  # ancienne version du site (dans OneDrive) : seulement lue, pour réutiliser les PDF déjà convertis
 
     ok, nom = run(["git", "config", "user.name"])
     if not ok or not nom:
@@ -142,8 +155,8 @@ def main():
 
     # 1. Les cours, dans un dossier à part (hors OneDrive).
     PRIVE.mkdir(parents=True, exist_ok=True)
-    if (site / "files").is_dir() and not (PRIVE / "files").exists():  # première fois : les PDF déjà convertis (dates gardées) ne le sont pas deux fois
-        shutil.copytree(site / "files", PRIVE / "files")
+    if ancien.is_dir() and not (PRIVE / "files").exists():  # première fois : les PDF déjà convertis (dates gardées) ne le sont pas deux fois
+        shutil.copytree(ancien, PRIVE / "files")
     ok, sortie = run([sys.executable, str(Path(site_revision.__file__)), str(racine), str(PRIVE), "prive"], timeout=800)
     try:
         bilan = json.loads(sortie.splitlines()[-1])
@@ -196,4 +209,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001 — l'appli doit toujours recevoir une vraie raison, jamais « erreur inconnue »
+        fin(False, message=f"{type(e).__name__}: {e}"[:300])

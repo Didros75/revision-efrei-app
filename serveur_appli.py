@@ -1014,6 +1014,7 @@ def _publier_site(racine: Path):
     conf = lire_config_site(racine)
     publiee = empreinte(racine, publie=True)  # avant : un changement pendant la publication sera publié au tour suivant
     depot = conf.get("depot") or "Revision-Efrei"
+    r = None
     try:
         r = subprocess.run([python_console(), str(Path(site_revision.__file__).with_name("publier_site.py")), str(racine), depot],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
@@ -1022,6 +1023,8 @@ def _publier_site(racine: Path):
         res = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         res = {"ok": False, "message": f"{type(e).__name__}: {e}"[:300]}
+    if not res.get("ok") and not res.get("message") and r is not None:  # le script a planté sans répondre : on montre ce qu'il a dit
+        res["message"] = (r.stderr or r.stdout or "").strip()[-300:]
     if res.get("ok"):
         conf = {"depot": depot, "url": res.get("url") or conf.get("url", ""), "maj": time.strftime("%d/%m/%Y à %Hh%M"), "empreinte": publiee}
         ecrire_json(racine / "_site-config.json", conf)
