@@ -3157,7 +3157,23 @@
           '<p class="info">Sur GitHub : « Only select repositories » → mystudies-boite, puis « Generate token », et copie-le.</p>' +
           '<div class="champs-ligne"><input type="password" id="tel-jeton" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Jeton GitHub du téléphone">' +
           '<button class="bouton second" id="tel-qr">2. Afficher le QR code</button></div><div id="tel-qr-zone"></div>' : '');
-      if (c.url) document.getElementById('tel-qr').onclick = function () { qrJeton(c.url, document.getElementById('tel-jeton').value.trim(), document.getElementById('tel-qr-zone')); };
+      if (c.url) document.getElementById('tel-qr').onclick = function () {
+        var jeton = document.getElementById('tel-jeton').value.trim(), zone = document.getElementById('tel-qr-zone');
+        qrJeton(c.url, jeton, zone);
+        if (!/^github_pat_\w{20,}$/.test(jeton)) return;
+        // Le site du téléphone est republié en même temps : le QR code marche dès qu'il est scanné (sinon il pourrait ouvrir une ancienne version).
+        fetch('/api/publier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function () {}).then(function () {
+          (function suivre(n) {
+            fetch('/api/site').then(function (r) { return r.json(); }).then(function (s) {
+              var msg = document.getElementById('tel-pub');
+              if (!msg) { msg = document.createElement('p'); msg.id = 'tel-pub'; msg.className = 'info'; zone.insertAdjacentElement('afterend', msg); }
+              if (s.etat === 'en-cours' && n < 60) { msg.textContent = 'Publication du site du téléphone… attends la fin avant de scanner (environ une minute).'; setTimeout(function () { suivre(n + 1); }, 3000); }
+              else if (s.etat === 'erreur') msg.textContent = 'Site pas publié : ' + s.message;
+              else msg.textContent = 'Site du téléphone à jour : tu peux scanner.';
+            }).catch(function () {});
+          })(0);
+        });
+      };
       var b = document.getElementById('reg-publier');
       b.disabled = enCours;
       if (enCours) setTimeout(reglageSite, 3000);
