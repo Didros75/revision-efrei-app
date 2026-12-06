@@ -824,3 +824,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .depot[hidden] + .info { display: none; }
 .qr { display: inline-block; margin-top: 14px; background: #fff; padding: 8px; border-radius: 8px; width: 240px; max-width: 100%; }
 .qr svg { display: block; width: 100%; height: auto; }
+.prep { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: var(--doux); }
+.prep .roue { flex: none; width: 18px; height: 18px; border: 3px solid var(--trait); border-top-color: var(--accent); border-radius: 50%; animation: tourne 1s linear infinite; }
+@keyframes tourne { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .prep .roue { animation-duration: 3s; } }

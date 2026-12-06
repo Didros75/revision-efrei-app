@@ -811,7 +811,7 @@
     if (!j || APPLI_PC) return false;
     ecrire(CLE_JETON, decodeURIComponent(j[1]));
     history.replaceState(null, '', location.pathname + location.search + '#/');
-    setTimeout(function () { bandeauClaude('<strong>Jeton enregistré</strong><br>Le + apparaît dans « À venir ».', 8000); }, 500);
+    setTimeout(function () { bandeauClaude('<strong>Jeton enregistré</strong><br>Le + apparaît dans « À venir ». Icône de l’écran d’accueil (iPhone) : Réglages → « Copier le jeton ».', 12000); }, 500);
     return true;
   }
   prendreJeton();
@@ -869,7 +869,17 @@
     if (!BOITE || !lire(CLE_JETON, '')) {
       vue.innerHTML = '<div class="contenu"><h2>Ces cours sont privés</h2><p>Sur ton PC, ouvre <strong>Réglages → Téléphone</strong>, crée le jeton et clique sur « Afficher le QR code », puis scanne-le avec ce téléphone.</p>' +
         '<p class="info">Ou colle ici le jeton :</p><div class="champs-ligne"><input type="text" id="prive-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…">' +
-        '<button class="bouton second" id="prive-ok">Ouvrir mes cours</button></div></div>';
+        '<button class="bouton second" id="prive-ok">Ouvrir mes cours</button></div>' +
+        '<div class="boutons"><button class="bouton second" id="prive-coller">Coller le jeton</button></div><p class="info" id="prive-msg">Tu viens de l’icône de l’écran d’accueil ? Ouvre d’abord le site dans Safari : Réglages → « Copier le jeton ». Reviens ici et touche « Coller le jeton ».</p></div>';
+      document.getElementById('prive-coller').onclick = function () {
+        var msg = document.getElementById('prive-msg');
+        (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject()).then(function (t) {
+          t = (t || '').trim();
+          if (!/^github_pat_\w{20,}$/.test(t)) { msg.textContent = 'Le presse-papiers ne contient pas de jeton : copie-le d’abord (Safari → Réglages → « Copier le jeton »).'; return; }
+          ecrire(CLE_JETON, t);
+          demarrerPrive();
+        }).catch(function () { msg.textContent = 'Collage refusé : touche le champ ci-dessus, « Coller », puis « Ouvrir mes cours ».'; });
+      };
       document.getElementById('prive-ok').onclick = function () {
         var v = document.getElementById('prive-jeton').value.trim();
         if (!v) return;
@@ -3100,8 +3110,10 @@
         '<div class="boutons"><button class="bouton danger" id="reg-desinstaller">Désinstaller l’appli</button></div></div>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
       '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
-      (BOITE ? '<h2 class="rubrique">Ajouter des événements depuis ce téléphone</h2><div class="contenu">' +
-      '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p></div>' : ''));
+      (BOITE ? '<h2 class="rubrique">Jeton de ce téléphone (cours et événements)</h2><div class="contenu">' +
+      '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p>' +
+      (lire(CLE_JETON, '') ? '<div class="boutons"><button class="bouton second" id="reg-jeton-copier">Copier le jeton</button></div>' +
+        '<p class="info">Icône de l’écran d’accueil sur iPhone : elle garde ses données à part de Safari. Copie le jeton ici, ouvre l’icône, puis touche « Coller le jeton ».</p>' : '') + '</div>' : ''));
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
         var v = b.dataset.v;
@@ -3122,6 +3134,12 @@
       inp.onchange = function () { pageReglages(); };
     });
     if (APPLI_PC) { reglageDossier(); reglageSite(); reglageClaude(); reglageGemini(); reglageAppli(); reglageDesinstaller(); }
+    var bc = document.getElementById('reg-jeton-copier');
+    if (bc) bc.onclick = function () {
+      var champ = document.getElementById('reg-jeton'), msg = document.getElementById('reg-jeton-msg');
+      function copie() { champ.focus(); champ.select(); champ.setSelectionRange(0, 999); msg.textContent = document.execCommand && document.execCommand('copy') ? 'Jeton copié.' : 'Touche le champ, « Tout sélectionner », puis « Copier ».'; }
+      (navigator.clipboard ? navigator.clipboard.writeText(lire(CLE_JETON, '')).then(function () { msg.textContent = 'Jeton copié.'; }) : Promise.reject()).catch(copie);
+    };
     var bj = document.getElementById('reg-jeton-ok');
     if (bj) bj.onclick = function () {
       ecrire(CLE_JETON, document.getElementById('reg-jeton').value.trim());
@@ -3226,20 +3244,24 @@
           '<button class="bouton second" id="tel-qr">2. Afficher le QR code</button></div><div id="tel-qr-zone"></div>' : '');
       if (c.url) document.getElementById('tel-qr').onclick = function () {
         var jeton = document.getElementById('tel-jeton').value.trim(), zone = document.getElementById('tel-qr-zone');
-        qrJeton(c.url, jeton, zone);
-        if (!/^github_pat_\w{20,}$/.test(jeton)) return;
-        // Le site du téléphone est republié en même temps : le QR code marche dès qu'il est scanné (sinon il pourrait ouvrir une ancienne version).
-        fetch('/api/publier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function () {}).then(function () {
-          (function suivre(n) {
-            fetch('/api/site').then(function (r) { return r.json(); }).then(function (s) {
-              var msg = document.getElementById('tel-pub');
-              if (!msg) { msg = document.createElement('p'); msg.id = 'tel-pub'; msg.className = 'info'; zone.insertAdjacentElement('afterend', msg); }
-              if (s.etat === 'en-cours' && n < 60) { msg.textContent = 'Publication du site du téléphone… attends la fin avant de scanner (environ une minute).'; setTimeout(function () { suivre(n + 1); }, 3000); }
-              else if (s.etat === 'erreur') msg.textContent = 'Site pas publié : ' + s.message;
-              else msg.textContent = 'Site du téléphone à jour : tu peux scanner.';
-            }).catch(function () {});
+        if (!/^github_pat_\w{20,}$/.test(jeton)) { qrJeton(c.url, jeton, zone); return; }  // message « colle le jeton complet »
+        // Le QR code n'apparaît qu'une fois le site du téléphone publié : scanné trop tôt, il ouvrirait une ancienne version.
+        var bq = document.getElementById('tel-qr');
+        bq.disabled = true;
+        zone.innerHTML = '<div class="prep" role="status"><span class="roue" aria-hidden="true"></span><span>Préparation de l’appli pour téléphone… (environ une minute)</span></div>';
+        function fini(html) { var b2 = document.getElementById('tel-qr'); if (b2) b2.disabled = false; var z = document.getElementById('tel-qr-zone'); if (z && html !== null) z.innerHTML = html; }
+        fetch('/api/publier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function (r) { return r.status === 409 || r.ok ? 0 : Promise.reject(); }).then(function () {
+          (function suivre(n) {  // la publication peut durer plusieurs minutes la première fois (cours envoyés dans le dépôt privé)
+            fetch('/api/site').then(function (r) { return r.json(); }).then(function (st) {
+              var z = document.getElementById('tel-qr-zone');
+              if (!z) return;  // la page des réglages a été quittée
+              if (st.etat === 'en-cours' && n < 300) { setTimeout(function () { suivre(n + 1); }, 3000); return; }
+              if (st.etat === 'erreur') { fini('<div class="bandeau urgent"><strong>Site pas publié.</strong><br>' + esc(st.message || '') + '</div>'); return; }
+              fini(null);
+              qrJeton(c.url, jeton, z);
+            }).catch(function () { fini('<div class="bandeau urgent">Le PC ne répond plus : réessaie.</div>'); });
           })(0);
-        });
+        }).catch(function () { fini('<div class="bandeau urgent">Publication impossible : le PC ne répond pas.</div>'); });
       };
       var b = document.getElementById('reg-publier');
       b.disabled = enCours;
