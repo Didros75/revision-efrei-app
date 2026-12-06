@@ -518,6 +518,20 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
             "evenements": evenements, "modules": modules}
 
 
+def ecrire_interface(sortie: Path, version: str):
+    """L'interface (même code que l'appli PC) dans sortie. Le site public n'a que ça : les cours sont dans le dépôt privé (publier_site.py)."""
+    modele = Path(__file__).resolve().parent.parent / "app"
+    for f in modele.iterdir():
+        if f.is_dir():
+            shutil.copytree(f, sortie / f.name, dirs_exist_ok=True)  # vendor/ : PDF.js, KaTeX… (hors connexion)
+        elif f.name != "sw.js":
+            shutil.copy2(f, sortie / f.name)
+    sw = (modele / "sw.js").read_text(encoding="utf-8").replace("__VERSION__", version)
+    (sortie / "sw.js").write_text(sw, encoding="utf-8")
+    (sortie / ".nojekyll").write_text("", encoding="utf-8")
+    (sortie / ".gitignore").write_text("*.echec\n", encoding="utf-8")  # marqueurs de conversion ratée : jamais publiés
+
+
 def main():
     if sys.argv[1:2] == ["grouper"]:
         # Pour le mod : mêmes chapitres que l'appli. Entrée (stdin) : {cours: [{titre, chemin}], chapitres: [{id, titre, cours, seul, perso?}],
@@ -532,22 +546,18 @@ def main():
         print(json.dumps({"ok": False, "avertissement": "Usage : site_revision.py <dossier des cours> <sortie>"}))
         return
     racine, sortie = Path(sys.argv[1]), Path(sys.argv[2])
+    prive = len(sys.argv) > 3 and sys.argv[3] == "prive"  # seulement les cours (data.json + files/) : ils vont dans le dépôt privé
     try:
-        donnees = construire(racine, sortie, public=True)  # le site public : sans les documents privés
+        donnees = construire(racine, sortie, public=True)  # sans les documents marqués « Privé »
         matieres, version = donnees["matieres"], donnees["version"]
-        modele = Path(__file__).resolve().parent.parent / "app"  # même interface que l'appli
-        (sortie / "data.js").write_text("window.DONNEES = " + json.dumps(donnees, ensure_ascii=False) + ";\n", encoding="utf-8")
-        for f in modele.iterdir():
-            if f.is_dir():
-                shutil.copytree(f, sortie / f.name, dirs_exist_ok=True)  # vendor/ : PDF.js, KaTeX… (hors connexion)
-            elif f.name != "sw.js":
-                shutil.copy2(f, sortie / f.name)
-        sw = (modele / "sw.js").read_text(encoding="utf-8").replace("__VERSION__", version)
-        (sortie / "sw.js").write_text(sw, encoding="utf-8")
-        (sortie / ".nojekyll").write_text("", encoding="utf-8")
-        (sortie / ".gitignore").write_text("*.echec\n", encoding="utf-8")  # marqueurs de conversion ratée : jamais publiés
+        if prive:
+            (sortie / "data.json").write_text(json.dumps(donnees, ensure_ascii=False), encoding="utf-8")
+            (sortie / ".gitignore").write_text("*.echec\n", encoding="utf-8")
+        else:
+            (sortie / "data.js").write_text("window.DONNEES = " + json.dumps(donnees, ensure_ascii=False) + ";\n", encoding="utf-8")
+            ecrire_interface(sortie, version)
         print(json.dumps({
-            "ok": True, "matieres": len(matieres),
+            "ok": True, "version": version, "matieres": len(matieres),
             "fiches": sum(len(m["fiches"]) for m in matieres), "cartes": sum(len(m["cartes"]) for m in matieres), "qcm": sum(len(m["qcm"]) for m in matieres),
             "resumes": sum(len(m["resumes"]) for m in matieres), "cours": sum(len(m["cours"]) for m in matieres), "exercices": sum(len(m["exercices"]) for m in matieres),
         }, ensure_ascii=True))

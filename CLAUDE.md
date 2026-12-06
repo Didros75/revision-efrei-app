@@ -1,7 +1,7 @@
 # Révision Efrei — appli PC (cours seulement)
 
 Appli de révision qui tourne sur le PC de Melvin, branchée en direct sur ses dossiers de cours, avec Claude intégré.
-Le site public GitHub Pages (`Didros75/Revision-Efrei`) reste la version lecture pour le téléphone et les amis.
+Le site GitHub Pages (`Didros75/Revision-Efrei`) est l'interface du téléphone, sans aucun cours : les cours sont dans la branche `cours` du dépôt privé `mystudies-boite` (lus avec le jeton du QR code).
 Réponses en français, phrases simples. Commits avec le compte Git de Melvin, **jamais Claude en co-auteur**.
 
 ## Ce qui existe déjà (ne pas casser)

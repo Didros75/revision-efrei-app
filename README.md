@@ -13,6 +13,14 @@ L'appli va dans `%LOCALAPPDATA%\Programs\RevisionEfrei`, avec une icône sur le 
 Le serveur local tourne en fond dès le démarrage de Windows. Mise à jour : bouton « Mettre à jour l'appli » dans Réglages.
 Réglages du PC (dossier des cours, prénom) : `%LOCALAPPDATA%\RevisionEfrei\dossier.json`.
 
+## Téléphone et confidentialité
+
+Un seul dépôt privé : `<compte>/mystudies-boite`. Sa branche `main` reçoit les événements du téléphone ; sa branche `cours`
+(un seul commit, refait à chaque publication) contient `data.json` et `files/` : tes cours, sans les documents cochés « Privé ».
+Le site public GitHub Pages (`<compte>.github.io/Revision-Efrei`) n'a que l'**interface** (aucun cours, aucun PDF).
+Le téléphone lit les cours dans le dépôt privé avec le jeton du QR code (Réglages → Téléphone) ; sans jeton, il n'affiche rien.
+`scripts/publier_site.py` refuse d'envoyer des cours si la boîte n'est pas privée ; le site public est refait de zéro à chaque fois.
+
 Sans l'assistant (Git, gh connecté et Python déjà là) :
 
 ```powershell

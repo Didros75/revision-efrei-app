@@ -88,3 +88,4 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 
 ## En attente
 - Gemini / ChatGPT comme IA de chat, routage par tâche : en pause.
+- ✅ Cours privés sur le téléphone (06/12/2026) : le site public GitHub Pages n'a plus que l'interface ; les cours (`data.json` + `files/`) vont dans la branche `cours` du dépôt privé `mystudies-boite` (même dépôt que les événements, branche `main` jamais touchée) ; le téléphone les lit avec le jeton (QR code ou collé), PDF et images via l'API GitHub. Réglages → « Téléphone » (ex-« Site public »). Publier = deux envois (cours, puis interface) ; garde-fous : boîte privée obligatoire, pas de `files/` ni de données dans le site public. Les amis ne lisent plus les cours avec un simple lien.

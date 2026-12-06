@@ -1,8 +1,10 @@
-/* MyStudies : appli mono-page. Données : data.js (site public) ou /api/donnees (appli PC, lu en direct). */
+/* MyStudies : appli mono-page. Données : /api/donnees (appli PC, lu en direct) ou, sur le téléphone, la branche « cours » du dépôt privé (data.json). */
 (function () {
   'use strict';
   var D = window.DONNEES || { matieres: [], maj: '' };
-  var APPLI_PC = !window.DONNEES; // servie par le pont : tout est lu en direct dans le dossier des cours
+  // Site du téléphone : l'interface seule est publique, les cours sont dans la branche « cours » du dépôt privé (lus avec le jeton).
+  var SITE_PRIVE = !!window.SITE_PRIVE;
+  var APPLI_PC = !window.DONNEES && !SITE_PRIVE; // servie par le pont : tout est lu en direct dans le dossier des cours
   var etatIA = { moteur: 'claude', configuree: false };  // qui transcrit les manuscrits (Réglages), lu au démarrage
   var vue = document.getElementById('vue');
   var titre = document.getElementById('titre');
@@ -72,6 +74,11 @@
   function afficherPdf(boite, source, lien, page) {
     if (typeof source === 'string' && /\.docx$/i.test(source)) return afficherWord(boite, source);
     boite.innerHTML = '<p class="info centre">Chargement du PDF…</p>';
+    if (SITE_PRIVE && typeof source === 'string' && /^files\//.test(source)) {  // téléphone : le PDF vient du dépôt privé, avec le jeton
+      octetsFichier(source).then(function (b) { afficherPdf(boite, b, null, page); })
+        .catch(function (e) { boite.innerHTML = '<p class="vide">Impossible de charger ce PDF : ' + esc(e.message) + '</p>'; });
+      return;
+    }
     if (!window.pdfjsLib) { boite.innerHTML = '<p class="vide">Le lecteur PDF n\'est pas encore chargé (connexion nécessaire la première fois).' + (lien ? ' <a href="' + esc(lien) + '" target="_blank" rel="noopener">Ouvrir le PDF</a>' : '') + '</p>'; return; }
     pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
     pdfjsLib.getDocument(typeof source === 'string' ? { url: source, disableRange: true, disableStream: true } : { data: source }).promise.then(function (pdf) {
@@ -129,8 +136,7 @@
     boite.className = 'contenu';
     boite.innerHTML = '<p class="info">Ouverture du document Word…</p>';
     (window.mammoth ? Promise.resolve() : charger('vendor/mammoth.browser.min.js'))
-      .then(function () { return fetch(source); })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(function () { return SITE_PRIVE ? octetsFichier(source) : fetch(source).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }); })
       .then(function (b) { return mammoth.convertToHtml({ arrayBuffer: b }); })
       .then(function (r) { boite.innerHTML = r.value || '<p class="vide">Document vide.</p>'; })
       .catch(function () { boite.innerHTML = '<p class="vide">Impossible d’afficher ce document Word. <a href="' + esc(source) + '" download>Le télécharger</a></p>'; });
@@ -796,7 +802,7 @@
   // Téléphone : les événements partent dans un repo GitHub privé (la « boîte »), que le PC relève toutes les 5 minutes.
   // Boîte du téléphone : <compte>/mystudies-boite, d'après l'adresse du site (<compte>.github.io) ; ailleurs, pas d'ajout d'événement.
   var BOITE = (/^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname) || [])[1];
-  BOITE = BOITE ? BOITE + '/mystudies-boite' : '';
+  BOITE = BOITE ? BOITE + '/mystudies-boite' : (window.SITE_PRIVE && window.SITE_PRIVE.boite) || '';  // .boite : seulement pour les essais en local
   var CLE_JETON = 'mystudies-jeton-boite', CLE_ATTENTE = 'mystudies-evt-attente';
   // QR code du PC : <site>#jeton=… → on garde le jeton sur ce téléphone et on l'efface de l'adresse.
   // Appelé au chargement ET quand l'adresse change : si le site était déjà ouvert, le scan ne recharge pas la page.
@@ -822,6 +828,66 @@
         throw new Error((pourquoi || 'GitHub a répondu une erreur.') + ' (' + r.status + (j.message ? ' : ' + j.message : '') + ')');
       });
     });
+  }
+  // ---------- téléphone : les cours sont dans la branche « cours » du dépôt privé ----------
+  function octetsFichier(rel) {  // « files/lac/cours/x.pdf » → ArrayBuffer
+    return github('/contents/' + rel.split('/').map(encodeURIComponent).join('/') + '?ref=cours', { headers: { Accept: 'application/vnd.github.raw+json' } })
+      .then(function (r) { return r.arrayBuffer(); });
+  }
+  var TYPES_IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf' };
+  function blobFichier(rel) {
+    return octetsFichier(rel).then(function (b) { return URL.createObjectURL(new Blob([b], { type: TYPES_IMG[(rel.split('.').pop() || '').toLowerCase()] || 'application/octet-stream' })); });
+  }
+  if (SITE_PRIVE) {
+    // Liens « files/… » (télécharger, ouvrir) et images des fiches : récupérés avec le jeton, puis ouverts depuis la mémoire.
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href^="files/"]');
+      if (!a || a.classList.contains('ref')) return;
+      e.preventDefault();
+      var href = a.getAttribute('href');
+      blobFichier(href).then(function (u) {
+        if (a.hasAttribute('download')) { var x = document.createElement('a'); x.href = u; x.download = decodeURIComponent(href.split('/').pop()); document.body.appendChild(x); x.click(); x.remove(); }
+        else window.open(u, '_blank');
+      }).catch(function (err) { alert('Pas ouvert : ' + err.message); });
+    });
+    new MutationObserver(function (muts) {
+      muts.forEach(function (m) {
+        [].forEach.call(m.addedNodes, function (n) {
+          var imgs = n.nodeType === 1 ? (n.matches('img[src^="files/"]') ? [n] : [].slice.call(n.querySelectorAll('img[src^="files/"]'))) : [];
+          imgs.forEach(function (im) {
+            var rel = im.getAttribute('src');
+            im.removeAttribute('src');
+            blobFichier(rel).then(function (u) { im.src = u; }).catch(function () { im.alt = (im.alt || 'image') + ' (non chargée)'; });
+          });
+        });
+      });
+    }).observe(vue, { childList: true, subtree: true });
+  }
+  // Charge data.json (branche « cours ») puis lance l'appli. Sans jeton : on le demande (collé ici, ou scanné depuis le PC).
+  function demarrerPrive() {
+    if (!BOITE || !lire(CLE_JETON, '')) {
+      vue.innerHTML = '<div class="contenu"><h2>Ces cours sont privés</h2><p>Sur ton PC, ouvre <strong>Réglages → Téléphone</strong>, crée le jeton et clique sur « Afficher le QR code », puis scanne-le avec ce téléphone.</p>' +
+        '<p class="info">Ou colle ici le jeton :</p><div class="champs-ligne"><input type="text" id="prive-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…">' +
+        '<button class="bouton second" id="prive-ok">Ouvrir mes cours</button></div></div>';
+      document.getElementById('prive-ok').onclick = function () {
+        var v = document.getElementById('prive-jeton').value.trim();
+        if (!v) return;
+        ecrire(CLE_JETON, v);
+        demarrerPrive();
+      };
+      return;
+    }
+    vue.innerHTML = '<p class="info centre">Chargement de tes cours…</p>';
+    github('/contents/data.json?ref=cours', { headers: { Accept: 'application/vnd.github.raw+json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { D = j; route(); chargerEvenementsBoite(); })
+      .catch(function (e) {
+        var pasPublie = /\(404/.test(e.message);
+        vue.innerHTML = '<div class="bandeau urgent"><strong>' + (pasPublie ? 'Tes cours ne sont pas publiés, ou le jeton ne voit pas le dépôt mystudies-boite.' : 'Impossible de charger tes cours.') + '</strong><br>' +
+          (pasPublie ? 'Sur ton PC : Réglages → Téléphone → « Publier » (ou « Afficher le QR code »), puis recharge cette page.' : esc(e.message)) + '</div>' +
+          '<div class="boutons"><button class="bouton second" id="prive-autre-jeton">Changer le jeton</button></div>';
+        document.getElementById('prive-autre-jeton').onclick = function () { ecrire(CLE_JETON, ''); demarrerPrive(); };
+      });
   }
   // Les événements rangés par le PC : il en dépose la liste dans la boîte à chaque changement (pas besoin de « Publier »).
   function chargerEvenementsBoite() {
@@ -2164,7 +2230,7 @@
   });
   function casePrive(m, chemin) {
     if (!APPLI_PC || !chemin) return '';
-    return '<label class="case prive"><input type="checkbox" data-prive="' + esc(chemin) + '"' + (estPrive(m, chemin) ? ' checked' : '') + '> Privé : pas sur le site public</label>';
+    return '<label class="case prive"><input type="checkbox" data-prive="' + esc(chemin) + '"' + (estPrive(m, chemin) ? ' checked' : '') + '> Privé : pas sur le téléphone</label>';
   }
   vue.addEventListener('change', function (e) {
     var c = e.target.closest && e.target.closest('[data-prive]');
@@ -2176,7 +2242,7 @@
       .then(function (j) {
         if (!j.ok) throw new Error(j.erreur || 'refusé');
         m.prives = j.prives;
-        bandeauClaude(c.checked ? '<strong>Privé</strong><br>Il ne sera plus sur le site public à la prochaine publication.' : '<strong>Public</strong><br>Il sera sur le site à la prochaine publication.', 6000);
+        bandeauClaude(c.checked ? '<strong>Privé</strong><br>Il ne sera plus sur le téléphone à la prochaine publication.' : '<strong>Public</strong><br>Il sera sur le téléphone à la prochaine publication.', 6000);
       })
       .catch(function (err) { c.checked = !c.checked; alert('Pas changé : ' + err.message); });
   });
@@ -3028,7 +3094,7 @@
         '<h2 class="rubrique">Claude</h2><div class="contenu bilan" id="reg-claude"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Gemini (Google AI Studio)</h2><div class="contenu bilan" id="reg-gemini"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Appli</h2><div class="contenu bilan" id="reg-appli"><p class="info">Chargement…</p></div>' +
-        '<h2 class="rubrique">Site public (téléphone)</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
+        '<h2 class="rubrique">Téléphone</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
         '<h2 class="rubrique">Désinstaller</h2><div class="contenu bilan">' +
         '<div class="boutons"><button class="bouton danger" id="reg-desinstaller">Désinstaller l’appli</button></div></div>' :
       '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
@@ -3178,7 +3244,7 @@
       b.disabled = enCours;
       if (enCours) setTimeout(reglageSite, 3000);
       b.onclick = function () {
-        if (!confirm('Publier le site public ? Tout ce qui n’est pas coché « Privé » sera visible par ceux qui ont le lien.')) return;
+        if (!confirm('Publier pour le téléphone ? Tes cours (sauf ceux cochés « Privé ») partent dans ton dépôt GitHub privé ; le site public n’a que l’interface. Le téléphone les lit avec le jeton du QR code.')) return;
         fetch('/api/publier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(reglageSite);
       };
     });
@@ -3614,7 +3680,8 @@
   // Retour = page précédente ; le lien « MyStudies » ramène au menu.
   retour.onclick = function () { if (history.length > 1) history.back(); else aller('#/'); };
   window.addEventListener('hashchange', function () {
-    if (prendreJeton()) { chargerEvenementsBoite(); route(); return; }
+    if (prendreJeton()) { if (SITE_PRIVE) demarrerPrive(); else { chargerEvenementsBoite(); route(); } return; }
+    if (SITE_PRIVE && !D.matieres.length) return;  // cours pas encore chargés : demarrerPrive() affiche la suite
     // fondu d'arrivée seulement en changeant de page (pas quand la page se remet à jour toute seule)
     vue.classList.add('entree'); clearTimeout(vue.tEntree); vue.tEntree = setTimeout(function () { vue.classList.remove('entree'); }, 400);
     route();
@@ -3634,7 +3701,8 @@
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
         '<br>Vérifie le dossier de tes cours dans Réglages, puis recharge la page (F5).</div>';
     });
-  } else { route(); chargerEvenementsBoite(); }
+  } else if (SITE_PRIVE) demarrerPrive();
+  else { route(); chargerEvenementsBoite(); }
 
   // ---------- installer l'appli (ordinateur : Chrome / Edge ; Android : Chrome) ----------
   var invite = null, bInstaller = document.getElementById('installer');

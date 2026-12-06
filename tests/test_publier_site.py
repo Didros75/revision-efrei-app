@@ -1,0 +1,82 @@
+"""Publication : le site public n'a que l'interface, les cours vont dans la branche « cours » du dépôt privé (jamais dans main)."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import publier_site as p  # noqa: E402
+
+IDENTITE = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+
+def git(*a, cwd=None):
+    r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, encoding="utf-8", env={**os.environ, **IDENTITE})
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip()
+
+
+class TestPublier(unittest.TestCase):
+    def setUp(self):
+        self._env = {k: os.environ.get(k) for k in IDENTITE}
+        os.environ.update(IDENTITE)
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def test_cours_dans_la_branche_cours_sans_toucher_main(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            distant = t / "boite.git"
+            git("init", "--bare", "-b", "main", str(distant))
+            amorce = t / "amorce"  # la branche main de la boîte : les événements du téléphone
+            git("clone", str(distant), str(amorce))
+            (amorce / "evenements.json").write_text("[]", encoding="utf-8")
+            git("add", "-A", cwd=amorce)
+            git("commit", "-m", "evenements", cwd=amorce)
+            git("push", "origin", "HEAD:main", cwd=amorce)
+            main_avant = git("rev-parse", "main", cwd=distant)
+
+            prive = t / "prive"
+            (prive / "files" / "lac").mkdir(parents=True)
+            (prive / "data.json").write_text('{"matieres": []}', encoding="utf-8")
+            (prive / "files" / "lac" / "cours é.pdf").write_bytes(b"%PDF-1.4")
+            (prive / "intrus.txt").write_text("pas un cours", encoding="utf-8")  # jamais envoyé
+            ok, msg = p.pousser_prive(prive, str(distant))
+            self.assertTrue(ok, msg)
+            self.assertEqual(git("rev-parse", "main", cwd=distant), main_avant)  # les événements ne bougent pas
+            self.assertEqual(git("rev-list", "--count", "cours", cwd=distant), "1")
+            fichiers = git("-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "cours", cwd=distant).splitlines()
+            self.assertEqual(sorted(fichiers), ["data.json", "files/lac/cours é.pdf"])
+
+            # Une publication de plus : un document retiré disparaît, il reste un seul commit (pas d'historique).
+            (prive / "files" / "lac" / "cours é.pdf").unlink()
+            ok, msg = p.pousser_prive(prive, str(distant))
+            self.assertTrue(ok, msg)
+            self.assertEqual(git("rev-list", "--count", "cours", cwd=distant), "1")
+            self.assertNotIn("files/lac/cours", git("-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "cours", cwd=distant))
+            self.assertEqual(git("rev-parse", "main", cwd=distant), main_avant)
+
+    def test_site_public_sans_cours(self):
+        with tempfile.TemporaryDirectory() as t:
+            site = Path(t) / "_site"
+            (site / "files" / "lac").mkdir(parents=True)  # reste d'une ancienne publication
+            (site / "files" / "lac" / "cours.pdf").write_bytes(b"%PDF")
+            (site / "data.js").write_text('window.DONNEES = {"matieres": [1]};', encoding="utf-8")
+            (site / ".git").mkdir()
+            p.construire_public(site, "20260101000000")
+            self.assertFalse((site / "files").exists())
+            self.assertTrue((site / ".git").exists())
+            self.assertTrue((site / "index.html").exists() and (site / "app.js").exists())
+            self.assertEqual((site / "data.js").read_text(encoding="utf-8").strip(), "window.SITE_PRIVE = true;")
+            p.verifier_public(site)  # ne lève rien
+            (site / "files").mkdir()
+            with self.assertRaises(ValueError):
+                p.verifier_public(site)
+
+
+if __name__ == "__main__":
+    unittest.main()
