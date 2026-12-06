@@ -654,25 +654,51 @@ def vers_corbeille(fichiers: list[Path]) -> bool:
     return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.fAnyOperationsAborted
 
 
+def graphe_valide(g, notion: str) -> dict:
+    """Le graphe envoyé par l'appli, vérifié champ par champ (tracé plus tard par l'appli, mot à mot, jamais exécuté). Lève AssertionError sinon."""
+    assert isinstance(g, dict)
+    fonctions = [str(f).strip() for f in g.get("fonctions") or []]
+    verticales = g.get("verticales") or []
+    assert 0 < len(fonctions) + len(verticales) <= 5 and len(fonctions) <= 5 and len(verticales) <= 5
+    assert all(0 < len(f) <= 300 and re.fullmatch(r"[0-9a-zA-Z+\-*/^().,\s]+", f) for f in fonctions)
+    assert all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in verticales)
+    # Jamais de « \ » dans le bloc : le texte du cours passe par le rendu des formules (\quad, \( … y sont réécrits) avant d'être lu comme du JSON.
+    noms = [str(n).replace("\\", "")[:120] for n in g.get("noms") or []][:5]
+    res = {"titre": "Courbe", "fonctions": fonctions, "noms": noms or ["f(x) = " + f for f in fonctions]}
+    if verticales:
+        res["verticales"] = list(verticales)
+    x = g.get("x")
+    if x is not None:
+        assert isinstance(x, list) and len(x) == 2 and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in x) and x[0] < x[1]
+        res["x"] = x
+    axes = g.get("axes")
+    if axes is not None:
+        assert isinstance(axes, list) and len(axes) == 2 and all(isinstance(a, str) and 0 < len(a) <= 12 for a in axes)
+        res["axes"] = axes
+    points = g.get("points") or []
+    assert isinstance(points, list) and len(points) <= 10
+    res["points"] = []
+    for p in points:
+        assert isinstance(p, list) and len(p) in (2, 3) and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in p[:2])
+        res["points"].append(p[:2] + ([str(p[2])[:30]] if len(p) == 3 else []))
+    return res
+
+
 def enregistrer_courbe(h, racine: Path):
-    """POST /api/courbe?m=, corps {notion, expr, tex?: bool, x?: [a, b]}. Une formule sélectionnée devient la ressource Ressources/courbe-<empreinte>.md
-    (bloc ```graphe, tracé par l'appli : aucun token). La notion = le texte de la formule : c'est elle qui devient un lien dans les cours."""
+    """POST /api/courbe?m=, corps {notion, graphe: {fonctions, verticales?, noms?, x?, axes?, points?}, tex?: bool} (ou, plus simple, {notion, expr}).
+    Une formule sélectionnée devient la ressource Ressources/courbe-<empreinte>.md (bloc ```graphe, tracé par l'appli : aucun token).
+    La notion = le texte de la formule : c'est elle qui devient un lien dans les cours."""
     d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
     taille = int(h.headers.get("Content-Length") or 0)
     try:
-        corps = json.loads(h.rfile.read(taille)) if d and 0 < taille <= 5_000 else None
+        corps = json.loads(h.rfile.read(taille)) if d and 0 < taille <= 8_000 else None
         notion = " ".join(str(corps["notion"]).split()).strip('"')
-        expr = str(corps["expr"]).strip()
-        assert 2 < len(notion) <= 300 and not notion.startswith("---") and 0 < len(expr) <= 300 and re.fullmatch(r"[0-9a-zA-Z+\-*/^().,\s]+", expr)
-        x = corps.get("x")
-        if x is not None:
-            assert isinstance(x, list) and len(x) == 2 and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in x) and x[0] < x[1]
+        assert 2 < len(notion) <= 300 and not notion.startswith("---")
+        brut = corps["graphe"] if "graphe" in corps else {"fonctions": [corps["expr"]], "x": corps.get("x")}
+        graphe = graphe_valide(brut, notion)
     except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
         return 400, {"ok": False, "erreur": "formule refusée"}
-    graphe = {"titre": notion, "fonctions": [expr], "noms": ["f(x) = " + expr]}
-    if x:
-        graphe["x"] = x
-    rel = f"Ressources/courbe-{zlib.crc32((notion + chr(0) + expr).encode('utf-8')):08x}.md"
+    rel = f"Ressources/courbe-{zlib.crc32((notion + chr(0) + json.dumps(graphe, sort_keys=True)).encode('utf-8')):08x}.md"
     with _verrou:
         (d / "Ressources").mkdir(exist_ok=True)
         formule = f"${notion}$\n\n" if corps.get("tex") is True else ""

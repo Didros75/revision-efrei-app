@@ -550,7 +550,7 @@
     function somme() {
       var f = produit();
       while (voir() === '+' || voir() === '-') {
-        var op = t[i++], a = f, b = produit();
+        let op = t[i++], a = f, b = produit();  // let : chaque tour garde ses propres a et b (avec var, x+x+x se rappelait lui-même sans fin)
         f = op === '+' ? function (x) { return a(x) + b(x); } : function (x) { return a(x) - b(x); };
       }
       return f;
@@ -558,11 +558,11 @@
     function produit() {
       var f = signe();
       for (;;) {
-        var op = voir();
+        let op = voir();
         if (op === '*' || op === '/') i++;
         else if (op === undefined || !/^(\d|\.|[a-z]|\()/.test(op)) break;  // 2x, 3sin(x), (x+1)(x-1)
         else op = '*';
-        var a = f, b = signe();
+        let a = f, b = signe();
         f = op === '*' ? function (x) { return a(x) * b(x); } : function (x) { return a(x) / b(x); };
       }
       return f;
@@ -635,6 +635,9 @@
       });
       s += '<path class="courbe" stroke="' + COUL_COURBES[j] + '" d="' + d + '"/>';
     });
+    (g.verticales || []).slice(0, 5 - pts.length).forEach(function (v, j) {  // droite x = constante : pas une fonction de x
+      if (isFinite(+v)) s += '<line class="courbe" stroke="' + COUL_COURBES[pts.length + j] + '" x1="' + X(+v) + '" x2="' + X(+v) + '" y1="' + M + '" y2="' + (H - M) + '"/>';
+    });
     (g.points || []).slice(0, 30).forEach(function (p) {
       if (!isFinite(+p[0]) || !isFinite(+p[1])) return;
       s += '<circle class="point" cx="' + X(+p[0]) + '" cy="' + Y(+p[1]) + '" r="4"/>' + (p[2] ? '<text class="etiq" x="' + (X(+p[0]) + 7) + '" y="' + (Y(+p[1]) - 7) + '">' + esc(String(p[2])) + '</text>' : '');
@@ -643,6 +646,9 @@
     (g.noms || g.fonctions || []).slice(0, 5).forEach(function (nom, j) {
       s += '<text class="legende" fill="' + COUL_COURBES[j] + '" x="' + (L - M - 4) + '" y="' + (M + 16 + 18 * j) + '" text-anchor="end">' + esc(String(nom)) + '</text>';
     });
+    if (g.axes && g.axes.length === 2) {  // noms des deux inconnues (α, β…)
+      s += '<text class="etiq" x="' + (L - M) + '" y="' + (H - 6) + '" text-anchor="end">→ ' + esc(String(g.axes[0])) + '</text><text class="etiq" x="' + (M + 4) + '" y="' + (M - 12) + '">↑ ' + esc(String(g.axes[1])) + '</text>';
+    }
     return s + '</svg>';
   }
   // Formule (LaTeX ou texte copié) → expression lue par compiler(). Rend '' si rien d'utilisable.
@@ -676,15 +682,80 @@
     }
     if (!cands.length) cands.push({ tex: texte.replace(/^\$+|\$+$/g, '').trim(), katex: false });
     for (var i = 0; i < cands.length && i < 5; i++) {
-      var c = cands[i], expr = c.tex.length <= 300 ? texVersExpr(c.tex) : '';
-      if (expr.length < 2 || !/(^|[^a-z])x([^a-z]|$)/i.test(expr)) continue;
-      try {
-        var f = compiler(expr), bons = 0;
-        for (var x = -9.5; x < 10; x++) if (isFinite(f(x))) bons++;
-        if (bons >= 3) return { notion: c.tex, expr: expr, tex: c.katex };
-      } catch (e) { /* pas une courbe */ }
+      var c = cands[i];
+      if (c.tex.length > 300) continue;
+      // « x ↦ exp(x) » : la fonction exp(x).
+      var expr = texVersExpr(c.tex.replace(/^\s*(?:[a-zA-Z]\s*:\s*)?x\s*(?:\\mapsto|↦)\s*/, ''));
+      if (expr.length >= 2 && /(^|[^a-z])x([^a-z]|$)/i.test(expr)) {
+        try {
+          var f = compiler(expr), bons = 0;
+          for (var x = -9.5; x < 10; x++) if (isFinite(f(x))) bons++;
+          if (bons >= 3) return { notion: c.tex, tex: c.katex, libelle: 'Tracer la courbe', graphe: { titre: c.tex, fonctions: [expr], noms: ['f(x) = ' + expr] } };
+        } catch (e) { /* pas une fonction de x : peut-être des droites */ }
+      }
+      var d = droitesDe(c.tex);
+      if (d) return { notion: c.tex, tex: c.katex, libelle: d.fonctions.length + d.verticales.length > 1 ? 'Tracer les droites' : 'Tracer la droite', graphe: Object.assign({ titre: c.tex }, d) };
     }
     return null;
+  }
+  // Équations à DEUX inconnues, de degré 1 (x + 2y = 3 ; un système \begin{cases}…\end{cases} en α, β ; x_1, x_2…) : chaque équation est une droite, et si toutes se
+  // coupent au même point, c'est la solution. 3 inconnues ou plus (plans, espaces) : pas de dessin à plat, rien n'est proposé.
+  var SYMBOLES = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', lambda: 'λ', mu: 'μ', theta: 'θ', rho: 'ρ', sigma: 'σ' };
+  var NOM_VAR = /[a-zA-Z]+(?:_\(?\d+\)?)?/g, NON_VAR = /^(?:sin|cos|tan|exp|ln|log|sqrt|abs|arcsin|arccos|arctan|sinh|cosh|tanh|pi|e)$/;
+  function nomLisible(n) {
+    return n.replace(/^[a-z]+/, function (w) { return SYMBOLES[w] || w; }).replace(/_\(?(\d+)\)?/, function (_, d) { return d.replace(/\d/g, function (k) { return '₀₁₂₃₄₅₆₇₈₉'.charAt(+k); }); });
+  }
+  function droitesDe(tex) {
+    var m = /\\begin\{cases\}([\s\S]*?)\\end\{cases\}/.exec(tex);
+    var lignes = (m ? m[1].split('\\\\') : [tex]).map(function (l) { return l.replace(/\{\/?(?:rouge|bleu|vert|orange|violet|couleur|entoure|souligne)\}|\{coeur\}/g, '').replace(/&/g, '').trim(); }).filter(Boolean);
+    if (!lignes.length || lignes.length > 5) return null;
+    var eqs = [], vars = [];
+    for (var i = 0; i < lignes.length; i++) {
+      if (/\\(?:iff|Rightarrow|Leftrightarrow|mapsto|in|text|begin|left|ldots|dots|sum|leq?|geq?|neq)\b|[<>≤≥]/.test(lignes[i])) return null;
+      var gd = lignes[i].replace(/\\(alpha|beta|gamma|delta|lambda|mu|theta|rho|sigma)\b/g, ' $1 ').split('=');
+      if (gd.length !== 2) return null;
+      eqs.push(gd.map(texVersExpr));
+    }
+    eqs.forEach(function (e) {
+      e.forEach(function (s) {
+        (s.match(NOM_VAR) || []).forEach(function (n) { n = n.toLowerCase().replace(/[()]/g, ''); if (!NON_VAR.test(n) && vars.indexOf(n) < 0) vars.push(n); });
+      });
+    });
+    if (vars.length !== 2) return null;
+    if (!m && !(vars.indexOf('x') >= 0 && vars.indexOf('y') >= 0)) return null;  // une équation seule : seulement en x et y (« k = n » ou « x₂ = x₄ » ne sont pas des droites à dessiner)
+    function versXY(s) { return s.replace(NOM_VAR, function (n) { n = n.toLowerCase().replace(/[()]/g, ''); return NON_VAR.test(n) ? n : vars.indexOf(n) ? 'y' : 'x'; }); }
+    function lisible(s) { return s.replace(NOM_VAR, function (n) { n = n.toLowerCase().replace(/[()]/g, ''); return NON_VAR.test(n) ? n : nomLisible(n); }).replace(/\s*\*\s*/g, '·').replace(/\s+/g, ' ').trim(); }
+    var droites = [];
+    for (var j = 0; j < eqs.length; j++) {
+      var expr = '(' + versXY(eqs[j][0]) + ')-(' + versXY(eqs[j][1]) + ')';
+      var ev = function (X, Y) { return compiler(expr.replace(/(^|[^a-z])y(?![a-z])/g, '$1(' + Y + ')'))(X); };
+      try {
+        var c0 = ev(0, 0), a = ev(1, 0) - c0, b = ev(0, 1) - c0;
+        if (![a, b, c0].every(isFinite) || (Math.abs(a) < 1e-12 && Math.abs(b) < 1e-12)) return null;
+        if (Math.abs(ev(2, 3) - (2 * a + 3 * b + c0)) > 1e-9 || Math.abs(ev(-1.5, 4) - (-1.5 * a + 4 * b + c0)) > 1e-9) return null;  // pas de degré 1
+        droites.push({ a: a, b: b, c: c0, nom: lisible(eqs[j][0]) + ' = ' + lisible(eqs[j][1]) });
+      } catch (e) { return null; }
+    }
+    var n6 = function (v) { return String(+v.toFixed(6)); }, fonctions = [], nomsF = [], verticales = [], nomsV = [];
+    droites.forEach(function (d) {
+      if (Math.abs(d.b) > 1e-12) { fonctions.push('((' + n6(-d.c) + ')-(' + n6(d.a) + ')*x)/(' + n6(d.b) + ')'); nomsF.push(d.nom); }
+      else { verticales.push(+(-d.c / d.a).toFixed(6)); nomsV.push(d.nom); }
+    });
+    var res = { fonctions: fonctions, verticales: verticales, noms: nomsF.concat(nomsV), axes: [nomLisible(vars[0]), nomLisible(vars[1])], x: [-5, 5] };
+    // Point commun : première paire de droites qui se coupent, puis on vérifie que toutes y passent.
+    for (var p = 0; p < droites.length; p++) {
+      for (var q = p + 1; q < droites.length; q++) {
+        var A = droites[p], B = droites[q], det = A.a * B.b - B.a * A.b;
+        if (Math.abs(det) < 1e-12) continue;
+        var px = (-A.c * B.b + B.c * A.b) / det, py = (-A.a * B.c + B.a * A.c) / det;
+        if (droites.every(function (d) { return Math.abs(d.a * px + d.b * py + d.c) < 1e-9 * (1 + Math.abs(px) + Math.abs(py)); })) {
+          res.points = [[+px.toFixed(6), +py.toFixed(6), 'solution']];
+          res.x = [Math.min(-5, Math.floor(px - 3)), Math.max(5, Math.ceil(px + 3))];
+        }
+        return res;
+      }
+    }
+    return res;
   }
   var enleverEspaces = function (t) { return String(t || '').replace(/\s+/g, ''); };
   // ```graphe → courbes tracées ici ; ```svg → affiché comme une image (un SVG en image n'exécute jamais de script).
@@ -3837,7 +3908,9 @@
     menuIA.dataset.texte = texte.slice(0, 1500);
     var courbe = matiereDePage() && courbeDe(sel, texte);  // proposé seulement si la sélection est une fonction de x
     menuIA.dataset.courbe = courbe ? JSON.stringify(courbe) : '';
-    menuIA.querySelector('[data-ia="courbe"]').hidden = !courbe;
+    var bc = menuIA.querySelector('[data-ia="courbe"]');
+    bc.hidden = !courbe;
+    if (courbe) bc.textContent = courbe.libelle;
     menuIA.hidden = false;
     menuIA.style.left = Math.min(e.clientX, window.innerWidth - menuIA.offsetWidth - 8) + 'px';
     menuIA.style.top = Math.min(e.clientY, window.innerHeight - menuIA.offsetHeight - 8) + 'px';

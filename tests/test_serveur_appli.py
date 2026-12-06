@@ -529,11 +529,21 @@ class Tests(unittest.TestCase):
                             {"notion": "ok ok", "expr": "x", "x": [3, 1]}, {"notion": "ok ok"}):
                 self.assertEqual(poster(mauvais)[0], 400, mauvais)
             self.assertEqual(poster({"notion": "x^2 + 1", "expr": "x^2+1", "tex": True})[0], 200)  # même formule : même fichier
+            # Un système de droites : le graphe vient de l'appli, vérifié champ par champ ; aucun « \ » ne doit entrer dans le bloc (le rendu des formules le casserait).
+            bon = {"fonctions": ["((9)-(1)*x)/(3)"], "verticales": [2], "noms": ["\\alpha + 3\\beta = 9", "x = 2"], "axes": ["α", "β"], "x": [-5, 5], "points": [[2, 1, "solution"]]}
+            self.assertEqual(poster({"notion": "\\begin{cases} x=2 \\\\ y=1 \\end{cases}", "graphe": bon, "tex": True})[0], 200)
+            for mauvais in ({**bon, "fonctions": ["__import__('os')"]}, {**bon, "verticales": ["a"]}, {**bon, "axes": ["trop long pour un nom d'axe", "b"]},
+                            {**bon, "points": [["x", 1]]}, {"fonctions": [], "verticales": []}, {**bon, "x": [3, 1]}):
+                self.assertEqual(poster({"notion": "ok ok", "graphe": mauvais})[0], 400, mauvais)
             fichiers = list((d / "Ressources").glob("courbe-*.md"))
-            self.assertEqual(len(fichiers), 1)
-            mat = site_revision.matiere(d, racine / "sortie")
-            self.assertEqual([(r["notion"], r["type"]) for r in mat["ressources"]], [("x^2 + 1", "graphe")])
-            self.assertIn('"fonctions": ["x^2+1"]', mat["ressources"][0]["md"])
+            self.assertEqual(len(fichiers), 2)
+            blocs = {r["notion"]: r["md"] for r in site_revision.matiere(d, racine / "sortie")["ressources"]}
+            systeme = "\\begin{cases} x=2 \\\\ y=1 \\end{cases}"
+            self.assertEqual(sorted(blocs), sorted([systeme, "x^2 + 1"]))
+            self.assertIn('"fonctions": ["x^2+1"]', blocs["x^2 + 1"])
+            graphe = blocs[systeme].split("```graphe")[1].split("```")[0]
+            self.assertNotIn(chr(92), graphe)  # aucun antislash dans le bloc
+            self.assertEqual(json.loads(graphe)["verticales"], [2])
 
     def test_evenements(self):
         import json, tempfile
