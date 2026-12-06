@@ -49,7 +49,29 @@
   }
   function ecrire(cle, v) {
     try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ }
-    if (cle === CLE_JETON_COOKIE) cookieJeton(v);
+    if (cle === CLE_JETON_COOKIE) { cookieJeton(v); bdJeton('ecrire', v); demanderStockageDurable(); }
+  }
+  // Le jeton est gardé à trois endroits (localStorage, cookie, IndexedDB) : si iOS en vide un, un autre le remet au démarrage (restaurerJeton).
+  function bdJeton(op, v) {
+    return new Promise(function (ok) {
+      try {
+        var q = indexedDB.open('mystudies-jeton', 1);
+        q.onupgradeneeded = function () { q.result.createObjectStore('kv'); };
+        q.onerror = function () { ok(''); };
+        q.onsuccess = function () {
+          try {
+            var s = q.result.transaction('kv', 'readwrite').objectStore('kv');
+            if (op === 'ecrire') { if (v) s.put(v, 'jeton'); else s.delete('jeton'); ok(''); }
+            else { var r = s.get('jeton'); r.onsuccess = function () { ok(r.result || ''); }; r.onerror = function () { ok(''); }; }
+          } catch (e) { ok(''); }
+        };
+      } catch (e) { ok(''); }
+    });
+  }
+  function demanderStockageDurable() { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* refusé : tant pis */ } }
+  function restaurerJeton() {
+    if (lire(CLE_JETON_COOKIE, '')) { ecrire(CLE_JETON_COOKIE, lire(CLE_JETON_COOKIE, '')); return Promise.resolve(); }  // présent : on le recopie aux autres endroits
+    return bdJeton('lire').then(function (t) { if (t) ecrire(CLE_JETON_COOKIE, t); });
   }
   function jourMs(iso) { var p = String(iso).split('-'); return new Date(+p[0], p[1] - 1, +p[2]).getTime(); }
   // Progression des cartes : _flashcards.json. Sur le téléphone (site public), ce qu'on y a révisé passe devant.
@@ -946,6 +968,7 @@
           a.href = '#';
           a.className = 'notion-ress';
           a.dataset.notion = notion;
+          a.dataset.matiere = m.id;
           a.title = 'Voir les schémas et graphes de cette notion';
           mot.replaceWith(a);
           a.appendChild(mot);
@@ -960,6 +983,7 @@
       if (!r) return;
       k.classList.add('notion-ress');
       k.dataset.notion = r.notion;
+      k.dataset.matiere = m.id;
       k.title = 'Voir la courbe de cette formule';
     });
     if (racine._clicNotions) return;  // lierNotions peut repasser sur la même page (nouvelle courbe) : un seul écouteur
@@ -968,11 +992,18 @@
       var a = e.target.closest && e.target.closest('a.notion-ress, .katex.notion-ress');
       if (!a) return;
       e.preventDefault();
-      ouvrirRessources(matiere(m.id) || m, ressourcesDe(matiere(m.id) || m, a.dataset.notion), 0);
+      var mm = matiere(a.dataset.matiere || m.id) || m;  // le conteneur peut avoir servi à une autre matière entre-temps
+      ouvrirRessources(mm, ressourcesDe(mm, a.dataset.notion), 0);
     });
   }
   function diagrammes(racine) {
     visuels(racine);
+    // Toute page qui affiche du texte de cours (fiche, transcription à côté du PDF, version texte, corrigé, chat) lie ses notions : une seule place, plus d'oubli selon la page.
+    var mp = matiereDePage();
+    if (mp && (mp.ressources || []).length && !(racine.classList && racine.classList.contains('fenetre-ress'))) {  // pas dans la fenêtre des ressources elle-même
+      var zones = racine.matches && racine.matches('.contenu, .contenu-claude') ? [racine] : Array.prototype.slice.call(racine.querySelectorAll('article.contenu, .contenu-claude, #doc.contenu'));
+      zones.forEach(function (z) { lierNotions(z, mp); });
+    }
     var blocs = racine.querySelectorAll('code.language-mermaid');
     if (!blocs.length || !window.mermaid) return;
     blocs.forEach(function (c) {
@@ -4177,7 +4208,7 @@
       vue.innerHTML = '<div class="bandeau urgent"><strong>Impossible de lire tes dossiers de cours.</strong><br>' + esc(e.message) +
         '<br>Vérifie le dossier de tes cours dans Réglages, puis recharge la page (F5).</div>';
     });
-  } else if (SITE_PRIVE) demarrerPrive();
+  } else if (SITE_PRIVE) restaurerJeton().then(demarrerPrive);
   else { route(); chargerEvenementsBoite(); }
 
   // ---------- installer l'appli (ordinateur : Chrome / Edge ; Android : Chrome) ----------

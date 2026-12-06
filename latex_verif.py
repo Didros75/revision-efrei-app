@@ -12,6 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 
 KATEX = Path(__file__).resolve().parent / "app" / "vendor" / "katex" / "katex.min.js"
+ENVIRONNEMENTS = {"array", "darray", "subarray", "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "smallmatrix", "cases", "dcases", "rcases", "drcases",
+                  "aligned", "alignedat", "align", "alignat", "gathered", "gather", "equation", "split", "CD", "eqnarray", "multline", "flalign"}  # ceux de KaTeX
 MARQUES = ("rouge", "bleu", "vert", "orange", "violet", "couleur", "entoure", "souligne")
 
 # Ce que les IA doivent savoir sur les formules : un seul texte pour Gemini et pour Claude (même précision des deux côtés).
@@ -94,6 +96,9 @@ def _versions_ia(t: str) -> str:
     t = re.sub(r"\\vspace\*?\{[^{}]*\}", " ", t)
     t = re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{[^{}]*\}", "", t)
     t = re.sub(r"\\(?:label|tag)\{[^{}]*\}|\\(?:nonumber|notag)\b", "", t)
+    # \begin{l} … \end{l} : l'IA a confondu l'alignement de \begin{array}{l} avec le nom de l'environnement
+    t = re.sub(r"\\begin\{([lcr]{1,6})\}", r"\\begin{array}{\1}", t)
+    t = re.sub(r"\\end\{[lcr]{1,6}\}", r"\\end{array}", t)
     return re.sub(r"\\mbox\{", r"\\text{", t)
 
 
@@ -181,6 +186,8 @@ def verifier_formule(tex: str) -> tuple[str, list]:
     tex = re.sub(r"(?<!\\)\$", "", tex)  # un $ dans une formule : texte mal découpé
     notes: list = []
     tex = _equilibrer(tex, notes)
+    for env in sorted({e for e in re.findall(r"\\begin\{([^{}]*)\}", tex) if e.rstrip("*") not in ENVIRONNEMENTS}):
+        notes.append(f"environnement inconnu de KaTeX : {env}")
     if re.search(r"\\(?:swarrow|searrow|nearrow|nwarrow)(?![A-Za-z])", tex):
         notes.append("flèche écrite comme un symbole : utiliser {de:N}…{/de} {vers:N}…{/vers}")
     connues = commandes()

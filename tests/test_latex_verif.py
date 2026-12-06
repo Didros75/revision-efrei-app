@@ -76,6 +76,16 @@ class TestLatexVerif(unittest.TestCase):
         self.assertEqual(len(pb), 2)
         self.assertTrue(all("{de:N}" in p for p in pb))
 
+    def test_environnement_invente(self):
+        # le cas réel : \begin{l}…\end{l} (alignement pris pour un environnement) et une vraie formule du cours
+        res, pb = latex_verif.nettoyer(r"$\begin{array}{l} \iff \\ L_3 \leftarrow L_3 - 2L_2 \end{array} \quad \begin{l} \text{on remarque} \\ \text{libre} \end{l}$")
+        self.assertEqual(pb, [])
+        self.assertNotIn("{l}\n", res)
+        self.assertEqual(res.count(r"\begin{array}"), 2)
+        self.assertEqual(res.count(r"\end{array}"), 2)
+        _, pb = latex_verif.nettoyer(r"$\begin{tabular}{cc} a & b \end{tabular}$")
+        self.assertTrue(any("tabular" in p for p in pb))
+
     def test_idempotent(self):
         md = r"$\begin{cases} {rouge}x{/rouge} = 1 \\ y = 2 \end{cases}$ $\underbrace{t}_{\text{homogène}} \overset{x_2}{1}$"
         une, _ = latex_verif.nettoyer(md)
