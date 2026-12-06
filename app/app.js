@@ -3692,21 +3692,8 @@
     var compte = (/^https?:\/\/([a-z0-9-]+)\.github\.io/i.exec(urlSite) || [])[1] || '<ton compte GitHub>';
     function bloc(t) { return '<div class="copiable"><code>' + esc(t) + '</code><button class="bouton second" data-copie>Copier</button></div>'; }
     return '<details class="tuile-reg"><summary><h3 style="display:inline">Raccourci iPhone : ajouter un événement depuis l’écran verrouillé</h3></summary>' +
-      '<p class="info">Dans l’appli Raccourcis de l’iPhone (iOS 16 ou plus). Le jeton du téléphone (celui de l’étape 1) est écrit dans le raccourci : ne le partage pas.</p>' +
-      '<ol class="etapes">' +
-      '<li>Nouveau raccourci, nommé par exemple « Contrôle ».</li>' +
-      '<li>Action <strong>Demander une saisie</strong> (type Texte), question « Titre ? ».</li>' +
-      '<li>Action <strong>Demander une saisie</strong> (type Date), question « Date ? ».</li>' +
-      '<li>Action <strong>Formater la date</strong> sur la date saisie : format <em>Personnalisé</em>, ' + bloc('yyyy-MM-dd') + '</li>' +
-      '<li>Action <strong>Texte</strong> avec ce modèle ; remplace TITRE par la variable du titre et DATE par la date formatée (pas de guillemets dans le titre). Types possibles : ' + TYPES_EVT.map(esc).join(', ') + '.' +
-        bloc('{"titre":"TITRE","type":"Contrôle de cours","date":"DATE","heure":""}') + '</li>' +
-      '<li>Action <strong>Encoder</strong> ce texte (Encoder en <em>Base64</em>, sans retours à la ligne).</li>' +
-      '<li>Action <strong>Date actuelle</strong>, puis <strong>Formater la date</strong> en <em>Personnalisé</em> : ' + bloc('yyyyMMddHHmmss') + '</li>' +
-      '<li>Action <strong>Obtenir le contenu de l’URL</strong>. URL (remplace ID par cette dernière date formatée) :' + bloc('https://api.github.com/repos/' + compte + '/mystudies-boite/contents/evenements/iphone-ID.json') +
-        'Méthode <strong>PUT</strong>. En-têtes : <code>Authorization</code> = <code>Bearer </code> suivi de ton jeton <code>github_pat_…</code>, et <code>Accept</code> = <code>application/vnd.github+json</code>. ' +
-        'Corps de la requête : <strong>JSON</strong>, deux champs Texte : <code>message</code> = <code>Événement</code> et <code>content</code> = le texte encodé en Base64.</li>' +
-      '<li>Écran verrouillé : appui long sur l’écran → Personnaliser → Verrouillé → ajoute un widget <strong>Raccourcis</strong> et choisis ce raccourci. Ou bouton Action / Centre de contrôle (iOS 18).</li>' +
-      '</ol><p class="info">Le PC range l’événement dans les 5 minutes (il doit être allumé), puis il apparaît dans « À venir ». iOS peut demander de déverrouiller le téléphone avant l’envoi.</p></details>';
+      '<p class="info">Dans Raccourcis : Nouveau raccourci → une seule action <strong>Ouvrir des URL</strong> avec ce lien, puis ajoute-le en widget (écran verrouillé) ou sur l’écran d’accueil. Il ouvre le formulaire d’ajout du site.</p>' +
+      bloc('https://' + compte + '.github.io/Revision-Efrei/#/ajouter') + '</details>';
   }
   // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
   function reglageSite() {
@@ -4195,6 +4182,10 @@
     var p = morceaux();
     vue.classList.remove('mc-page');
     cadre(p);
+    if (p[0] === 'ajouter') {  // lien du raccourci iPhone : ouvre le formulaire d'ajout sur l'accueil
+      if (peutAjouterEvt()) { history.replaceState(null, '', '#/'); accueil(); formEvenement(null, isoJour()); return; }
+      return accueil();
+    }
     if (p[0] === 'chercher') return pageRecherche();
     if (p[0] === 'reglages') return pageReglages();
     if (p[0] === 'cours') return pageMatieres();
