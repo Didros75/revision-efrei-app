@@ -27,6 +27,55 @@ CONSIGNE_FORMULES = r"""Formules (rendues par KaTeX : seulement du LaTeX standar
 - Avant de répondre, relis chaque formule : accolades, \begin/\end et \left/\right équilibrés, aucune commande de la liste interdite."""
 
 
+CONSIGNE_FLECHES = r"""Flèches dessinées à la main :
+- Entre deux éléments précis (mot, formule, morceau de formule), droite, courbe ou en diagonale, dans n'importe quel sens : {de:N}départ{/de} … {vers:N}arrivée{/vers}. Texte écrit sur la flèche : {de:N: texte}départ{/de}. L'appli dessine la flèche.
+- N = 1, 2, 3… : un numéro par flèche, jamais réutilisé ; le départ et l'arrivée sont sur la même page. Plusieurs flèches qui partent du même élément : une paire de numéros par flèche, départs imbriqués ({de:1}{de:2}élément{/de}{/de}). Flèche vers une note de marge : la note est entourée de {vers:N}…{/vers}.
+- Une flèche dessinée n'est JAMAIS écrite comme un symbole (\swarrow, \searrow, \nearrow, \nwarrow, ↙ ↘ ↗ ↖, → seul) : sans {de}/{vers} elle ne pointe nulle part. Un → qui fait partie du texte (« donc → … ») s'écrit →.
+- Une flèche entre deux lignes entières, sans cible plus précise : une ligne seule {fleche} (ou {fleche: texte})."""
+
+_FLECHE = re.compile(r"\{(de|vers):(\d+)(?::[^{}]*)?\}|\{/(de|vers)\}")
+
+
+def _fleches(md: str, notes: list) -> str:
+    """Flèches {de:N}…{/de} → {vers:N}…{/vers} : chaque départ est relié à l'arrivée du même numéro la plus proche (même page ou page voisine), puis
+    tout est renuméroté 1, 2, 3… Une flèche sans partenaire, ou un numéro réutilisé loin de là (qui ferait traverser la page), est retiré et signalé."""
+    piles, spans, retirer = {"de": [], "vers": []}, {"de": [], "vers": []}, []
+    for m in _FLECHE.finditer(md):
+        if m[1]:
+            piles[m[1]].append(m)
+        elif piles[m[3]]:
+            spans[m[3]].append((m, piles[m[3]].pop(), m))
+        else:
+            retirer.append(m)
+    for k in piles:
+        retirer += piles[k]  # ouvertures jamais fermées
+    libres = sorted(spans["vers"], key=lambda s: s[1].start())
+    paires = []
+    for _, o, c in sorted(spans["de"], key=lambda s: s[1].start()):
+        proches = [v for v in libres if v[1][2] == o[2] and abs(v[1].start() - o.start()) <= 4000
+                   and len(re.findall(r"\[\[\s*page", md[min(o.start(), v[1].start()):max(o.start(), v[1].start())], re.I)) <= 1]
+        if proches:
+            v = min(proches, key=lambda s: abs(s[1].start() - o.start()))
+            libres.remove(v)
+            paires.append(((o, c), (v[1], v[2])))
+        else:
+            notes.append(("", f"flèche {{de:{o[2]}}} sans arrivée {{vers:{o[2]}}} proche : retirée"))
+            retirer += [o, c]
+    for _, o, c in libres:
+        notes.append(("", f"flèche {{vers:{o[2]}}} sans départ {{de:{o[2]}}} proche : retirée"))
+        retirer += [o, c]
+    sub = {m.start(): "" for m in retirer}  # par position dans le texte
+    for k, (d, v) in enumerate(sorted(paires, key=lambda p: p[0][0].start()), 1):
+        for m in (d[0], v[0]):
+            sub[m.start()] = re.sub(r"^\{(de|vers):\d+", lambda x: "{" + x[1] + ":" + str(k), m[0])
+    sortie, pos = [], 0
+    for m in _FLECHE.finditer(md):
+        sortie.append(md[pos:m.start()])
+        sortie.append(sub.get(m.start(), m[0]))
+        pos = m.end()
+    return "".join(sortie) + md[pos:]
+
+
 @lru_cache(maxsize=1)
 def commandes() -> frozenset | None:
     """Les commandes (\\frac, \\alpha…) que la KaTeX de l'appli connaît, lues dans son fichier : toujours à jour avec la version embarquée. None si le fichier manque."""
@@ -132,6 +181,8 @@ def verifier_formule(tex: str) -> tuple[str, list]:
     tex = re.sub(r"(?<!\\)\$", "", tex)  # un $ dans une formule : texte mal découpé
     notes: list = []
     tex = _equilibrer(tex, notes)
+    if re.search(r"\\(?:swarrow|searrow|nearrow|nwarrow)(?![A-Za-z])", tex):
+        notes.append("flèche écrite comme un symbole : utiliser {de:N}…{/de} {vers:N}…{/vers}")
     connues = commandes()
     if connues is not None:
         inconnues = sorted({c for c in re.findall(r"(?<!\\)\\([A-Za-z]+)", tex) if c not in connues})
@@ -165,7 +216,9 @@ def nettoyer(md: str) -> tuple[str, list[str]]:
     morceaux = re.split(r"(```[\s\S]*?```|~~~[\s\S]*?~~~)", md)
     for k in range(0, len(morceaux), 2):
         morceaux[k] = _texte(morceaux[k], brut)
-    res = "".join(morceaux)
+    res = _fleches("".join(morceaux), brut)
+    for m in re.finditer(r"[↙↘↗↖]", re.sub(r"```[\s\S]*?```|`[^`\n]+`", "", res)):  # (hors code)
+        brut.append((res[max(0, m.start() - 15):m.start() + 1] if m.start() < len(res) else "", "flèche écrite comme un symbole : utiliser {de:N}…{/de} {vers:N}…{/vers}"))
     problemes = []
     for extrait, note in brut:
         pos = res.find(extrait) if extrait else -1

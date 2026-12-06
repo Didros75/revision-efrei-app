@@ -53,6 +53,29 @@ class TestLatexVerif(unittest.TestCase):
         self.assertEqual(res, md)
         self.assertEqual(pb, [])
 
+    def test_fleches_numeros_reutilises_et_orphelines(self):
+        # le cas réel : « {de:1} » page 4 prenait l'arrivée « {vers:1} » de la page 1, et la flèche traversait toute la fiche
+        md = ("[[page 1]]\n{vers:1}chiffre{/vers}\n[[page 2]]\n[[page 3]]\n[[page 4]]\n{de:1: texte}a{/de} puis {vers:1}b{/vers}\n"
+              "{de:7}seul{/de} et {vers:9}autre{/vers}\n")
+        res, pb = latex_verif.nettoyer(md)
+        self.assertIn("{de:1: texte}a{/de} puis {vers:1}b{/vers}", res)  # le plus proche, renuméroté
+        self.assertIn("chiffre", res)  # le texte reste, seule la marque est retirée
+        self.assertNotIn("{vers:1}chiffre", res)
+        self.assertNotIn("{vers:9}", res)  # sans départ : retirée (le texte reste)
+        self.assertNotIn("{de:7}", res)
+        self.assertIn("seul et autre", res)
+        self.assertEqual(len(pb), 3)  # chiffre (page 1, trop loin), {de:7}, {vers:9}
+
+    def test_fleches_imbriquees_renumerotees(self):
+        res, pb = latex_verif.nettoyer("{de:5}{de:6}A{/de}{/de} {vers:6}B{/vers} {vers:5}C{/vers}")
+        self.assertEqual(pb, [])
+        self.assertEqual(res, "{de:1}{de:2}A{/de}{/de} {vers:2}B{/vers} {vers:1}C{/vers}")
+
+    def test_fleche_ecrite_comme_symbole_signalee(self):
+        _, pb = latex_verif.nettoyer(r"$S \iff A \cdot B \swarrow$ et ↘ ici")
+        self.assertEqual(len(pb), 2)
+        self.assertTrue(all("{de:N}" in p for p in pb))
+
     def test_idempotent(self):
         md = r"$\begin{cases} {rouge}x{/rouge} = 1 \\ y = 2 \end{cases}$ $\underbrace{t}_{\text{homogène}} \overset{x_2}{1}$"
         une, _ = latex_verif.nettoyer(md)

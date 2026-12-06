@@ -507,10 +507,19 @@
         var r = el.getBoundingClientRect();
         return { x: r.left - b.left + racine.scrollLeft + r.width / 2, y: r.top - b.top + racine.scrollTop + r.height / 2, w: r.width / 2, h: r.height / 2 };
       }
+      // Un numéro réutilisé ailleurs dans le document (transcription ancienne ou IA distraite) ne doit pas faire traverser toute la page :
+      // chaque départ prend l'arrivée du même numéro la PLUS PROCHE encore libre, et pas plus loin que ~1200 px.
+      var libres = Array.prototype.slice.call(racine.querySelectorAll('[data-fl-vers]'));
       racine.querySelectorAll('[data-fl-de]').forEach(function (de) {
-        var n = de.getAttribute('data-fl-de'), vers = racine.querySelector('[data-fl-vers="' + n + '"]');
+        var n = de.getAttribute('data-fl-de'), c0 = centre(de), vers = null, plus = 1200;
+        libres.forEach(function (v) {
+          if (v.getAttribute('data-fl-vers') !== n) return;
+          var c1 = centre(v), d = Math.hypot(c1.x - c0.x, c1.y - c0.y);
+          if (d < plus) { plus = d; vers = v; }
+        });
         if (!vers) return;
-        var a = centre(de), z = centre(vers), dx = z.x - a.x, dy = z.y - a.y, l = Math.hypot(dx, dy) || 1;
+        libres.splice(libres.indexOf(vers), 1);
+        var a = c0, z = centre(vers), dx = z.x - a.x, dy = z.y - a.y, l = Math.hypot(dx, dy) || 1;
         // départ et arrivée au bord de chaque bout (pas au milieu du mot)
         function bord(p, ux, uy) { var k = Math.min(p.w / (Math.abs(ux) || 1e-6), p.h / (Math.abs(uy) || 1e-6)); return { x: p.x + ux * (k + 3), y: p.y + uy * (k + 3) }; }
         var p = bord(a, dx / l, dy / l), q = bord(z, -dx / l, -dy / l);

@@ -60,7 +60,7 @@ class Tests(unittest.TestCase):
                 raise g.ErreurGemini("429 Resource exhausted")  # trop de demandes à la minute : on réessaie
             if "pages 1 à 4" in appels[-1]:
                 return {"candidates": [{"content": {"parts": [{"text": "```markdown\n[[page 1]]\nA\n[[page 2]]\nB\n[[page 4]]\nD {de:1}x{/de} {vers:1}y{/vers}\n```"}]}}]}
-            return {"candidates": [{"content": {"parts": [{"text": "E et F sans repères {de:1}z{/de}"}]}}]}
+            return {"candidates": [{"content": {"parts": [{"text": "E et F sans repères {de:1}z{/de} {vers:1}w{/vers}"}]}}]}
         g.appel = faux
         md = g.transcrire_pdf(f, "k", "gemini-x", "", lambda e: None, attentes.append)
         self.assertEqual(attentes, [20])
