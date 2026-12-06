@@ -32,8 +32,25 @@
   }
   preparerArchives();
   function aller(h) { location.hash = h; }
-  function lire(cle, def) { try { return JSON.parse(localStorage.getItem(cle) || 'null') || def; } catch (e) { return def; } }
-  function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
+  // Le jeton du téléphone est aussi gardé dans un cookie : iOS le copie vers l'icône de l'écran d'accueil (pas le localStorage).
+  var CLE_JETON_COOKIE = 'mystudies-jeton-boite';
+  function cookieJeton(v) {
+    try { document.cookie = CLE_JETON_COOKIE + '=' + encodeURIComponent(v || '') + '; path=/; max-age=' + (v ? 31536000 : 0) + '; SameSite=Strict' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) { /* cookies bloqués */ }
+  }
+  function lire(cle, def) {
+    try {
+      var v = JSON.parse(localStorage.getItem(cle) || 'null');
+      if (!v && cle === CLE_JETON_COOKIE) {
+        var c = new RegExp('(?:^|; )' + cle + '=([^;]+)').exec(document.cookie);
+        if (c) { v = decodeURIComponent(c[1]); localStorage.setItem(cle, JSON.stringify(v)); }
+      }
+      return v || def;
+    } catch (e) { return def; }
+  }
+  function ecrire(cle, v) {
+    try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ }
+    if (cle === CLE_JETON_COOKIE) cookieJeton(v);
+  }
   function jourMs(iso) { var p = String(iso).split('-'); return new Date(+p[0], p[1] - 1, +p[2]).getTime(); }
   // Progression des cartes : _flashcards.json. Sur le téléphone (site public), ce qu'on y a révisé passe devant.
   function lireSuivi() {
