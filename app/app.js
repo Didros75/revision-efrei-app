@@ -208,14 +208,21 @@
     for (var j = 0; j < mc.length; j++) if (mc[j].original && (cleNom(mc[j].chemin.split('/').pop()) === n || cleNom(mc[j].titre) === n)) return { g: 'mesCours', k: j };
     return null;
   }
+  // Sans numéro de page (« [EFREI Chapter 6, tableau Hofstede] ») : lien vers le document, ouvert au début, si le premier morceau est un cours connu.
+  var RE_REF_SANS_PAGE = /\[([^\[\]<>,]{2,100}),\s*[^\[\]<>]{1,160}\]/g;
   function lierRefs(html, m) {
-    return html.replace(RE_REF, function (tout, nom, page, suite) {
+    html = html.replace(RE_REF, function (tout, nom, page, suite) {
       var d = trouverDoc(m, nom);
       if (!d) return tout;
       // Texte court : « cours p. 26 » (le nom du document est dans l'info-bulle).
       var section = /section/i.test(tout);  // « section 9 » n'est pas un numéro de page : on ouvre le document au début
       var court = { cours: 'cours', exercices: 'exercice', mesCours: 'mon cours' }[d.g] + (section ? ' (section ' + page + ')' : ' p. ' + page + suite.replace(/\s+/g, ' '));
       return '<a class="ref" href="#" data-g="' + d.g + '" data-c="' + d.k + '" data-p="' + (section ? 1 : page) + '" title="' + nom + ' : ouvrir à cette page, à côté">' + court + '</a>';
+    });
+    return html.replace(RE_REF_SANS_PAGE, function (tout, nom) {
+      var d = trouverDoc(m, nom);
+      if (!d) return tout;
+      return '<a class="ref" href="#" data-g="' + d.g + '" data-c="' + d.k + '" data-p="1" title="' + nom + ' : ouvrir à côté">' + { cours: 'cours', exercices: 'exercice', mesCours: 'mon cours' }[d.g] + '</a>';
     });
   }
   function pagesCitees(m, md, cours) {

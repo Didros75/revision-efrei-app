@@ -270,6 +270,8 @@ def resume_outil(nom: str, entree: dict) -> str:
 
 def lancer(action: str, prompt: str, contexte: str, cwd: Path, session: str | None, fin=None) -> str:
     """Démarre une tâche Claude en arrière-plan ; renvoie son id. fin(tache) est appelé à la fin (ex. enregistrer la conversation)."""
+    contexte += ("\n\nRéférences au cours : une référence s'écrit TOUJOURS [nom du fichier, p. N] (ou [nom du fichier, p. N-M]), un seul crochet par référence, rien d'autre dedans "
+                 "(ni titre de tableau, ni citation, ni « section », ni « et »). Le détail utile (tableau, citation) va dans la phrase, hors des crochets. L'appli en fait un lien cliquable.")
     if en_anglais():  # réglage « Claude répond en anglais »
         contexte += "\n\nRéglage de l'élève : réponds et écris TOUT en anglais (messages du chat, fiches, résumés, QCM, corrections…), même si la demande ou le cours est en français."
     tid = uuid.uuid4().hex[:12]
