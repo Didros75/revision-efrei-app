@@ -873,6 +873,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 /* ---------- Styles complets (Réglages › Style) : polices, formes et fond. Les couleurs viennent du thème posé avec le style. ---------- */
 /* « Papier + Cahier » : papier crème ligné, marge rouge, titres en serif, petits titres écrits à la main, fluo sur le chapitre ouvert. */
 :root[data-style="cahier"] {
+  --ombre: 0 1px 2px rgba(60, 45, 20, .08), 0 4px 12px rgba(60, 45, 20, .08);
   --manuscrit: "Caveat", "Ink Free", "Segoe Print", "Bradley Hand", "Noteworthy", "Chalkboard SE", cursive;
   --lecture: "Sitka Text", Sitka, "Iowan Old Style", Charter, Georgia, serif;
   --marge: #e8a3a3; --fluo: #f6e58d; --ligne: color-mix(in srgb, #b9a98a 28%, transparent);
@@ -898,13 +899,13 @@ a.notion-ress:hover { color: var(--accent-texte); }
 :root[data-style="cahier"] .chap[open] > summary strong { background: linear-gradient(transparent 58%, var(--fluo) 58%); color: #2b2620; }
 :root[data-style="cahier"] .chap[open] > .sous { margin-left: 2.2em; padding: 0 18px; background: var(--feuille); border: 1px solid var(--trait); border-top: 0; border-bottom: 0; }
 :root[data-style="cahier"] .chap[open] > summary + .sous { border-top: 1px solid var(--trait); padding-top: 6px; }
-:root[data-style="cahier"] .chap[open] > .sous:last-child { border-bottom: 1px solid var(--trait); box-shadow: 0 2px 0 var(--trait); padding-bottom: 8px; }
+:root[data-style="cahier"] .chap[open] > .sous:last-child { border-bottom: 1px solid var(--trait); box-shadow: 0 6px 10px -6px rgba(60, 45, 20, .18); padding-bottom: 8px; }
 :root[data-style="cahier"] .sous + .sous { border-top: 1px dashed var(--trait); }
 :root[data-style="cahier"] .sous > summary::before { display: none; }
 :root[data-style="cahier"] .sous > .grille .tuile { padding-left: 2px; }
 :root[data-style="cahier"] .sous > .grille .tuile h2 { font-family: var(--lecture); font-size: 1.12em; font-weight: 500; }
-:root[data-style="cahier"] :is(.grille, .contenu, .carte-mat, .dash-carte, .dash-hero, .hero-compte, .org-chap, .trouve-c, .mc-carte, .formulaire, .bandeau) { border-radius: 3px; box-shadow: 0 2px 0 var(--trait); }
-:root[data-style="cahier"] .carte-mat { box-shadow: inset 3px 0 0 var(--pole, var(--accent)), 0 2px 0 var(--trait); }
+:root[data-style="cahier"] :is(.grille, .contenu, .carte-mat, .dash-carte, .dash-hero, .hero-compte, .org-chap, .trouve-c, .mc-carte, .formulaire, .bandeau) { border-radius: 3px; box-shadow: var(--ombre); }
+:root[data-style="cahier"] .carte-mat { box-shadow: inset 3px 0 0 var(--pole, var(--accent)), var(--ombre); }
 :root[data-style="cahier"] .dash-hero { background: var(--feuille); border-color: var(--trait); }
 :root[data-style="cahier"] .dash-salut { font-family: var(--manuscrit); font-size: 2.9em; font-weight: 700; color: var(--accent-texte); letter-spacing: 0; }
 :root[data-style="cahier"] :is(.dash-chiffre, .hero-j, .dash-matiere, .carte-mat-txt strong, .mc-titre strong) { font-family: var(--lecture); }
@@ -950,7 +951,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 :root[data-style="fluent"] .chap[open] > summary { border-bottom: 1px solid var(--trait); margin-bottom: 6px; }
 :root[data-style="fluent"] .sous { margin-left: 48px; }
 :root[data-style="fluent"] .sous > summary { font-size: .82em; color: var(--doux); }
-:root[data-style="fluent"] .sous > .grille .tuile { padding: 9px 12px; }
+:root[data-style="fluent"] .sous > .grille .tuile { padding-top: 9px; padding-bottom: 9px; padding-left: 12px; }
 :root[data-style="fluent"] .sous > .grille .tuile:hover { background: color-mix(in srgb, var(--encre) 5%, transparent); }
 @media (max-width: 899px) {
   :root[data-style="fluent"] .chap, :root[data-style="fluent"] .chap:first-of-type { padding: 0 12px; }
