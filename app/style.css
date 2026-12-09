@@ -228,6 +228,7 @@ body.en-scinde main { max-width: none; padding: 0; }
 .volet { overflow-y: auto; padding: 14px 18px 30px; min-height: 0; }
 .volet.cours { border-left: 1px solid var(--trait); background: var(--papier); padding-top: 0; }
 .barre-volet { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 8px 0; background: var(--papier); font-size: .9em; }
+.volet.cours-dessus { position: sticky; top: 0; z-index: 4; height: 58%; padding: 0 14px; margin: -14px -18px 12px; background: var(--papier); border-bottom: 2px solid var(--accent, var(--trait)); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
 .barre-volet strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .barre-volet .icone { margin-left: auto; }
 

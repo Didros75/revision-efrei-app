@@ -298,8 +298,36 @@
     if (!a) return;
     e.preventDefault();
     var p = morceaux(), m = matiere(p[1]);
-    if (m) scinder(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
+    if (!m) return;
+    var dr = a.closest('.volet.cours');
+    // Clic dans une correction (à droite de sa feuille) : le cours s'ouvre à gauche, au-dessus de la feuille, au lieu de remplacer la correction.
+    if (dr && (dr.dataset.k || '').indexOf('corrections:') === 0) return coursAuDessus(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
+    scinder(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
   });
+  function coursAuDessus(m, k, page, g) {
+    var gauche = vue.querySelector('.volet.fiche'), c = (m[g] || [])[k];
+    var fichierDoc = c && (c.fichier || c.original);
+    if (!gauche || !c || !(fichierDoc || c.md)) return;
+    var p = gauche.querySelector(':scope > .cours-dessus');
+    if (p && p.dataset.k === g + ':' + k && fichierDoc && p.querySelector('.pdf').allerPage) {
+      p.querySelector('.barre-volet span').textContent = 'p. ' + page;
+      p.querySelector('.pdf').allerPage(+page);
+      gauche.scrollTop = 0;
+      return;
+    }
+    if (!p) {
+      p = document.createElement('div');
+      p.className = 'volet cours-dessus';
+      p._y = gauche.scrollTop;  // où en était la feuille : on y revient à la fermeture
+      gauche.insertBefore(p, gauche.firstChild);
+    }
+    p.dataset.k = g + ':' + k;
+    p.innerHTML = '<div class="barre-volet"><strong>' + esc(c.titre) + '</strong>' + (fichierDoc ? ' · <span>p. ' + page + '</span>' : '') + '<button class="icone" aria-label="Fermer le cours" title="Fermer">✕</button></div>' +
+      (fichierDoc ? '<div class="pdf"></div>' : '<article class="contenu">' + lierRefs(rendre(c.md), m) + '</article>');
+    gauche.scrollTop = 0;
+    if (fichierDoc) afficherPdf(p.querySelector('.pdf'), fichierDoc, fichierDoc, +page); else diagrammes(p);
+    p.querySelector('button').onclick = function () { var y = p._y; p.remove(); gauche.scrollTop = y; };
+  }
 
   // ---------- bouton « Demander à Claude » (appli PC seulement) ----------
   var bClaude = document.getElementById('claude');
