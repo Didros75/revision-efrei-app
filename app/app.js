@@ -183,7 +183,7 @@
 
   // ---------- références « [cours.pdf, p. 12] » : cliquables, ouvrent le cours à la page ----------
   // « p. 12 », « p. 12-14 », « p. 17, 26 » : le lien ouvre la première page citée.
-  var RE_REF = /\[([^\[\]<>]{2,160}?),\s*(?:p\.|pp\.|pages?|diapos?|slides?)\s*(\d+)((?:\s*(?:[-–,]|et)\s*\d+)*)\]/gi;
+  var RE_REF = /\[([^\[\]<>]{2,160}?),\s*(?:p\.|pp\.|pages?|diapos?|slides?|sections?)\s*(\d+)((?:\s*(?:[-–,]|et)\s*\d+)*)\]/gi;
   function cleNom(t) { return sansAccent(String(t).replace(/&amp;/g, '&')).replace(/\.(pdf|pptx?|docx?)$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
   function trouverCours(m, nom) {
     var n = cleNom(nom), l = m.cours || [];
@@ -213,8 +213,9 @@
       var d = trouverDoc(m, nom);
       if (!d) return tout;
       // Texte court : « cours p. 26 » (le nom du document est dans l'info-bulle).
-      var court = { cours: 'cours', exercices: 'exercice', mesCours: 'mon cours' }[d.g] + ' p. ' + page + suite.replace(/\s+/g, ' ');
-      return '<a class="ref" href="#" data-g="' + d.g + '" data-c="' + d.k + '" data-p="' + page + '" title="' + nom + ' : ouvrir à cette page, à côté">' + court + '</a>';
+      var section = /section/i.test(tout);  // « section 9 » n'est pas un numéro de page : on ouvre le document au début
+      var court = { cours: 'cours', exercices: 'exercice', mesCours: 'mon cours' }[d.g] + (section ? ' (section ' + page + ')' : ' p. ' + page + suite.replace(/\s+/g, ' '));
+      return '<a class="ref" href="#" data-g="' + d.g + '" data-c="' + d.k + '" data-p="' + (section ? 1 : page) + '" title="' + nom + ' : ouvrir à cette page, à côté">' + court + '</a>';
     });
   }
   function pagesCitees(m, md, cours) {
@@ -222,7 +223,7 @@
     RE_REF.lastIndex = 0;
     while ((r = RE_REF.exec(md || ''))) {
       var k = trouverCours(m, r[1]);
-      if (k >= 0 && m.cours[k] === cours && l.indexOf(+r[2]) < 0) l.push(+r[2]);
+      if (k >= 0 && m.cours[k] === cours && !/section/i.test(r[0]) && l.indexOf(+r[2]) < 0) l.push(+r[2]);
     }
     return l.sort(function (a, b) { return a - b; });
   }

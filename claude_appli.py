@@ -590,6 +590,6 @@ def consigne_correction(d: Path, m: str, feuille: str, corrections: list[str], a
             "*Correction générée par Claude : vérifie-la avec le cours.*\n"
             "puis, pour chaque exercice et chaque question, dans l'ordre de la feuille : ## Exercice N, ### Question, la méthode en une phrase, "
             "les étapes du calcul ou du raisonnement (formules en LaTeX : $…$ ou $$…$$, aucune commande LaTeX hors des $), le résultat en gras, "
-            "le piège à éviter s'il y en a un, et la source [fichier, p. N] de la propriété utilisée. "
+            "le piège à éviter s'il y en a un, et la source de la propriété utilisée, écrite EXACTEMENT [nom du fichier, p. N] (jamais « section », « chapitre » ou « slide » à la place de « p. », jamais un numéro de chapitre seul)."
             "Si tu n'es pas sûr d'une réponse, écris-le clairement (*à vérifier*) au lieu d'inventer.\n"
             "Pour finir : seulement « Correction prête. »")
