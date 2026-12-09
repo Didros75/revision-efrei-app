@@ -869,3 +869,94 @@ a.notion-ress:hover { color: var(--accent-texte); }
 #tel-form { display: flex; gap: 8px; align-items: flex-end; padding: 8px 12px; border-top: 1px solid var(--trait); }
 #tel-form textarea { flex: 1; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--trait); border-radius: 8px; background: var(--feuille); color: var(--encre); resize: none; }
 #tel-pied { margin: 0; padding: 4px 16px calc(8px + env(safe-area-inset-bottom)); font-size: .78em; }
+
+/* ---------- Styles complets (Réglages › Style) : polices, formes et fond. Les couleurs viennent du thème posé avec le style. ---------- */
+/* « Papier + Cahier » : papier crème ligné, marge rouge, titres en serif, petits titres écrits à la main, fluo sur le chapitre ouvert. */
+:root[data-style="cahier"] {
+  --manuscrit: "Caveat", "Ink Free", "Segoe Print", "Bradley Hand", "Noteworthy", "Chalkboard SE", cursive;
+  --lecture: "Sitka Text", Sitka, "Iowan Old Style", Charter, Georgia, serif;
+  --marge: #e8a3a3; --fluo: #f6e58d; --ligne: color-mix(in srgb, #b9a98a 28%, transparent);
+}
+:root[data-style="cahier"] body { background-image: linear-gradient(transparent 31px, var(--ligne) 31px); background-size: 100% 32px; }
+:root[data-style="cahier"] header h1 { font-family: var(--lecture); font-size: 24px; font-weight: 600; }
+:root[data-style="cahier"] main { --m-x: 52px; padding-left: calc(var(--m-x) + 26px);
+  background: linear-gradient(90deg, transparent var(--m-x), var(--marge) var(--m-x), var(--marge) calc(var(--m-x) + 2px), transparent calc(var(--m-x) + 2px)); }
+:root[data-style="cahier"] .onglets { margin-left: calc(-1 * (var(--m-x) + 26px)); padding-left: calc(var(--m-x) + 26px); gap: 6px; padding-top: 10px; }
+:root[data-style="cahier"] .onglets button { border-bottom: 0; border-top: 3px solid var(--int, var(--trait)); border-radius: 4px 4px 0 0; padding: 7px 14px 8px; }
+:root[data-style="cahier"] .onglets button:nth-child(6n+1) { --int: #e8a3a3; } :root[data-style="cahier"] .onglets button:nth-child(6n+2) { --int: #a9c4ea; }
+:root[data-style="cahier"] .onglets button:nth-child(6n+3) { --int: #aed6b4; } :root[data-style="cahier"] .onglets button:nth-child(6n+4) { --int: #e8d06b; }
+:root[data-style="cahier"] .onglets button:nth-child(6n+5) { --int: #e8bb8a; } :root[data-style="cahier"] .onglets button:nth-child(6n) { --int: #c9b3e6; }
+:root[data-style="cahier"] .onglets button.actif { background: var(--feuille); box-shadow: 1px 0 0 var(--trait), -1px 0 0 var(--trait); }
+:root[data-style="cahier"] :is(.rubrique, .sous > summary, .pli.annee > summary) { font-family: var(--manuscrit); font-weight: 700; color: var(--accent-texte); }
+:root[data-style="cahier"] .rubrique { font-size: 1.55em; margin-bottom: 4px; }
+:root[data-style="cahier"] .sous > summary { font-size: 1.3em; padding: 6px 0 2px; }
+:root[data-style="cahier"] .pli.annee > summary { font-size: 1.6em; }
+:root[data-style="cahier"] .chap { border-color: var(--ligne); }
+:root[data-style="cahier"] .chap > summary::before { content: "→"; width: 1.3em; flex: none; font-family: var(--manuscrit); font-size: 1.5em; line-height: 1; color: var(--accent-texte); text-align: center; }
+:root[data-style="cahier"] .chap > summary strong { flex: 0 1 auto; font-family: var(--lecture); font-size: 1.3em; font-weight: 600; }
+:root[data-style="cahier"] .chap > summary .meta { margin-left: auto; }
+:root[data-style="cahier"] .chap[open] > summary strong { background: linear-gradient(transparent 58%, var(--fluo) 58%); color: #2b2620; }
+:root[data-style="cahier"] .chap[open] > .sous { margin-left: 2.2em; padding: 0 18px; background: var(--feuille); border: 1px solid var(--trait); border-top: 0; border-bottom: 0; }
+:root[data-style="cahier"] .chap[open] > summary + .sous { border-top: 1px solid var(--trait); padding-top: 6px; }
+:root[data-style="cahier"] .chap[open] > .sous:last-child { border-bottom: 1px solid var(--trait); box-shadow: 0 2px 0 var(--trait); padding-bottom: 8px; }
+:root[data-style="cahier"] .sous + .sous { border-top: 1px dashed var(--trait); }
+:root[data-style="cahier"] .sous > summary::before { display: none; }
+:root[data-style="cahier"] .sous > .grille .tuile { padding-left: 2px; }
+:root[data-style="cahier"] .sous > .grille .tuile h2 { font-family: var(--lecture); font-size: 1.12em; font-weight: 500; }
+:root[data-style="cahier"] :is(.grille, .contenu, .carte-mat, .dash-carte, .dash-hero, .hero-compte, .org-chap, .trouve-c, .mc-carte, .formulaire, .bandeau) { border-radius: 3px; box-shadow: 0 2px 0 var(--trait); }
+:root[data-style="cahier"] .carte-mat { box-shadow: inset 3px 0 0 var(--pole, var(--accent)), 0 2px 0 var(--trait); }
+:root[data-style="cahier"] .dash-hero { background: var(--feuille); border-color: var(--trait); }
+:root[data-style="cahier"] .dash-salut { font-family: var(--manuscrit); font-size: 2.9em; font-weight: 700; color: var(--accent-texte); letter-spacing: 0; }
+:root[data-style="cahier"] :is(.dash-chiffre, .hero-j, .dash-matiere, .carte-mat-txt strong, .mc-titre strong) { font-family: var(--lecture); }
+:root[data-style="cahier"] .bouton, :root[data-style="cahier"] .segment { border-radius: 4px; }
+:root[data-style="cahier"] .pastille-couleur, :root[data-style="cahier"] #ajouter { border-radius: 50%; }
+:root[data-style="cahier"] #ajouter { box-shadow: inset 0 0 0 1.5px var(--accent-texte); color: var(--accent-texte); margin: 0 4px; }
+@media (max-width: 899px) {
+  :root[data-style="cahier"] main { --m-x: 10px; padding-left: 24px; }
+  :root[data-style="cahier"] .onglets { margin-left: -24px; padding-left: 14px; }
+  :root[data-style="cahier"] .chap[open] > .sous { margin-left: 0; padding: 0 12px; }
+  :root[data-style="cahier"] #bas { background: var(--papier); border-top: 2px solid var(--marge); }
+  :root[data-style="cahier"] #bas a.actif { font-weight: 700; }
+}
+
+/* « Fluent » (Windows 11) : cartes blanches qui se déplient, coins 8 px, ombres légères, numéro de chapitre en pastille. */
+:root[data-style="fluent"] {
+  --ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, Roboto, sans-serif;
+  --titre: "Segoe UI Variable Display", "Segoe UI", -apple-system, system-ui, sans-serif;
+  --ombre: 0 1px 2px rgba(20, 30, 50, .07), 0 2px 6px rgba(20, 30, 50, .05);
+}
+:root[data-style="fluent"] header { background: color-mix(in srgb, var(--papier) 55%, #fff); }
+:root[data-style="fluent"] header h1, :root[data-style="fluent"] .dash-salut { font-family: var(--titre); font-weight: 600; letter-spacing: -.01em; }
+:root[data-style="fluent"] .icone { border-radius: 6px; }
+:root[data-style="fluent"] .onglets { border-bottom: 0; background: transparent; gap: 4px; padding-top: 8px; }
+:root[data-style="fluent"] .onglets button { position: relative; border-bottom: 0; border-radius: 6px; padding: 8px 14px 12px; }
+:root[data-style="fluent"] .onglets button:hover { background: color-mix(in srgb, var(--encre) 6%, transparent); }
+:root[data-style="fluent"] .onglets button.actif::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 18px; height: 3px; margin-left: -9px; border-radius: 3px; background: var(--accent); }
+:root[data-style="fluent"] :is(.grille, .contenu, .carte-mat, .dash-carte, .dash-hero, .hero-compte, .org-chap, .trouve-c, .mc-carte, .formulaire, .bandeau, .choix-qcm, .face) { border-radius: 8px; box-shadow: var(--ombre); }
+:root[data-style="fluent"] .carte-mat { box-shadow: inset 3px 0 0 var(--pole, var(--accent)), var(--ombre); }
+:root[data-style="fluent"] .dash-hero { background: var(--feuille); border-color: var(--trait); }
+:root[data-style="fluent"] :is(.bouton, .segment, .chercher, .bouton-lien) { border-radius: 6px; }
+:root[data-style="fluent"] .chercher { border-bottom: 2px solid color-mix(in srgb, var(--doux) 70%, transparent); }
+:root[data-style="fluent"] .chercher:focus { border-bottom-color: var(--accent); box-shadow: none; }
+:root[data-style="fluent"] .rubrique { font-family: var(--titre); font-weight: 600; }
+:root[data-style="fluent"] .chap, :root[data-style="fluent"] .chap:first-of-type { margin: 0 0 6px; padding: 0 16px; border: 1px solid var(--trait); border-radius: 8px; background: var(--feuille); box-shadow: var(--ombre); }
+:root[data-style="fluent"] .chap > summary { align-items: center; gap: 14px; padding: 12px 0; }
+:root[data-style="fluent"] .chap > summary::before { content: "›"; flex: none; width: 34px; height: 34px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-doux); color: var(--accent-texte); font-size: 1.3em; font-weight: 700; transform: none; transition: background .15s, color .15s; }
+:root[data-style="fluent"] .chap[open] > summary::before { background: var(--accent); color: var(--sur-accent); transform: rotate(90deg); }
+:root[data-style="fluent"] .chap > summary strong { font-weight: 600; }
+:root[data-style="fluent"] .chap > summary:hover strong { color: inherit; }
+:root[data-style="fluent"] .chap[open] { padding-bottom: 12px; }
+:root[data-style="fluent"] .chap[open] > summary { border-bottom: 1px solid var(--trait); margin-bottom: 6px; }
+:root[data-style="fluent"] .sous { margin-left: 48px; }
+:root[data-style="fluent"] .sous > summary { font-size: .82em; color: var(--doux); }
+:root[data-style="fluent"] .sous > .grille .tuile { padding: 9px 12px; }
+:root[data-style="fluent"] .sous > .grille .tuile:hover { background: color-mix(in srgb, var(--encre) 5%, transparent); }
+@media (max-width: 899px) {
+  :root[data-style="fluent"] .chap, :root[data-style="fluent"] .chap:first-of-type { padding: 0 12px; }
+  :root[data-style="fluent"] .sous { margin-left: 0; }
+  :root[data-style="fluent"] #bas { background: color-mix(in srgb, var(--feuille) 82%, transparent); backdrop-filter: blur(16px); }
+  :root[data-style="fluent"] #bas a { padding: 4px 0; border-radius: 8px; }
+  :root[data-style="fluent"] #bas a.actif { background: var(--accent-doux); }
+}
+:root:is([data-style="cahier"], [data-style="fluent"]) .sous > .grille { box-shadow: none; }

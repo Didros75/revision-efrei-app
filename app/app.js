@@ -490,9 +490,16 @@
   var AMBIANCES = [['uni', 'Uni'], ['pastel', 'Pastel'], ['degrade', 'Dégradé'], ['aurore', 'Aurore']];
   var STYLES_CARTES = [['plat', 'Plat'], ['arrondi', 'Arrondi'], ['contour', 'Contour'], ['verre', 'Verre']];
   var ACCENTS = [['#4fc1a6', 'Vert d’eau'], ['#6fa8ff', 'Bleu'], ['#f2c14e', 'Jaune'], ['#e98a6b', 'Corail'], ['#b39ddb', 'Lilas'], ['#1f4e9c', 'Bleu foncé']];
+  // Styles complets (polices, formes, fond) : voir style.css, [data-style]. Choisir un style pose aussi ses couleurs (modifiables ensuite).
+  var STYLES = [
+    ['classique', 'Classique', '#22262d', '#2c313a', '#4fc1a6', 'inherit'],
+    ['cahier', 'Papier + Cahier', '#f4efe4', '#fffdf6', '#22408a', '"Caveat", "Ink Free", "Segoe Print", "Bradley Hand", "Noteworthy", cursive'],
+    ['fluent', 'Fluent', '#eef1f6', '#ffffff', '#005fb8', '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif']
+  ];
   function reglages() {
-    var r = lire(CLE_REG, {}), def = { taille: 1, mode: 'retourner', fond: FONDS[0][0], cases: CASES[0][0], accent: ACCENTS[0][0], ambiance: 'uni', cartes: 'plat', effets: '1' };
+    var r = lire(CLE_REG, {}), def = { taille: 1, mode: 'retourner', fond: FONDS[0][0], cases: CASES[0][0], accent: ACCENTS[0][0], ambiance: 'uni', cartes: 'plat', effets: '1', style: 'classique' };
     Object.keys(def).forEach(function (k) { if (!r[k] || (/^(fond|cases|accent)$/.test(k) && !/^#[0-9a-f]{6}$/i.test(r[k]))) r[k] = def[k]; });
+    if (!STYLES.some(function (s) { return s[0] === r.style; })) r.style = def.style;
     return r;
   }
   function luminance(hex) {
@@ -512,6 +519,7 @@
     h.setAttribute('data-ambiance', r.ambiance);
     h.setAttribute('data-cartes', r.cartes);
     h.setAttribute('data-effets', r.effets);
+    h.setAttribute('data-style', r.style);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = r.fond;
   }
@@ -3525,6 +3533,12 @@
       }).join('') + '</div>';
     }
     vue.innerHTML =
+      '<h2 class="rubrique">Style</h2><div class="themes">' + STYLES.map(function (s) {
+        var actif = r.style === s[0];
+        return '<button class="theme' + (actif ? ' actif' : '') + '" data-style-id="' + s[0] + '" aria-pressed="' + actif + '" style="background:' + s[2] + '">' +
+          '<span class="theme-case" style="background:' + s[3] + '"><span class="theme-accent" style="background:' + s[4] + '"></span></span>' +
+          '<span class="theme-nom" style="font-family:' + esc(s[5]) + ';color:' + (luminance(s[2]) > 0.4 ? '#1f2633' : '#e8ebf0') + '">' + s[1] + '</span></button>';
+      }).join('') + '</div>' +
       '<h2 class="rubrique">Taille du texte</h2>' + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
       '<h2 class="rubrique">Thème</h2><div class="themes">' + THEMES.map(function (t, i) {
         var actif = r.fond === t[1] && r.cases === t[2] && r.accent === t[3];
@@ -3561,6 +3575,13 @@
       b.onclick = function () {
         var t = THEMES[+b.dataset.themeI], r2 = reglages();
         r2.fond = t[1]; r2.cases = t[2]; r2.accent = t[3];
+        ecrire(CLE_REG, r2); appliquerReglages(); pageReglages();
+      };
+    });
+    vue.querySelectorAll('[data-style-id]').forEach(function (b) {
+      b.onclick = function () {
+        var s = STYLES.filter(function (x) { return x[0] === b.dataset.styleId; })[0], r2 = reglages();
+        r2.style = s[0]; r2.fond = s[2]; r2.cases = s[3]; r2.accent = s[4]; r2.ambiance = 'uni'; r2.cartes = 'plat';
         ecrire(CLE_REG, r2); appliquerReglages(); pageReglages();
       };
     });
