@@ -361,6 +361,12 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                 "chapitre": (res["liens"].get(rel) or {}).get("chapitre", ""), "exercices": (res["liens"].get(rel) or {}).get("exercices", []),
                 "cles": [] if public else cles_note(f.stem),
             })
+    # Titres changés à la main (bouton crayon, _liens.json → documents → titre) : seul l'affichage change, pas le fichier.
+    for k in ("cours", "mesCours", "exercices", "corrections", "fiches", "resumes", "copies"):
+        for d in res.get(k, []):
+            t = (res["liens"].get(d.get("chemin")) or {}).get("titre") if isinstance(res["liens"].get(d.get("chemin")), dict) else None
+            if isinstance(t, str) and t.strip():
+                d["titre"] = t.strip()[:120]
     return res
 
 

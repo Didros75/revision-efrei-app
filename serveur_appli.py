@@ -899,6 +899,30 @@ def ranger_document(h, racine: Path):
     return 200, {"ok": True, "chapitre": chap}
 
 
+def renommer_document(h, racine: Path):
+    """POST /api/renommer?m=, corps {chemin (dans la matière), titre ("" = remettre le nom du fichier)}. Seul le titre affiché change : _liens.json → documents → titre."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    try:
+        corps = lire_json(h, 5000)
+        rel, titre = str(corps["chemin"]), str(corps.get("titre") or "").strip()[:120]
+        assert d and rel and len(rel) <= 400 and ".." not in rel.split("/") and (d / rel).resolve().is_relative_to(d.resolve()) and (d / rel).is_file()
+    except (ValueError, KeyError, AssertionError, OSError):
+        return 400, {"ok": False, "erreur": "document refusé"}
+    with _verrou:
+        liens = lire_liens(d)
+        if liens is None:
+            return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été changé"}
+        docs = liens.setdefault("documents", {})
+        entree = dict(docs.get(rel)) if isinstance(docs.get(rel), dict) else {}
+        if titre:
+            entree["titre"] = titre
+        else:
+            entree.pop("titre", None)
+        docs[rel] = entree
+        ecrire_liens(d, liens)
+    return 200, {"ok": True, "titre": titre}
+
+
 def uuid_court() -> str:
     return format(int(time.time() * 1000), "x")
 
@@ -1310,9 +1334,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/modules", "/api/semestre", "/api/courbe") and h.command == "POST":
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/renommer", "/api/modules", "/api/semestre", "/api/courbe") and h.command == "POST":
         code, rep = {"/api/courbe": enregistrer_courbe, "/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
-                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre}[chemin](h, racine)
+                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":
         code, rep = evenements(h, racine)

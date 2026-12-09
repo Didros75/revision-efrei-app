@@ -359,6 +359,13 @@ class Tests(unittest.TestCase):
             for mauvais in ("../_liens.json", "DE/absent.pdf", "../../../Maths"):
                 self.assertEqual(poster("/api/document", {"chemin": mauvais, "chapitre": "a"}, m), 400, mauvais)
 
+            # Renommer : seul le titre affiché change ; vide = nom du fichier.
+            self.assertEqual(poster("/api/renommer", {"chemin": "DE/td.pdf", "titre": "TD Chapitre 1"}, m), 200)
+            self.assertEqual(json.loads((d / "_liens.json").read_text(encoding="utf-8"))["documents"]["DE/td.pdf"]["titre"], "TD Chapitre 1")
+            self.assertEqual(poster("/api/renommer", {"chemin": "DE/td.pdf", "titre": ""}, m), 200)
+            self.assertNotIn("titre", json.loads((d / "_liens.json").read_text(encoding="utf-8"))["documents"]["DE/td.pdf"])
+            self.assertEqual(poster("/api/renommer", {"chemin": "../_liens.json", "titre": "x"}, m), 400)
+
             # Supprimer le chapitre (fusion vers « sans-chapitre ») : il quitte chapitresPerso, sa note suit.
             self.assertEqual(poster("/api/chapitres", {"chapitres": [{"id": "sans-chapitre", "titre": "Sans chapitre", "parties": []}], "fusions": {"perso:rsa": "sans-chapitre"}}, m), 200)
             liens = json.loads((d / "_liens.json").read_text(encoding="utf-8"))

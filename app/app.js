@@ -1055,6 +1055,7 @@
     onenote: '<path d="M4 5h11l5 5v9a2 2 0 0 1-2 2H4z"/><path d="M8 15V9l4 6V9"/>',
     dossier: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     telechargement: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    crayon: '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>',
     corbeille: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     archiver: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
     desarchiver: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>',
@@ -2600,15 +2601,27 @@
     document.querySelectorAll('details.menu-doc[open]').forEach(function (x) { if (!x.contains(e.target) || e.target.closest('.menu-corps a')) x.open = false; });
   });
   // Une tuile de liste + sa corbeille à droite (PC) : supprimer un seul document.
-  function avecSuppr(tuile, fichiers, nom) {
+  function avecSuppr(tuile, fichiers, nom, chemin) {
     if (!APPLI_PC || !tuile || !fichiers.length) return tuile;
-    return '<div class="tuile-boite">' + tuile + '<button class="icone mini suppr" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) +
+    return '<div class="tuile-boite">' + tuile +
+      (chemin ? '<button class="icone mini renom" data-renommer="' + esc(chemin) + '" data-nom="' + esc(nom) + '" aria-label="Renommer ' + esc(nom) + '" title="Renommer">' + icone('crayon') + '</button>' : '') +
+      '<button class="icone mini suppr" data-corbeille="' + esc(JSON.stringify(fichiers)) + '" data-nom="' + esc(nom) +
       '" aria-label="Supprimer ' + esc(nom) + '" title="Supprimer">' + icone('corbeille') + '</button></div>';
   }
+  vue.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-renommer]'), m = b && matiere(morceaux()[1]);
+    if (!m) return;
+    e.preventDefault();
+    var t = prompt('Nouveau nom (laisse vide pour remettre le nom du fichier) :', b.dataset.nom);
+    if (t === null) return;
+    posterJson('/api/renommer?m=' + encodeURIComponent(m.chemin), { chemin: b.dataset.renommer, titre: t })
+      .then(function () { return rechargerDonnees(); })
+      .catch(function (err) { alert('Pas renommé : ' + err.message); });
+  });
   // Les fichiers d'un document : la note manuscrite avec sa transcription, le DE blanc avec son corrigé.
   function fichiersDoc(g, d) {
     if (!d.chemin) return [];
-    if (g === 'mesCours') return [d.chemin].concat(d.manuscrit && d.md ? ['Mes cours/' + d.titre + '.md'] : []);
+    if (g === 'mesCours') return [d.chemin].concat(d.manuscrit && d.md ? ['Mes cours/' + d.chemin.split('/').pop().replace(/\.[^.]+$/, '') + '.md'] : []);
     if (g === 'exercices' && (d.blanc || d.genere)) return [d.chemin].concat(d.corrige ? [d.chemin + ' - corrigé'] : []);
     return [d.chemin];
   }
@@ -2928,7 +2941,7 @@
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
     return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
-      voirArchives ? [] : fichiersDoc(it.g, d), d.titre);
+      voirArchives ? [] : fichiersDoc(it.g, d), d.titre, d.chemin);
   }
   function pageChapitre(m, i, section) {
     var chaps = chapitresDe(m), c = chaps[i];

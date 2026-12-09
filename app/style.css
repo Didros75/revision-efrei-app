@@ -459,8 +459,10 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .choix-correction .info { margin: 0; width: 100%; }
 .corrige-de { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0; }
 .tuile-boite { position: relative; }
-.grille .tuile-boite > .tuile { padding-right: 46px; }
+.grille .tuile-boite > .tuile { padding-right: 84px; }
 .grille > .tuile-boite:first-child .tuile { border-top: 0; }
+.icone.renom { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); margin: 0; opacity: .35; }
+.tuile-boite:hover .icone.renom, .icone.renom:focus-visible { opacity: 1; }
 .icone.suppr { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); margin: 0; opacity: .35; }
 .tuile-boite:hover .icone.suppr, .icone.suppr:focus-visible { opacity: 1; }
 .icone.suppr:hover { color: var(--mauvais); background: color-mix(in srgb, var(--mauvais) 14%, transparent); }
