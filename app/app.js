@@ -2656,11 +2656,11 @@
       // Une fiche qui cite le cours s'ouvre en texte : ses références « [cours, p. N] » ouvrent le cours à côté.
       vue.innerHTML = aTexte ? 
         '<article class="contenu">' + lierRefs(rendre(d.md), m) + '</article>' +
-        (d.corrige ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
+        (d.corrige && genre !== 'corrections' ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
       vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') +
-        menuDoc([d.fichier || !aTexte ? '' : '<button id="imprimer-doc">Imprimer en PDF</button>', outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+        menuDoc([d.fichier || !aTexte ? '' : '<button id="imprimer-doc">Imprimer en PDF</button>', outilsDoc(m, genre, i), boutonTraduire(d.chemin), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
         (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + (d.genere ? '<p><span class="pastille">générée</span> par Claude : vérifie-la avec le cours.</p>' : ''));
       brancherCorrection(m);
       var bi = document.getElementById('imprimer-doc');
