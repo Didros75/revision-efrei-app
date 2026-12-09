@@ -529,6 +529,20 @@ def sortie_correction(d: Path, feuille: str) -> Path:
     return d / "Corrections" / (propre(Path(feuille).stem) + " - correction générée.md")
 
 
+def feuille_en_images(d: Path, feuille: str) -> bool:
+    """Vrai si le texte extrait d'un PDF est vide (feuille scannée) : toutes les pages sont « pas de texte lisible »."""
+    if not feuille.lower().endswith(".pdf"):
+        return False
+    pages = lisibles = 0
+    for f in extraits(d, feuille).glob("*.md"):
+        if f.name == "sommaire.md":
+            continue
+        t = f.read_text(encoding="utf-8", errors="replace")
+        pages += t.count("## Page ")
+        lisibles += t.count("## Page ") - t.count("pas de texte lisible")
+    return pages > 0 and lisibles == 0
+
+
 def consigne_correction(d: Path, m: str, feuille: str, corrections: list[str], autres: list[str], chap_textes: list[str]) -> str:
     """Correction détaillée d'une feuille d'exercices ou d'un DE. Ne lit que des textes extraits (.md), jamais les PDF."""
     def liste(rels):
@@ -537,8 +551,13 @@ def consigne_correction(d: Path, m: str, feuille: str, corrections: list[str], a
         + ([f"2) TD / TP / exercices du même chapitre : {liste(autres)}"] if autres else []) \
         + ([f"3) le cours du chapitre : {' ; '.join(chap_textes)}"] if chap_textes else ["3) le cours : cherche le chapitre utile dans les dossiers _extraits de la matière"])
     sortie = sortie_correction(d, feuille)
+    if feuille_en_images(d, feuille):  # feuille scannée : pas de texte, Claude lit les pages en image (seule exception à « jamais de PDF »)
+        lecture = (f"Cette feuille est scannée : son texte ({extraits(d, feuille)}) est vide. Lis ses pages en image avec l'outil Read sur le PDF {d / feuille} "
+                   "(paramètre pages, par exemple « 1-4 », 20 pages au plus par lecture). Pour les autres documents, ne lis JAMAIS de PDF : seulement les dossiers _extraits indiqués.\n")
+    else:
+        lecture = f"Texte de la feuille : {extraits(d, feuille)} (lis sommaire.md, puis les parties). Ne lis JAMAIS de PDF : seulement les dossiers _extraits indiqués.\n"
     return (f"Écris la correction détaillée de la feuille « {Path(feuille).stem} » de « {m} ».\n"
-            f"Texte de la feuille : {extraits(d, feuille)} (lis sommaire.md, puis les parties). Ne lis JAMAIS de PDF : seulement les dossiers _extraits indiqués.\n"
+            + lecture +
             "Sources, dans cet ordre de priorité :\n" + "\n".join(sources) + "\n"
             f"Écris UNIQUEMENT le fichier {sortie} :\n"
             f"# Correction — {Path(feuille).stem}\n"

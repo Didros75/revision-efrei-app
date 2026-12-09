@@ -106,5 +106,21 @@ class Generer(unittest.TestCase):
         self.assertIn("Cours B - Document entier.json", t)
 
 
+class CorrectionScannee(unittest.TestCase):
+    def test_feuille_scannee_lue_en_image(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            ex = d / "_extraits" / "TD1"
+            ex.mkdir(parents=True)
+            (ex / "partie-1.md").write_text("## Page 1 [source]\n\n(pas de texte lisible sur cette page : à lire en image)\n", encoding="utf-8")
+            self.assertTrue(c.feuille_en_images(d, "TD1.pdf"))
+            self.assertIn("Lis ses pages en image", c.consigne_correction(d, "Maths", "TD1.pdf", [], [], []))
+            (ex / "partie-1.md").write_text("## Page 1 [source]\n\nUn vrai texte d'exercice assez long.\n", encoding="utf-8")
+            self.assertFalse(c.feuille_en_images(d, "TD1.pdf"))
+            self.assertIn("Ne lis JAMAIS de PDF", c.consigne_correction(d, "Maths", "TD1.pdf", [], [], []))
+
+
 if __name__ == "__main__":
     unittest.main()
