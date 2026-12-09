@@ -270,6 +270,7 @@ def resume_outil(nom: str, entree: dict) -> str:
 
 def lancer(action: str, prompt: str, contexte: str, cwd: Path, session: str | None, fin=None) -> str:
     """Démarre une tâche Claude en arrière-plan ; renvoie son id. fin(tache) est appelé à la fin (ex. enregistrer la conversation)."""
+    contexte += "\n\nPour chercher ou lire des fichiers, utilise Glob, Grep et Read, jamais ls, grep ou cat dans un terminal (le terminal est refusé)."
     contexte += ("\n\nRéférences au cours : une référence s'écrit TOUJOURS [nom du fichier, p. N] (ou [nom du fichier, p. N-M]), un seul crochet par référence, rien d'autre dedans "
                  "(ni titre de tableau, ni citation, ni « section », ni « et »). Le détail utile (tableau, citation) va dans la phrase, hors des crochets. L'appli en fait un lien cliquable.")
     if en_anglais():  # réglage « Claude répond en anglais »
