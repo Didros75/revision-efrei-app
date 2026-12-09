@@ -961,3 +961,11 @@ a.notion-ress:hover { color: var(--accent-texte); }
   :root[data-style="fluent"] #bas a.actif { background: var(--accent-doux); }
 }
 :root:is([data-style="cahier"], [data-style="fluent"]) .sous > .grille { box-shadow: none; }
+
+/* Fenêtre « Ajouter » : dossier entier à gauche, Corbeille à droite ; liste de la Corbeille */
+.aj-pied { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.aj-pied .info { margin: 0; }
+.corb-ligne { align-items: center; cursor: default; }
+.corb-ligne:hover { background: transparent; }
+.corb-ligne .bouton { padding: 6px 14px; font-size: .9em; }
+.corb-ligne h2 { overflow-wrap: anywhere; }

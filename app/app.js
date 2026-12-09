@@ -2177,9 +2177,12 @@
   function formulaireAjout(m, corps, choixDirect) {
     corps.innerHTML = (APPLI_PC ? '<div id="aj-trouves"><p class="info">Je cherche dans OneNote, À ranger et Téléchargements…</p></div>' : '') +
       '<label class="depot"><strong>Choisir des fichiers</strong><br>Dépose-les ici (fichiers ou dossiers) ou clique (PDF, Word, PowerPoint)<input type="file" multiple accept=".pdf,.docx,.pptx" hidden></label>' +
-      '<p class="info"><a href="#" id="aj-un-dossier">Choisir un dossier entier</a><input type="file" id="aj-dossier-choix" webkitdirectory hidden></p>' +
+      '<div class="aj-pied"><p class="info"><a href="#" id="aj-un-dossier">Choisir un dossier entier</a><input type="file" id="aj-dossier-choix" webkitdirectory hidden></p>' +
+      (APPLI_PC ? '<button type="button" class="icone" id="aj-corbeille" aria-label="Récupérer depuis la Corbeille" title="Récupérer depuis la Corbeille">' + icone('corbeille') + '</button>' : '') + '</div>' +
       '<div class="formulaire" hidden></div>';
     var lab = corps.querySelector('.depot'), inp = lab.querySelector('input'), form = corps.querySelector('.formulaire');
+    var bCorb = corps.querySelector('#aj-corbeille');
+    if (bCorb) bCorb.onclick = function () { listeCorbeille(m, corps); };
     var chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
     var dossiers = [];
     m.cours.forEach(function (c) { if (c.dossier && dossiers.indexOf(c.dossier) < 0) dossiers.push(c.dossier); });
@@ -2426,6 +2429,35 @@
         return rechargerDonnees();
       });
     };
+  }
+  // Corbeille de Windows : les derniers documents de cette matière supprimés, remis à leur place d'un clic.
+  function listeCorbeille(m, corps) {
+    corps.innerHTML = '<p class="info"><a href="#" id="corb-retour">‹ Retour</a></p><h3 class="rubrique">Dans la Corbeille</h3><div id="corb-liste"><p class="info">Je regarde dans la Corbeille…</p></div>';
+    corps.querySelector('#corb-retour').onclick = function (e) { e.preventDefault(); formulaireAjout(matiere(m.id) || m, corps); };
+    var zone = corps.querySelector('#corb-liste');
+    fetch('/api/corbeille-liste?m=' + encodeURIComponent(m.chemin)).then(function (r) { return r.json(); }).then(function (j) {
+      var l = j.elements || [];
+      if (!l.length) { zone.innerHTML = '<p class="vide">Rien de cette matière dans la Corbeille.</p>'; return; }
+      zone.innerHTML = '<div class="grille">' + l.map(function (e) {
+        var p = e.rel.split('/'), nom = p.pop();
+        return '<div class="tuile corb-ligne"><h2>' + esc(nom) + '</h2><button type="button" class="bouton second" data-restaurer="' + esc(e.id) + '">Récupérer</button>' +
+          '<div class="meta">' + esc(p.join(' › ') || m.nom) + ' · supprimé ' + ilYa(e.quand) + '</div></div>';
+      }).join('') + '</div>';
+      zone.querySelectorAll('[data-restaurer]').forEach(function (b) {
+        b.onclick = function () {
+          b.disabled = true; b.textContent = 'Un instant…';
+          fetch('/api/restaurer?m=' + encodeURIComponent(m.chemin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.restaurer }) })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+              if (!j.ok) throw new Error(j.erreur);
+              b.textContent = 'Récupéré ✓';
+              bandeauClaude('<strong>Récupéré</strong><br>' + esc(j.rel.split('/').pop()), 5000);
+              return rechargerDonnees();
+            })
+            .catch(function (err) { b.disabled = false; b.textContent = 'Récupérer'; alert('Pas récupéré : ' + err.message); });
+        };
+      });
+    }).catch(function () { zone.innerHTML = '<p class="erreur">Impossible de lire la Corbeille.</p>'; });
   }
   var ajoutMatiere = null;
   function boutonAjouter(m) { ajoutMatiere = m; }

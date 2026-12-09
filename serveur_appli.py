@@ -10,6 +10,7 @@ import mimetypes
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -668,6 +669,68 @@ def vers_corbeille(fichiers: list[Path]) -> bool:
     op = SHFILEOPSTRUCTW(wFunc=3, pFrom="\0".join(str(f) for f in fichiers) + "\0\0",  # 3 = suppression
                          fFlags=0x40 | 0x10 | 0x4 | 0x400)  # Corbeille, sans question, sans fenêtre, sans erreur affichée
     return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.fAnyOperationsAborted
+
+
+def elements_corbeille(dossier: Path) -> list[dict]:
+    """Ce qui est dans la Corbeille de Windows et venait de `dossier` : lu dans les fichiers $I (chemin d'origine, date), le plus récent d'abord.
+    Corbeille de ce compte = le seul sous-dossier de $Recycle.Bin qu'on peut ouvrir sans droits d'administrateur."""
+    base, dedans, res = Path(dossier.anchor) / "$Recycle.Bin", os.path.normcase(str(dossier)) + os.sep, []
+    try:
+        comptes = [c for c in base.iterdir() if c.is_dir()]
+    except OSError:
+        return []
+    for compte in comptes:
+        try:
+            infos = list(compte.glob("$I*"))
+        except OSError:
+            continue
+        for i in infos:
+            try:
+                b = i.read_bytes()
+                version, taille, quand = struct.unpack_from("<qqq", b)
+                if version == 2:
+                    n = struct.unpack_from("<i", b, 24)[0]
+                    origine = b[28:28 + 2 * n].decode("utf-16-le").rstrip("\0")
+                else:  # Windows Vista à 8 : chemin de taille fixe
+                    origine = b[24:24 + 520].decode("utf-16-le").split("\0")[0]
+            except (OSError, struct.error, UnicodeDecodeError):
+                continue
+            r = i.with_name("$R" + i.name[2:])
+            if not os.path.normcase(origine).startswith(dedans) or not r.exists() or any(p.startswith("_") for p in Path(origine).parts[-3:]):
+                continue
+            res.append({"id": i.name, "dossier_corbeille": compte, "origine": origine, "rel": Path(origine).relative_to(dossier).as_posix(),
+                        "quand": (quand - 116444736000000000) / 10_000_000, "taille": taille, "est_dossier": r.is_dir()})
+    return sorted(res, key=lambda e: -e["quand"])
+
+
+def corbeille_liste(h, racine: Path):
+    """GET /api/corbeille-liste?m= : les 30 derniers éléments de cette matière mis à la Corbeille."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    if not d:
+        return 400, {"ok": False, "erreur": "matière inconnue"}
+    return 200, {"ok": True, "elements": [{k: e[k] for k in ("id", "rel", "quand", "taille", "est_dossier")} for e in elements_corbeille(d)[:30]]}
+
+
+def restaurer(h, racine: Path):
+    """POST /api/restaurer?m=, corps {id: "$I…"} : remet l'élément de la Corbeille à sa place d'origine dans la matière."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    taille = int(h.headers.get("Content-Length") or 0)
+    try:
+        ident = json.loads(h.rfile.read(taille))["id"] if d and 0 < taille <= 2_000 else None
+        assert isinstance(ident, str) and re.fullmatch(r"\$I[A-Za-z0-9]{6}(\.[^\\/:*?\"<>|]{1,40})?", ident)
+    except (ValueError, KeyError, TypeError, AssertionError):
+        return 400, {"ok": False, "erreur": "demande refusée"}
+    with _verrou:
+        e = next((x for x in elements_corbeille(d) if x["id"] == ident), None)  # seulement ce qui venait de cette matière
+        if not e:
+            return 404, {"ok": False, "erreur": "plus dans la Corbeille"}
+        dest = Path(e["origine"])
+        if dest.exists():
+            return 409, {"ok": False, "erreur": f"« {dest.name} » existe déjà à cet endroit"}
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(e["dossier_corbeille"] / ("$R" + ident[2:])), str(dest))
+        (e["dossier_corbeille"] / ident).unlink(missing_ok=True)
+    return 200, {"ok": True, "rel": e["rel"]}
 
 
 def graphe_valide(g, notion: str) -> dict:
@@ -1336,15 +1399,18 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/renommer", "/api/modules", "/api/semestre", "/api/courbe") and h.command == "POST":
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/renommer", "/api/modules", "/api/semestre", "/api/courbe", "/api/restaurer") and h.command == "POST":
         code, rep = {"/api/courbe": enregistrer_courbe, "/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
-                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre}[chemin](h, racine)
+                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre, "/api/restaurer": restaurer}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":
         code, rep = evenements(h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif h.command != "GET":
         envoyer(h, 405, b"methode refusee")
+    elif chemin == "/api/corbeille-liste":
+        code, rep = corbeille_liste(h, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/version":
         envoyer(h, 200, json.dumps({"v": version(racine)}).encode(), "application/json; charset=utf-8")
     elif chemin == "/api/donnees":
