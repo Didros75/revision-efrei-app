@@ -406,7 +406,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(action, "correction")
             self.assertIn(str(d / "DE" / "_extraits" / "TD1"), prompt)  # le texte extrait de la feuille, fait au besoin
             self.assertTrue((d / "DE" / "_extraits" / "TD1" / "sommaire.md").exists())
-            self.assertNotIn(".pdf", prompt)  # jamais un PDF à relire
+            self.assertIn("TD1.pdf", prompt)  # PDF factice sans texte = feuille scannée : Claude lit les pages en image
             fin({})  # Claude n'a rien écrit : rien n'est relié
             self.assertFalse((d / "_liens.json").exists())
             sortie = d / "Corrections" / "TD1 - correction générée.md"
