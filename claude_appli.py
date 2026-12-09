@@ -537,26 +537,6 @@ def sortie_correction(d: Path, feuille: str) -> Path:
     return d / "Corrections" / (propre(Path(feuille).stem) + " - correction générée.md")
 
 
-def sortie_traduction(d: Path, doc: str) -> Path:
-    return d / "Mes cours" / (propre(Path(doc).stem) + " - English.md")
-
-
-def consigne_traduction(d: Path, m: str, doc: str) -> str:
-    """Traduction en anglais d'un document, écrite dans Mes cours (elle s'y affiche comme une note)."""
-    if doc.lower().endswith(".md"):
-        source = f"Texte du document : {d / doc} (fichier Markdown : lis-le directement)."
-    elif feuille_en_images(d, doc):
-        source = (f"Ce document est scanné : lis ses pages en image avec l'outil Read sur le PDF {d / doc} (paramètre pages, par exemple « 1-4 », 20 pages au plus par lecture).")
-    else:
-        source = f"Texte du document : {extraits(d, doc)} (lis sommaire.md, puis les parties). Ne lis JAMAIS de PDF."
-    sortie = sortie_traduction(d, doc)
-    return (f"Traduis en anglais le document « {Path(doc).stem} » de « {m} ».\n{source}\n"
-            f"Écris UNIQUEMENT le fichier {sortie}, en Markdown : mêmes titres, listes, tableaux et ordre que l'original, formules en LaTeX entre $…$ ou $$…$$ inchangées, "
-            "une ligne « [[page N]] » seule au début de chaque page si le texte source en a. Traduis tout, sans résumer ni ajouter ; garde tels quels les noms propres, le code et les termes déjà en anglais. "
-            "Si le document est long, écris le fichier par morceaux (Write, puis Edit pour ajouter la suite).\n"
-            "Pour finir : seulement « Traduction prête. »")
-
-
 def feuille_en_images(d: Path, feuille: str) -> bool:
     """Vrai si le texte extrait d'un PDF est vide (feuille scannée) : toutes les pages sont « pas de texte lisible »."""
     if not feuille.lower().endswith(".pdf"):

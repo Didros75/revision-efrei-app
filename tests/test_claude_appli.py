@@ -106,15 +106,6 @@ class Generer(unittest.TestCase):
         self.assertIn("Cours B - Document entier.json", t)
 
 
-class Traduction(unittest.TestCase):
-    def test_consigne_et_sortie(self):
-        from pathlib import Path
-        d = Path("X")
-        self.assertEqual(c.sortie_traduction(d, "Cours/TD 1.pdf"), d / "Mes cours" / "TD 1 - English.md")
-        self.assertIn("en anglais", c.consigne_traduction(d, "Maths", "Notes.md"))
-        self.assertIn("Notes.md", c.consigne_traduction(d, "Maths", "Notes.md"))
-
-
 class CorrectionScannee(unittest.TestCase):
     def test_feuille_scannee_lue_en_image(self):
         import tempfile

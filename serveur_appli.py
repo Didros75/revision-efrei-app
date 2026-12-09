@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).with_name("scripts")))
 import site_revision  # noqa: E402  (même lecture des dossiers que le site public)
 import claude_appli  # noqa: E402
 import gemini_appli  # noqa: E402
+import traduction  # noqa: E402
 import sources_appli  # noqa: E402
 
 APP = Path(__file__).with_name("app")
@@ -549,16 +550,19 @@ def corriger(d: Path, m: str, feuille: str):
     return 200, {"ok": True, "tache": claude_appli.lancer("correction", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
 
 
-def traduire(d: Path, m: str, doc: str):
-    """« Traduire en anglais » (menu ⋯ d'un document) : Claude écrit Mes cours/<doc> - English.md."""
-    f = (d / doc).resolve()
-    if not (doc and f.is_relative_to(d.resolve()) and f.is_file() and f.suffix.lower() in (*site_revision.DOCS, ".md")
-            and not any(x.startswith("_") for x in f.relative_to(d.resolve()).parts)):
-        return 400, {"ok": False, "erreur": "document introuvable"}
-    doc = f.relative_to(d.resolve()).as_posix()
-    if f.suffix.lower() != ".md" and not (claude_appli.extraits(d, doc) / "sommaire.md").exists():  # texte pas encore extrait : 0 token
-        subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
-    return 200, {"ok": True, "tache": claude_appli.lancer("traduction", claude_appli.consigne_traduction(d, m, doc), claude_appli.contexte_cours(m, d, [], {}), d, None, None)}
+def traduire_texte(h):
+    """POST /api/traduire {texte, vers: "en"|"fr"} : le texte traduit (Gemini), rien n'est écrit dans les cours."""
+    try:
+        corps = lire_json(h, 400_000)
+        texte, vers = str(corps["texte"]), str(corps["vers"])
+        if vers not in traduction.LANGUES:
+            raise ValueError("langue")
+    except (ValueError, KeyError, TypeError):
+        return 400, {"ok": False, "erreur": "demande illisible"}
+    try:
+        return 200, {"ok": True, "texte": traduction.traduire(texte, vers)}
+    except gemini_appli.ErreurGemini as e:
+        return 502, {"ok": False, "erreur": str(e)}
 
 
 def lire_json(h, limite=100_000):
@@ -600,11 +604,6 @@ def route_claude(h, chemin: str, racine: Path):
     if chemin == "/api/claude/corriger" and h.command == "POST":
         try:
             return corriger(d, m, str(lire_json(h, 5000)["fichier"]))
-        except (ValueError, KeyError, TypeError):
-            return 400, {"ok": False, "erreur": "demande illisible"}
-    if chemin == "/api/claude/traduire" and h.command == "POST":
-        try:
-            return traduire(d, m, str(lire_json(h, 5000)["fichier"]))
         except (ValueError, KeyError, TypeError):
             return 400, {"ok": False, "erreur": "demande illisible"}
     if chemin == "/api/claude/generer" and h.command == "POST":
@@ -1330,6 +1329,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/site", "/api/appli", "/api/dossier", "/api/publier", "/api/mise-a-jour", "/api/desinstaller", "/api/prive"):
         code, rep = gestion(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin == "/api/traduire" and h.command == "POST":
+        code, rep = traduire_texte(h)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)

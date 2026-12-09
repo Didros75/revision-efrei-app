@@ -2516,25 +2516,46 @@
     }
     return html + boutonArchiver(m.chemin + '/' + d.chemin, d.titre, '#/m/' + m.id);
   }
-  // « Traduire en anglais » (menu ⋯) : Claude écrit « <document> - English » dans Mes cours.
-  function boutonTraduire(chemin) {
-    return APPLI_PC && chemin ? '<button class="bouton second" data-traduire="' + esc(chemin) + '">Traduire en anglais</button>' : '';
+  // « Traduire en anglais » (menu ⋯) : le texte affiché est traduit par Gemini (rien n'est écrit dans les cours) ; le même bouton remet l'original sans retraduire.
+  // Mode International (Réglages) : les textes s'ouvrent directement en anglais.
+  var MODE_INT = false;
+  function boutonTraduire(ok) {
+    return APPLI_PC && ok ? '<button class="bouton second" data-traduire>Traduire en anglais</button>' : '';
+  }
+  function estAnglais(t) {
+    var mots = (String(t).toLowerCase().match(/[a-zàâçéèêëîïôûùüœ']+/g) || []), en = 0;
+    mots.forEach(function (w) { if (w === 'the' || w === 'and' || w === 'of' || w === 'to' || w === 'is' || w === 'that') en++; });
+    return mots.length > 20 && en / mots.length > 0.04;
+  }
+  // art : l'article affiché ; md : son texte ; rend(md) : le HTML ; apres() : schémas, flèches… à refaire après chaque affichage.
+  function preparerTraduction(art, md, rend, apres) {
+    if (!APPLI_PC || !art) return;
+    art._tr = { md: md, rend: rend, apres: apres || function () {}, traduit: null, en: false };
+    if (MODE_INT && !estAnglais(md)) basculerTraduction(art, vue.querySelector('[data-traduire]'));
+  }
+  function basculerTraduction(art, bouton) {
+    var t = art._tr;
+    function afficher(en) {
+      t.en = en;
+      art.innerHTML = t.rend(en ? t.traduit : t.md);
+      t.apres();
+      if (bouton) { bouton.textContent = en ? 'Afficher l’original' : 'Traduire en anglais'; bouton.disabled = false; }
+    }
+    if (t.en) return afficher(false);
+    if (t.traduit) return afficher(true);
+    if (estAnglais(t.md)) { if (bouton) bouton.textContent = 'Déjà en anglais'; return; }
+    if (bouton) { bouton.disabled = true; bouton.textContent = 'Traduction en cours…'; }
+    posterJson('/api/traduire', { texte: t.md, vers: 'en' }).then(function (j) { t.traduit = j.texte; afficher(true); })
+      .catch(function (err) {
+        if (bouton) { bouton.disabled = false; bouton.textContent = 'Traduire en anglais'; }
+        bandeauClaude('<strong>Traduction impossible</strong><br>' + esc(err.message), 8000);
+      });
   }
   vue.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-traduire]');
-    var m = b && matiere(morceaux()[1]);
-    if (!m) return;
-    b.disabled = true;
-    bandeauClaude('<strong>Traduction en cours…</strong><br>Elle apparaîtra dans Mes cours.', 6000);
-    posterJson('/api/claude/traduire?m=' + encodeURIComponent(m.chemin), { fichier: b.dataset.traduire }).then(function (j) {
-      return suivreTache(j.tache, function (ev) {
-        if (ev.type === 'erreur') { b.disabled = false; bandeauClaude('<strong>Traduction impossible</strong><br>' + esc(ev.texte), 8000); }
-        else if (ev.type === 'fin') {
-          b.disabled = false;
-          if (ev.etat === 'fini') { bandeauClaude('<strong>Traduction prête</strong><br>Dans Mes cours : « … - English ».', 8000); rechargerDonnees(); }
-        }
-      });
-    }).catch(function (err) { b.disabled = false; bandeauClaude('<strong>Pas lancée</strong><br>' + esc(err.message), 8000); });
+    if (!b) return;
+    var art = vue.querySelector('article.contenu');
+    if (art && art._tr) basculerTraduction(art, b);
   });
   function boutonArchiver(chemin, nom, retour, classe, texte) {
     if (!APPLI_PC) return '';
@@ -2668,13 +2689,15 @@
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
       vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') +
-        menuDoc([d.fichier || !aTexte ? '' : '<button id="imprimer-doc">Imprimer en PDF</button>', outilsDoc(m, genre, i), boutonTraduire(d.chemin), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+        menuDoc([d.fichier || !aTexte ? '' : '<button id="imprimer-doc">Imprimer en PDF</button>', outilsDoc(m, genre, i), aTexte ? boutonTraduire(true) : '', boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
         (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + (d.genere ? '<p><span class="pastille">générée</span> par Claude : vérifie-la avec le cours.</p>' : ''));
       brancherCorrection(m);
       var bi = document.getElementById('imprimer-doc');
       if (bi) bi.onclick = function () { bi.closest('details').open = false; imprimer(vue.querySelector('article.contenu')); };
       diagrammes(vue);
       lierNotions(vue.querySelector('article.contenu'), m);
+      var artT = vue.querySelector('article.contenu');
+      if (aTexte && artT) preparerTraduction(artT, d.md, function (t) { return lierRefs(rendre(t), m); }, function () { diagrammes(artT); lierNotions(artT, m); });
       var bc = document.getElementById('voir-corrige');
       if (bc) bc.onclick = function () {
         var art = document.getElementById('corrige');
@@ -2686,7 +2709,7 @@
     }
     vue.innerHTML = '<div class="colonne">' +
       '<div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + menuDoc([outilsDoc(m, genre, i), boutonTraduire(d.chemin), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + menuDoc([outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div>' +
       (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
@@ -2708,7 +2731,7 @@
     entete(c.titre, true);
     boutonClaude(m, c, c.titre);
     vue.innerHTML = '<div class="colonne"><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      menuDoc([boutonTraduire(c.chemin), boutonCorbeille([c.chemin], c.titre), casePrive(m, c.chemin), boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id)]) + '</div>' +
+      menuDoc([boutonCorbeille([c.chemin], c.titre), casePrive(m, c.chemin), boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id)]) + '</div>' +
       '<div id="notions-cours" class="notions-cours" hidden></div><div id="doc" class="pdf"></div></div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, c.fichier, c.fichier, page || 0);
@@ -3042,7 +3065,7 @@
       if (v && !v[2]) menu.push('<button id="garder-version" data-ia="' + v[0] + '" title="Celle que Claude lit pour les fiches, corrections…">Utiliser la version ' + v[0] + '</button>');
     }
     if (versions.length) menu.push('<button id="masquer-trans">' + (masquerTranscription ? 'Afficher la transcription' : 'Masquer la transcription') + '</button>');
-    menu.push(outilsDoc(m, 'mesCours', k), boutonCorbeille(fichiersDoc('mesCours', d), d.titre, true));
+    menu.push(outilsDoc(m, 'mesCours', k), d.manuscrit && v ? boutonTraduire(true) : '', boutonCorbeille(fichiersDoc('mesCours', d), d.titre, true));
     var choixVersion = v && versions.length > 1 ? '<span class="segment mini">' + versions.map(function (x) {
       return '<button data-version="' + x[0] + '"' + (x === v ? ' class="actif"' : '') + '>' + x[0] + '</button>';
     }).join('') + '</span>' : '';
@@ -3062,6 +3085,8 @@
     hauteurScinde();
     diagrammes(vue);
     dessinerFleches(vue.querySelector(".volet.fiche .contenu"));
+    var artM = vue.querySelector('.volet.fiche .contenu');
+    preparerTraduction(artM, v[1], function (t) { return lierRefs(rendre(reperes(t)), m); }, function () { diagrammes(artM); dessinerFleches(artM); });
     var gauche = vue.querySelector('.volet.fiche'), droite = vue.querySelector('.volet.cours'), boite = droite.querySelector('.pdf');
     afficherPdf(boite, d.original, d.original);
     synchroniser(gauche, droite);
@@ -3833,10 +3858,11 @@
     fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) {
       z.innerHTML = '<p>' + (k.connecte ? 'Claude est connecté à ton compte (chat, fiches, QCM, transcriptions si tu le choisis).' : 'Claude n’est pas connecté.') + '</p>' +
         '<div class="boutons"><button class="bouton second" id="reg-claude-co">' + (k.connecte ? 'Changer de compte' : 'Me connecter à Claude') + '</button></div><p class="info" id="reg-claude-msg"></p>' +
-        '<label class="case"><input type="checkbox" id="reg-anglais"> International : Claude répond et écrit tout en anglais</label>';
+        '<label class="case"><input type="checkbox" id="reg-anglais"> International : Claude répond en anglais et les textes s’affichent traduits en anglais</label>';
       var ang = document.getElementById('reg-anglais');
       fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (c) { ang.checked = !!c.anglais; });
       ang.onchange = function () {
+        MODE_INT = ang.checked;
         fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anglais: ang.checked }) })
           .catch(function () { ang.checked = !ang.checked; });
       };
@@ -4258,7 +4284,8 @@
   });
   if (APPLI_PC) {
     vue.innerHTML = '<p class="info centre">Lecture de tes dossiers de cours…</p>';
-    fetch('/api/donnees').then(function (r) { return r.json(); }).then(function (j) {
+    fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (c) { MODE_INT = !!c.anglais; }).catch(function () {})
+    .then(function () { return fetch('/api/donnees'); }).then(function (r) { return r.json(); }).then(function (j) {
       if (j.ok === false) throw new Error(j.erreur);
       D = j;
       preparerArchives();
