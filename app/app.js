@@ -183,7 +183,7 @@
 
   // ---------- références « [cours.pdf, p. 12] » : cliquables, ouvrent le cours à la page ----------
   // « p. 12 », « p. 12-14 », « p. 17, 26 » : le lien ouvre la première page citée.
-  var RE_REF = /\[([^\[\]<>]{2,160}?),\s*(?:p\.|pp\.|pages?|diapos?|slides?|sections?)\s*(\d+)((?:\s*(?:[-–,]|et)\s*\d+)*)\]/gi;
+  var RE_REF = /\[([^\[\]<>]{2,160}?),\s*(?:p\.|pp\.|pages?|diapos?|slides?|sections?)\s*(\d+)((?:\s*(?:[-–,]|et)\s*\d+)*)[^\[\]<>]{0,80}\]/gi;  // texte en plus après la page (« et tableau Hofstede ») : ignoré
   function cleNom(t) { return sansAccent(String(t).replace(/&amp;/g, '&')).replace(/\.(pdf|pptx?|docx?)$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
   function trouverCours(m, nom) {
     var n = cleNom(nom), l = m.cours || [];
