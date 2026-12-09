@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -128,7 +129,11 @@ def pousser_prive(prive: Path, adresse: str, lancer=run) -> tuple[bool, str]:
         return False, s
     lancer(["git", "branch", "-D", BRANCHE], cwd=prive)
     lancer(["git", "branch", "-m", BRANCHE], cwd=prive)
-    ok, s = lancer(["git", "push", adresse, f"{BRANCHE}:refs/heads/{BRANCHE}", "--force"], cwd=prive, timeout=900)
+    for essai in range(4):  # « cannot lock ref » : GitHub traitait encore un envoi précédent ; on attend et on réessaie
+        ok, s = lancer(["git", "push", adresse, f"{BRANCHE}:refs/heads/{BRANCHE}", "--force"], cwd=prive, timeout=900)
+        if ok or "cannot lock ref" not in s or essai == 3:
+            break
+        time.sleep(5 * (essai + 1))
     return ok, "" if ok else "Envoi des cours impossible : " + s[-250:]
 
 
