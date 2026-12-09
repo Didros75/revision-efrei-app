@@ -243,8 +243,40 @@
   // Écran partagé : la fiche d'un côté, le cours de l'autre (côte à côte sur ordinateur, l'un sous l'autre sur téléphone).
   function hauteurScinde() {
     var sc = vue.querySelector('.scinde');
-    if (sc) sc.style.height = (window.innerHeight - document.getElementById('haut').offsetHeight) + 'px';
+    if (!sc) return;
+    sc.style.height = (window.innerHeight - document.getElementById('haut').offsetHeight) + 'px';
+    if (!sc.querySelector(':scope > .separateur')) {
+      var part = lire('revisions-part-' + (etroit() ? 'v' : 'h'), '');
+      if (part) sc.style.setProperty('--part', part);
+      sc.insertAdjacentHTML('beforeend', '<div class="separateur" role="separator" aria-label="Changer la taille des deux côtés (tirer)" title="Tire pour changer la taille"></div>');
+    }
   }
+  function etroit() { return window.matchMedia('(max-width: 899px)').matches; }
+  // Tirer la poignée du milieu : la part du premier côté est gardée (une pour l'écran large, une pour le téléphone).
+  vue.addEventListener('pointerdown', function (e) {
+    var h = e.target.closest && e.target.closest('.separateur');
+    if (!h) return;
+    e.preventDefault();
+    var sc = h.parentElement, v = etroit();
+    h.setPointerCapture(e.pointerId);
+    h.classList.add('tire');
+    document.body.classList.add('separation-en-cours');
+    function bouger(ev) {
+      var r = sc.getBoundingClientRect(), f = v ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width;
+      sc.style.setProperty('--part', Math.round(Math.min(0.8, Math.max(0.2, f)) * 1000) / 10 + '%');
+    }
+    function fin() {
+      h.removeEventListener('pointermove', bouger);
+      h.removeEventListener('pointerup', fin);
+      h.removeEventListener('pointercancel', fin);
+      h.classList.remove('tire');
+      document.body.classList.remove('separation-en-cours');
+      ecrire('revisions-part-' + (v ? 'v' : 'h'), sc.style.getPropertyValue('--part'));
+    }
+    h.addEventListener('pointermove', bouger);
+    h.addEventListener('pointerup', fin);
+    h.addEventListener('pointercancel', fin);
+  });
   window.addEventListener('resize', hauteurScinde);
   function zone() { return vue.querySelector('.volet.fiche') || vue; }
   function scinder(m, k, page, g) {

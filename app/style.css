@@ -224,7 +224,12 @@ textarea.chercher { resize: vertical; }
 /* Références cliquables et écran partagé */
 a.ref { color: var(--accent); text-decoration: underline dotted; cursor: pointer; white-space: nowrap; }
 body.en-scinde main { max-width: none; padding: 0; }
-.scinde { display: grid; grid-template-columns: 1fr 1fr; }
+.scinde { display: grid; grid-template-columns: var(--part, 50%) 1fr; position: relative; }
+/* Poignée au milieu : on la tire pour changer la part de chaque côté */
+.separateur { position: absolute; z-index: 6; top: 0; bottom: 0; left: var(--part, 50%); width: 16px; transform: translateX(-50%); cursor: col-resize; touch-action: none; display: flex; align-items: center; justify-content: center; }
+.separateur::after { content: ''; width: 4px; height: 56px; max-height: 40%; border-radius: 4px; background: var(--trait); transition: background .15s; }
+.separateur:hover::after, .separateur.tire::after { background: var(--accent, #4ec3a4); }
+body.separation-en-cours { user-select: none; cursor: col-resize; }
 .volet { overflow-y: auto; padding: 14px 18px 30px; min-height: 0; }
 .volet.cours { border-left: 1px solid var(--trait); background: var(--papier); padding-top: 0; }
 .barre-volet { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 8px 0; background: var(--papier); font-size: .9em; }
@@ -263,7 +268,10 @@ dialog h2 { margin: 0 0 12px; font-size: 1.1em; }
   header h1 { font-size: 18px; }
   main { padding: 14px 14px 40px; }
   .onglets { margin: -14px -14px 14px; padding: 0 10px; }
-  .scinde { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .scinde { grid-template-columns: 1fr; grid-template-rows: var(--part, 50%) 1fr; }
+  .separateur { top: var(--part, 50%); bottom: auto; left: 0; right: 0; width: auto; height: 22px; transform: translateY(-50%); cursor: row-resize; }
+  .separateur::after { width: 56px; height: 4px; max-width: 40%; max-height: none; }
+  body.separation-en-cours { cursor: row-resize; }
   .volet.cours { border-left: 0; border-top: 1px solid var(--trait); }
   .chap > summary .meta { display: none; }
 }
