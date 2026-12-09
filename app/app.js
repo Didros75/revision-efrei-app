@@ -2507,6 +2507,26 @@
     }
     return html + boutonArchiver(m.chemin + '/' + d.chemin, d.titre, '#/m/' + m.id);
   }
+  // « Traduire en anglais » (menu ⋯) : Claude écrit « <document> - English » dans Mes cours.
+  function boutonTraduire(chemin) {
+    return APPLI_PC && chemin ? '<button class="bouton second" data-traduire="' + esc(chemin) + '">Traduire en anglais</button>' : '';
+  }
+  vue.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-traduire]');
+    var m = b && matiere(morceaux()[1]);
+    if (!m) return;
+    b.disabled = true;
+    bandeauClaude('<strong>Traduction en cours…</strong><br>Elle apparaîtra dans Mes cours.', 6000);
+    posterJson('/api/claude/traduire?m=' + encodeURIComponent(m.chemin), { fichier: b.dataset.traduire }).then(function (j) {
+      return suivreTache(j.tache, function (ev) {
+        if (ev.type === 'erreur') { b.disabled = false; bandeauClaude('<strong>Traduction impossible</strong><br>' + esc(ev.texte), 8000); }
+        else if (ev.type === 'fin') {
+          b.disabled = false;
+          if (ev.etat === 'fini') { bandeauClaude('<strong>Traduction prête</strong><br>Dans Mes cours : « … - English ».', 8000); rechargerDonnees(); }
+        }
+      });
+    }).catch(function (err) { b.disabled = false; bandeauClaude('<strong>Pas lancée</strong><br>' + esc(err.message), 8000); });
+  });
   function boutonArchiver(chemin, nom, retour, classe, texte) {
     if (!APPLI_PC) return '';
     var dedans = archive(chemin), entree = (D.archives || []).filter(function (x) { return chemin === x || chemin.indexOf(x + '/') === 0; })[0];
@@ -2645,7 +2665,7 @@
     }
     vue.innerHTML = '<div class="colonne">' +
       '<div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + menuDoc([outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + menuDoc([outilsDoc(m, genre, i), boutonTraduire(d.chemin), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div>' +
       (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
@@ -2667,7 +2687,7 @@
     entete(c.titre, true);
     boutonClaude(m, c, c.titre);
     vue.innerHTML = '<div class="colonne"><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      boutonCorbeille([c.chemin], c.titre) + casePrive(m, c.chemin) + boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id) + '</div>' +
+      menuDoc([boutonTraduire(c.chemin), boutonCorbeille([c.chemin], c.titre), casePrive(m, c.chemin), boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id)]) + '</div>' +
       '<div id="notions-cours" class="notions-cours" hidden></div><div id="doc" class="pdf"></div></div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, c.fichier, c.fichier, page || 0);
@@ -3791,7 +3811,14 @@
     if (!z) return;
     fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) {
       z.innerHTML = '<p>' + (k.connecte ? 'Claude est connecté à ton compte (chat, fiches, QCM, transcriptions si tu le choisis).' : 'Claude n’est pas connecté.') + '</p>' +
-        '<div class="boutons"><button class="bouton second" id="reg-claude-co">' + (k.connecte ? 'Changer de compte' : 'Me connecter à Claude') + '</button></div><p class="info" id="reg-claude-msg"></p>';
+        '<div class="boutons"><button class="bouton second" id="reg-claude-co">' + (k.connecte ? 'Changer de compte' : 'Me connecter à Claude') + '</button></div><p class="info" id="reg-claude-msg"></p>' +
+        '<label class="case"><input type="checkbox" id="reg-anglais"> International : Claude répond et écrit tout en anglais</label>';
+      var ang = document.getElementById('reg-anglais');
+      fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (c) { ang.checked = !!c.anglais; });
+      ang.onchange = function () {
+        fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anglais: ang.checked }) })
+          .catch(function () { ang.checked = !ang.checked; });
+      };
       document.getElementById('reg-claude-co').onclick = function () {
         fetch('/api/claude/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function () {
           document.getElementById('reg-claude-msg').textContent = 'Une fenêtre s’ouvre : connecte-toi dans le navigateur, puis reviens ici et rouvre Réglages.';

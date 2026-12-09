@@ -549,6 +549,18 @@ def corriger(d: Path, m: str, feuille: str):
     return 200, {"ok": True, "tache": claude_appli.lancer("correction", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
 
 
+def traduire(d: Path, m: str, doc: str):
+    """« Traduire en anglais » (menu ⋯ d'un document) : Claude écrit Mes cours/<doc> - English.md."""
+    f = (d / doc).resolve()
+    if not (doc and f.is_relative_to(d.resolve()) and f.is_file() and f.suffix.lower() in (*site_revision.DOCS, ".md")
+            and not any(x.startswith("_") for x in f.relative_to(d.resolve()).parts)):
+        return 400, {"ok": False, "erreur": "document introuvable"}
+    doc = f.relative_to(d.resolve()).as_posix()
+    if f.suffix.lower() != ".md" and not (claude_appli.extraits(d, doc) / "sommaire.md").exists():  # texte pas encore extrait : 0 token
+        subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
+    return 200, {"ok": True, "tache": claude_appli.lancer("traduction", claude_appli.consigne_traduction(d, m, doc), claude_appli.contexte_cours(m, d, [], {}), d, None, None)}
+
+
 def lire_json(h, limite=100_000):
     taille = int(h.headers.get("Content-Length") or 0)
     if not 0 < taille <= limite:
@@ -588,6 +600,11 @@ def route_claude(h, chemin: str, racine: Path):
     if chemin == "/api/claude/corriger" and h.command == "POST":
         try:
             return corriger(d, m, str(lire_json(h, 5000)["fichier"]))
+        except (ValueError, KeyError, TypeError):
+            return 400, {"ok": False, "erreur": "demande illisible"}
+    if chemin == "/api/claude/traduire" and h.command == "POST":
+        try:
+            return traduire(d, m, str(lire_json(h, 5000)["fichier"]))
         except (ValueError, KeyError, TypeError):
             return 400, {"ok": False, "erreur": "demande illisible"}
     if chemin == "/api/claude/generer" and h.command == "POST":
@@ -1041,7 +1058,7 @@ def dossier_cours(h, racine: Path):
     POST {racine} : le garder (le dossier qui contient les années P1, P2…), puis relancer le serveur."""
     if h.command != "POST":
         return 200, {"racine": str(racine), "defaut": str(claude_appli.RACINE_DEFAUT), "force": bool(os.environ.get("MYSTUDIES_RACINE")),
-                      "prenom": claude_appli.prenom()}
+                      "prenom": claude_appli.prenom(), "anglais": claude_appli.en_anglais()}
     try:
         corps = lire_json(h, 5000)
     except ValueError:
@@ -1055,6 +1072,10 @@ def dossier_cours(h, racine: Path):
         except (OSError, subprocess.TimeoutExpired):
             return 500, {"ok": False, "erreur": "la fenêtre de choix n'a pas pu s'ouvrir : colle le chemin à la main"}
         return 200, {"ok": True, "chemin": str(Path(r.stdout.strip())) if r.stdout.strip() else ""}
+    if "anglais" in corps:
+        claude_appli.DOSSIER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        ecrire_json(claude_appli.DOSSIER_CONFIG, {**claude_appli.reglages(), "anglais": bool(corps["anglais"])})
+        return 200, {"ok": True, "anglais": bool(corps["anglais"])}
     if "prenom" in corps:
         p = str(corps["prenom"] or "").strip()
         if len(p) > 40 or any(c in p for c in "<>\"\\/"):

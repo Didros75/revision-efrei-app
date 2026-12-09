@@ -36,6 +36,10 @@ def prenom() -> str:
     return str(reglages().get("prenom") or "").strip()[:40]
 
 
+def en_anglais() -> bool:
+    return reglages().get("anglais") is True
+
+
 def lire_racine() -> Path:
     if os.environ.get("MYSTUDIES_RACINE"):
         return Path(os.environ["MYSTUDIES_RACINE"])
@@ -266,6 +270,8 @@ def resume_outil(nom: str, entree: dict) -> str:
 
 def lancer(action: str, prompt: str, contexte: str, cwd: Path, session: str | None, fin=None) -> str:
     """Démarre une tâche Claude en arrière-plan ; renvoie son id. fin(tache) est appelé à la fin (ex. enregistrer la conversation)."""
+    if en_anglais():  # réglage « Claude répond en anglais »
+        contexte += "\n\nRéglage de l'élève : réponds et écris TOUT en anglais (messages du chat, fiches, résumés, QCM, corrections…), même si la demande ou le cours est en français."
     tid = uuid.uuid4().hex[:12]
     t = {"id": tid, "action": action, "etat": "en-cours", "evenements": [], "texte": "", "session": session, "debut": time.time()}
     _taches[tid] = t
@@ -527,6 +533,26 @@ def extraits(d: Path, rel: str) -> Path:
 
 def sortie_correction(d: Path, feuille: str) -> Path:
     return d / "Corrections" / (propre(Path(feuille).stem) + " - correction générée.md")
+
+
+def sortie_traduction(d: Path, doc: str) -> Path:
+    return d / "Mes cours" / (propre(Path(doc).stem) + " - English.md")
+
+
+def consigne_traduction(d: Path, m: str, doc: str) -> str:
+    """Traduction en anglais d'un document, écrite dans Mes cours (elle s'y affiche comme une note)."""
+    if doc.lower().endswith(".md"):
+        source = f"Texte du document : {d / doc} (fichier Markdown : lis-le directement)."
+    elif feuille_en_images(d, doc):
+        source = (f"Ce document est scanné : lis ses pages en image avec l'outil Read sur le PDF {d / doc} (paramètre pages, par exemple « 1-4 », 20 pages au plus par lecture).")
+    else:
+        source = f"Texte du document : {extraits(d, doc)} (lis sommaire.md, puis les parties). Ne lis JAMAIS de PDF."
+    sortie = sortie_traduction(d, doc)
+    return (f"Traduis en anglais le document « {Path(doc).stem} » de « {m} ».\n{source}\n"
+            f"Écris UNIQUEMENT le fichier {sortie}, en Markdown : mêmes titres, listes, tableaux et ordre que l'original, formules en LaTeX entre $…$ ou $$…$$ inchangées, "
+            "une ligne « [[page N]] » seule au début de chaque page si le texte source en a. Traduis tout, sans résumer ni ajouter ; garde tels quels les noms propres, le code et les termes déjà en anglais. "
+            "Si le document est long, écris le fichier par morceaux (Write, puis Edit pour ajouter la suite).\n"
+            "Pour finir : seulement « Traduction prête. »")
 
 
 def feuille_en_images(d: Path, feuille: str) -> bool:
