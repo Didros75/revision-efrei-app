@@ -1246,8 +1246,10 @@
   function demarrerPrive() {
     if (!BOITE || !lire(CLE_JETON, '')) {
       vue.innerHTML = '<div class="contenu"><h2>Ces cours sont privés</h2><p>Sur ton PC, ouvre <strong>Réglages → Téléphone</strong>, crée le jeton et clique sur « Afficher le QR code », puis scanne-le avec ce téléphone.</p>' +
-        '<p class="info">Ou colle ici le jeton :</p><div class="champs-ligne"><input type="text" id="prive-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…">' +
-        '<button class="bouton second" id="prive-ok">Ouvrir mes cours</button></div>' +
+        '<form id="prive-form" autocomplete="on"><p class="info">Ou colle ici le jeton (le téléphone peut te proposer de l’enregistrer dans ton trousseau : accepte, il le remplira la prochaine fois) :</p>' +
+        '<input type="text" name="username" value="MyStudies" autocomplete="username" aria-hidden="true" tabindex="-1" style="position:absolute;opacity:0;height:0;width:0;border:0;padding:0">' +
+        '<div class="champs-ligne"><input type="password" id="prive-jeton" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" aria-label="Jeton GitHub">' +
+        '<button type="submit" class="bouton second" id="prive-ok">Ouvrir mes cours</button></div></form>' +
         '<div class="boutons"><button class="bouton second" id="prive-coller">Coller le jeton</button></div><p class="info" id="prive-msg">Tu viens de l’icône de l’écran d’accueil ? Ouvre d’abord le site dans Safari : Réglages → « Copier le jeton ». Reviens ici et touche « Coller le jeton ».</p></div>';
       document.getElementById('prive-coller').onclick = function () {
         var msg = document.getElementById('prive-msg');
@@ -1258,7 +1260,8 @@
           demarrerPrive();
         }).catch(function () { msg.textContent = 'Collage refusé : touche le champ ci-dessus, « Coller », puis « Ouvrir mes cours ».'; });
       };
-      document.getElementById('prive-ok').onclick = function () {
+      document.getElementById('prive-form').onsubmit = function (e) {
+        e.preventDefault();
         var v = document.getElementById('prive-jeton').value.trim();
         if (!v) return;
         ecrire(CLE_JETON, v);
