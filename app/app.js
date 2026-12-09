@@ -2638,9 +2638,10 @@
       return;
     }
     vue.innerHTML = '<div class="colonne">' +
-      (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
-      '<div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
+      '<div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
       (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + menuDoc([outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+      (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
+      '<div id="doc" class="pdf"></div>' +
       (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, d.fichier, d.fichier);
@@ -2659,8 +2660,9 @@
     if (!c) return aller('#/m/' + m.id + '/cours');
     entete(c.titre, true);
     boutonClaude(m, c, c.titre);
-    vue.innerHTML = '<div class="colonne"><div id="notions-cours" class="notions-cours" hidden></div><div id="doc" class="pdf"></div><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      boutonCorbeille([c.chemin], c.titre) + casePrive(m, c.chemin) + boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id) + '</div></div>';
+    vue.innerHTML = '<div class="colonne"><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
+      boutonCorbeille([c.chemin], c.titre) + casePrive(m, c.chemin) + boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id) + '</div>' +
+      '<div id="notions-cours" class="notions-cours" hidden></div><div id="doc" class="pdf"></div></div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, c.fichier, c.fichier, page || 0);
     notionsDuCours(m, k, boite, page || 1);
@@ -2828,11 +2830,6 @@
   function brancherGenererCorrection(m) {
     var b = document.getElementById('generer-correction'), z = document.getElementById('gen-correction');
     if (!b) return;
-    fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (j) {
-      var e = (j.estimations || {}).correction;
-      if (e && !b.disabled) b.title = texteCout(e);
-      if (e && !b.disabled) z.textContent = texteCout(e);
-    }).catch(function () {});
     b.onclick = function () {
       b.disabled = true;
       z.innerHTML = barreAvance({ titre: 'la correction' });
@@ -3833,7 +3830,6 @@
       })();
     });
   }
-  function texteCout(pct) { return pct >= 0.5 ? '≈ ' + (pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct)) + ' % de la limite 5 h' : ''; }
   function ouvrirClaude() {
     panneau.hidden = false;
     document.body.classList.add('avec-claude');
@@ -3885,7 +3881,7 @@
   function bulle(role, texte, cout) {
     var d = document.createElement('div');
     d.className = 'pc-msg ' + role;
-    d.innerHTML = role === 'moi' ? esc(texte).replace(/\n/g, '<br>') : '<div class="contenu-claude">' + lierRefs(rendre(texte), pc.m) + '</div>' + (cout ? '<p class="pc-cout">' + texteCout(cout) + '</p>' : '');
+    d.innerHTML = role === 'moi' ? esc(texte).replace(/\n/g, '<br>') : '<div class="contenu-claude">' + lierRefs(rendre(texte), pc.m) + '</div>';
     pcMessages.appendChild(d);
     if (role !== 'moi') diagrammes(d);
     pcMessages.scrollTop = pcMessages.scrollHeight;
@@ -3910,10 +3906,7 @@
       majInfo();
     });
   }
-  function majInfo() {
-    var e = pc.estimations['chat-long'];
-    pcInfo.textContent = pc.messages >= 12 && e ? 'Longue conversation : ' + texteCout(e) + ' par message' : '';
-  }
+  function majInfo() { pcInfo.textContent = ''; }
   function verifierConnexion() {
     fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (j) {
       pc.estimations = j.estimations || {};
@@ -3963,7 +3956,6 @@
           if (ev.type === 'texte') { accumule += (accumule ? '\n\n' : '') + ev.texte; corps.innerHTML = lierRefs(rendre(accumule), pc.m); diagrammes(corps); }
           else if (ev.type === 'outil' || ev.type === 'refus') outils.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(ev.texte) + '</li>');
           else if (ev.type === 'erreur') corps.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
-          else if (ev.type === 'fin' && ev.cout && pc.messages >= 12) rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + texteCout(ev.cout) + '</p>');
           pcMessages.scrollTop = pcMessages.scrollHeight;
         });
       })
@@ -4018,10 +4010,9 @@
         : type === 'ressource' ? '<input id="pa-demande" placeholder="Un schéma de quoi ? (ex. les sous-espaces, graphe de x² et de sa dérivée)">'
         : type === 'prof' ? selectOptions('pa-perimetre', [['tout', 'Apprendre tout le chapitre'], ['essentiel', 'Réviser l’essentiel'], ['partie', 'Une partie précise']], 'tout') +
           '<input id="pa-partie" placeholder="Laquelle ? (ex. base d’un espace vectoriel)" hidden>' : '';
-      var e = pc.estimations[type === 'prof' ? 'chat-long' : type];
       pcAction.hidden = false;
       pcAction.innerHTML = '<p><strong>' + ACTIONS[type] + '</strong></p>' + (opts ? '<div class="pa-options">' + opts + '</div>' : '') +
-        '<div class="pc-envoi"><span class="meta">' + (e ? texteCout(e) : 'Coût mesuré la première fois') + '</span>' +
+        '<div class="pc-envoi"><span class="meta"></span>' +
         '<span><button class="bouton second" id="pa-annuler">Annuler</button> <button class="bouton" id="pa-lancer">Lancer</button></span></div><p class="erreur" id="pa-erreur"></p>';
       document.querySelector('.pc-perimetre').open = true;
       document.getElementById('pa-annuler').onclick = function () { pcAction.hidden = true; };
@@ -4106,7 +4097,7 @@
           else if (ev.type === 'outil' || ev.type === 'refus') outils.insertAdjacentHTML('beforeend', '<li' + (ev.type === 'refus' ? ' class="erreur"' : '') + '>' + esc(ev.texte) + '</li>');
           else if (ev.type === 'erreur') zoneTexte.innerHTML = '<div class="bandeau urgent">' + esc(ev.texte) + '</div>';
           else if (ev.type === 'fin') {
-            rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + (ev.etat === 'fini' ? 'Prêt : il apparaît dans ' + (type === 'qcm' || type === 'de' ? 'Entraînements' : type === 'exos' ? 'Exercices' : 'Révisions') + '. ' : '') + texteCout(ev.cout || 0) + '</p>');
+            rep.insertAdjacentHTML('beforeend', '<p class="pc-cout">' + (ev.etat === 'fini' ? 'Prêt : il apparaît dans ' + (type === 'qcm' || type === 'de' ? 'Entraînements' : type === 'exos' ? 'Exercices' : 'Révisions') + '.' : '') + '</p>');
             if (ev.etat === 'fini' && type === 'ressource') montrerNouvellesRessources(mAvant, avant, rep);
             else if (ev.etat === 'fini') bandeauClaude('<strong>' + ACTIONS[type].replace('Créer', 'Prêt :') + '</strong>', 8000);
           }
