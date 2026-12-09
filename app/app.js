@@ -3813,7 +3813,14 @@
       q.addData(url + '#jeton=' + encodeURIComponent(jeton));
       q.make();
       zone.innerHTML = '<div class="qr">' + q.createSvgTag({ cellSize: 4, margin: 4, scalable: true }) + '</div>' +
-        '<p class="info">Scanne-le avec l’appareil photo du téléphone : le site s’ouvre et garde le jeton.</p>';
+        '<p class="info">Scanne-le avec l’appareil photo du téléphone : le site s’ouvre et garde le jeton.</p>' +
+        '<div class="boutons"><button class="bouton second" id="tel-lien">Copier le lien de connexion</button></div>' +
+        '<p class="info">Si le téléphone oublie le jeton : un raccourci « Ouvrir des URL » avec ce lien le remet à chaque ouverture (ne partage pas ce lien).</p>';
+      document.getElementById('tel-lien').onclick = function () {
+        var b = this;
+        (navigator.clipboard ? navigator.clipboard.writeText(url + '#jeton=' + encodeURIComponent(jeton)) : Promise.reject())
+          .then(function () { b.textContent = 'Lien copié'; }).catch(function () { b.textContent = 'Copie impossible'; });
+      };
     }).catch(function () { zone.innerHTML = '<p class="info">Le générateur de QR code n’a pas pu se charger.</p>'; });
   }
   // Raccourci iPhone : ajouter un événement depuis l'écran verrouillé. Le raccourci fait ce que fait le « + » du site : il dépose evenements/<id>.json dans la boîte privée.
