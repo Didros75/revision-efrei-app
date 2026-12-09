@@ -189,6 +189,12 @@
     var n = cleNom(nom), l = m.cours || [];
     for (var i = 0; i < l.length; i++) if (cleNom(l[i].nom) === n || cleNom(l[i].titre) === n) return i;
     for (var j = 0; j < l.length; j++) { var t = cleNom(l[j].titre); if (n.length > 4 && (t.indexOf(n) === 0 || n.indexOf(t) === 0)) return j; }
+    // « Chapter 2 », « chapitre 4 Movies » : le cours dont le nom contient « chapter 2 » (mot entier, pas « chapter 20 »)
+    var c = /chap(?:ter|itre)s?\s*(\d+)/.exec(n);
+    if (c) {
+      var re = new RegExp('(^| )chap(?:ter|itre)s? ' + c[1] + '( |$)');
+      for (var k = 0; k < l.length; k++) if (re.test(cleNom(l[k].nom)) ||re.test(cleNom(l[k].titre))) return k;
+    }
     return -1;
   }
   function trouverDoc(m, nom) {
