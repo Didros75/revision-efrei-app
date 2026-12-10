@@ -881,7 +881,8 @@ a.notion-ress:hover { color: var(--accent-texte); }
 :root[data-style="cahier"] body { background-image: linear-gradient(transparent 31px, var(--ligne) 31px); background-size: 100% 32px; }
 :root[data-style="cahier"] header h1 { font-family: var(--lecture); font-size: 24px; font-weight: 600; }
 :root[data-style="cahier"] main { --m-x: 52px; padding-left: calc(var(--m-x) + 26px);
-  background: linear-gradient(90deg, transparent var(--m-x), var(--marge) var(--m-x), var(--marge) calc(var(--m-x) + 2px), transparent calc(var(--m-x) + 2px)); }
+}
+:root[data-style="cahier"] body::before { content: ""; position: fixed; top: 0; bottom: 0; left: var(--marge-x, 52px); width: 2px; background: var(--marge); z-index: -1; pointer-events: none; }
 :root[data-style="cahier"] .onglets { margin-left: calc(-1 * (var(--m-x) + 26px)); padding-left: calc(var(--m-x) + 26px); gap: 6px; padding-top: 10px; }
 :root[data-style="cahier"] .onglets button { border-bottom: 0; border-top: 3px solid var(--int, var(--trait)); border-radius: 4px 4px 0 0; padding: 7px 14px 8px; }
 :root[data-style="cahier"] .onglets button:nth-child(6n+1) { --int: #e8a3a3; } :root[data-style="cahier"] .onglets button:nth-child(6n+2) { --int: #a9c4ea; }
@@ -913,6 +914,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 :root[data-style="cahier"] .pastille-couleur, :root[data-style="cahier"] #ajouter { border-radius: 50%; }
 :root[data-style="cahier"] #ajouter { box-shadow: inset 0 0 0 1.5px var(--accent-texte); color: var(--accent-texte); margin: 0 4px; }
 @media (max-width: 899px) {
+  :root[data-style="cahier"] { --marge-x: 10px; }
   :root[data-style="cahier"] main { --m-x: 10px; padding-left: 24px; }
   :root[data-style="cahier"] .onglets { margin-left: -24px; padding-left: 14px; }
   :root[data-style="cahier"] .chap[open] > .sous { margin-left: 0; padding: 0 12px; }

@@ -3237,11 +3237,13 @@
   function dialogueFormules(m, chemin) {
     var ok = function (d) { return d.chemin && /\.(pdf|docx|pptx|doc|ppt)$/i.test(d.chemin) && !docArchive(m, d.chemin); };
     var opt = function (d) { return '<option value="' + esc(d.chemin) + '"' + (d.chemin === chemin ? ' selected' : '') + '>' + esc(d.titre) + '</option>'; };
+    var chaps = chapitresDe(m).filter(function (c) { return c.parties.length; });
     var cours = m.cours.filter(ok), exos = (m.exercices || []).filter(function (e) { return ok(e) && !e.blanc && !e.genere; });
     var corps = document.getElementById('ajout-corps');
     document.querySelector('#fenetre-ajout h2').textContent = 'Fiche de formules';
-    if (!cours.length && !exos.length) { corps.innerHTML = '<p class="info">Aucun cours ni feuille d’exercices à lier dans cette matière.</p>'; fenetreAjout.showModal(); return; }
+    if (!chaps.length && !cours.length && !exos.length) { corps.innerHTML = '<p class="info">Aucun cours ni feuille d’exercices à lier dans cette matière.</p>'; fenetreAjout.showModal(); return; }
     corps.innerHTML = '<div class="formulaire"><label class="champ">Pour quel document ?<select id="fo-doc">' +
+      (chaps.length ? '<optgroup label="Chapitres (tout le chapitre)">' + chaps.map(function (c) { return '<option value="chap:' + esc(c.id) + '">' + esc(c.titre) + '</option>'; }).join('') + '</optgroup>' : '') +
       (cours.length ? '<optgroup label="Cours">' + cours.map(opt).join('') + '</optgroup>' : '') + (exos.length ? '<optgroup label="Feuilles d’exercices">' + exos.map(opt).join('') + '</optgroup>' : '') + '</select></label>' +
       '<p class="meta">Un tableau : formule, explication de chaque terme (avec les unités), exemple d’utilisation, page du cours. Pour une feuille d’exercices : les formules du cours et celles utilisées dans les exercices.</p>' +
       '<p class="erreur" id="fo-erreur"></p><div id="fo-suivi" class="meta"></div><div class="boutons"><button class="bouton" id="fo-ok">Créer la fiche</button></div></div>';
@@ -3250,7 +3252,11 @@
       var b = this, z = document.getElementById('fo-suivi');
       b.disabled = true;
       z.innerHTML = barreAvance({ titre: 'la fiche de formules' }) + 'Tu peux fermer cette fenêtre.';
-      posterJson('/api/claude/formules?m=' + encodeURIComponent(m.chemin), { fichier: document.getElementById('fo-doc').value }).then(function (j) {
+      posterJson('/api/claude/formules?m=' + encodeURIComponent(m.chemin), (function (v) {
+        if (v.indexOf('chap:') !== 0) return { fichier: v };
+        var c = chaps.filter(function (x) { return 'chap:' + x.id === v; })[0];
+        return { chapitre: c.id, titre: c.titre, pour: c.parties.map(function (p) { return (m.cours[p.cours] || {}).chemin; }).filter(Boolean) };
+      })(document.getElementById('fo-doc').value)).then(function (j) {
         return suivreTache(j.tache, function (ev) {
           if (ev.type === 'erreur') z.textContent = ev.texte;
           else if (ev.type === 'fin') {
@@ -4365,9 +4371,9 @@
     pc.messages = 0;
     if (!id) {
       pcMessages.innerHTML = '<div class="pc-depart"><button class="bouton" data-pc-act="prof">Mode Prof</button>' +
-        '<button class="bouton second" data-pc-act="ressource">Générer un schéma</button></div>' +
+        '<button class="bouton second" data-pc-act="ressource">Générer un schéma</button><button class="bouton second" data-pc-act="formules">Fiche de formules</button></div>' +
         '';
-      pcMessages.querySelectorAll('[data-pc-act]').forEach(function (b) { b.onclick = function () { preparerAction(b.dataset.pcAct); }; });
+      pcMessages.querySelectorAll('[data-pc-act]').forEach(function (b) { b.onclick = function () { if (b.dataset.pcAct === 'formules') dialogueFormules(matiere(pcMatiere.value) || rangees()[0]); else preparerAction(b.dataset.pcAct); }; });
       majInfo();
       afficherConnexion();
       return;

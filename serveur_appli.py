@@ -551,6 +551,29 @@ def corriger(d: Path, m: str, feuille: str):
     return 200, {"ok": True, "tache": claude_appli.lancer("correction", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
 
 
+def formules_chapitre(d: Path, m: str, chap: str, titre: str, pour: list[str]):
+    """Fiche de formules d'un chapitre entier (plusieurs supports possibles) : liée à ses documents de cours."""
+    textes = [t for t in (claude_appli.texte_du_chapitre(d, p) for p in parties_du_chapitre(m, chap)) if t]
+    pour = [p for p in pour if isinstance(p, str) and (d / p).resolve().is_relative_to(d.resolve()) and (d / p).is_file()][:10]
+    if not textes or not pour:
+        return 400, {"ok": False, "erreur": "ce chapitre n'a pas de texte extrait (« Préparer pour l'IA »)"}
+    nom = claude_appli.propre(titre or "Chapitre")[:80] + ".md"
+    sortie = claude_appli.sortie_formules(d, nom)
+    rel_sortie = sortie.relative_to(d).as_posix()
+
+    def fin(t):
+        if not sortie.exists():
+            return
+        with _verrou:
+            l = lire_liens(d)
+            if l is not None:
+                l.setdefault("documents", {})[rel_sortie] = {"pour": pour, "genere": True}
+                ecrire_liens(d, l)
+
+    consigne = claude_appli.consigne_formules(d, m, nom, False, [], sortie, textes)
+    return 200, {"ok": True, "tache": claude_appli.lancer("formules", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
+
+
 def formules(d: Path, m: str, doc: str):
     """« Générer les formules » d'un cours ou d'une feuille d'exercices : Claude écrit Formules/<doc> - formules.md (tableau),
     puis le serveur la relie au document dans _liens.json (documents → pour)."""
@@ -645,7 +668,10 @@ def route_claude(h, chemin: str, racine: Path):
             return 400, {"ok": False, "erreur": "demande illisible"}
     if chemin == "/api/claude/formules" and h.command == "POST":
         try:
-            return formules(d, m, str(lire_json(h, 5000)["fichier"]))
+            c = lire_json(h, 5000)
+            if c.get("chapitre"):
+                return formules_chapitre(d, m, str(c["chapitre"]), str(c.get("titre") or ""), list(c.get("pour") or []))
+            return formules(d, m, str(c["fichier"]))
         except (ValueError, KeyError, TypeError):
             return 400, {"ok": False, "erreur": "demande illisible"}
     if chemin == "/api/claude/generer" and h.command == "POST":

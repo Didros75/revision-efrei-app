@@ -589,9 +589,9 @@ def sortie_formules(d: Path, doc: str) -> Path:
     return p
 
 
-def consigne_formules(d: Path, m: str, doc: str, exo: bool, sources: list[str], sortie: Path) -> str:
+def consigne_formules(d: Path, m: str, doc: str, exo: bool, sources: list[str], sortie: Path, textes: list[str] | None = None) -> str:
     """Fiche de formules (tableau) d'un cours, ou d'une feuille d'exercices (formules du cours + celles utilisées dans les exos)."""
-    cible = (f"Texte de la feuille : {extraits(d, doc)}.\nTexte du cours et des corrections liés : "
+    cible = f"Textes du chapitre (lis-les tous) : {' ; '.join(textes)}.\n" if textes else (f"Texte de la feuille : {extraits(d, doc)}.\nTexte du cours et des corrections liés : "
              + (" ; ".join(sources) or "cherche le chapitre utile dans les dossiers _extraits de la matière") + ".\n") if exo \
         else f"Texte du cours : {extraits(d, doc)} (lis sommaire.md, puis les parties).\n"
     portee = ("les formules IMPORTANTES du cours qui concernent cette feuille, puis celles réellement utilisées pour résoudre ses exercices" if exo
