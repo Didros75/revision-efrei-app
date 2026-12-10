@@ -1252,22 +1252,18 @@
       '</div>';
     var ordre = ordreBento(lignes);
     ordre.forEach(function (id, i) {
-      html += '<div class="dash-carte b-' + id + (id === 'cal' ? ' dash-cal' : '') + '" data-carte="' + id + '"' + (id === 'cal' ? ' id="dash-cal"' : id === 'reprendre' ? ' id="dash-recents"' : id === 'trouves' ? ' id="dash-trouves" hidden' : '') + '>' +
-        (bentoEdit ? '<div class="bento-outils"><button data-bento="gauche" data-id="' + id + '" aria-label="Avancer" title="Avancer"' + (i ? '' : ' disabled') + '>←</button>' +
-          '<button data-bento="droite" data-id="' + id + '" aria-label="Reculer" title="Reculer"' + (i < ordre.length - 1 ? '' : ' disabled') + '>→</button>' +
-          '<button data-bento="suppr" data-id="' + id + '" aria-label="Retirer" title="Retirer">✕</button></div>' : '') +
+      html += '<div class="dash-carte b-' + id + (id === 'cal' ? ' dash-cal' : '') + '" data-carte="' + id + '"' + (bentoEdit ? ' draggable="true"' : '') + (id === 'cal' ? ' id="dash-cal"' : id === 'reprendre' ? ' id="dash-recents"' : id === 'trouves' ? ' id="dash-trouves" hidden' : '') + '>' +
+        (bentoEdit ? '<div class="bento-outils"><button data-bento="suppr" data-id="' + id + '" aria-label="Retirer" title="Retirer">✕</button></div>' : '') +
         contenuCarte(id, ctx) + '</div>';
     });
-    html += '</section><div class="bento-bas">';
-    if (!bentoEdit) html += '<button class="bouton second" data-bento="edit">Modifier l’accueil</button>';
-    else {
-      var libres = Object.keys(BENTO).filter(function (id) { return ordre.indexOf(id) < 0 && (!BENTO[id].pc || APPLI_PC); });
-      html += '<button class="bouton" data-bento="fin">Terminer</button><button class="bouton second" data-bento="defaut">Remettre par défaut</button>' +
-        (libres.length ? '<div class="bento-ajout"><strong>Ajouter une carte</strong>' + libres.map(function (id) {
-          return '<button class="trouve-c" data-bento="ajout" data-id="' + id + '"><strong>+ ' + esc(BENTO[id].titre) + '</strong><span class="meta">' + esc(BENTO[id].idee) + '</span></button>';
-        }).join('') + '</div>' : '<span class="meta">Toutes les cartes sont déjà sur l’accueil.</span>');
-    }
-    return html + '</div>';
+    html += '</section>';
+    if (!bentoEdit) return html + '<button class="icone bento-edit" data-bento="edit" aria-label="Modifier l’accueil" title="Modifier l’accueil">' + icone('crayon') + '</button>';
+    var libres = Object.keys(BENTO).filter(function (id) { return ordre.indexOf(id) < 0 && (!BENTO[id].pc || APPLI_PC); });
+    html += '<div class="bento-bas"><div class="boutons"><button class="bouton" data-bento="fin">Terminer</button><button class="bouton second" data-bento="defaut">Par défaut</button></div>' +
+      (libres.length ? libres.map(function (id) {
+        return '<button class="trouve-c" data-bento="ajout" data-id="' + id + '"><strong>+ ' + esc(BENTO[id].titre) + '</strong><span class="meta">' + esc(BENTO[id].idee) + '</span></button>';
+      }).join('') : '<span class="meta">Toutes les cartes sont sur l’accueil.</span>') + '</div>';
+    return html;
   }
   // Modifier l'accueil : avancer, reculer, retirer, ajouter une carte.
   vue.addEventListener('click', function (e) {
@@ -1279,9 +1275,22 @@
     else if (a === 'defaut') ecrire(CLE_BENTO, BENTO_DEFAUT);
     else if (a === 'suppr' && i >= 0) { ordre.splice(i, 1); ecrire(CLE_BENTO, ordre); }
     else if (a === 'ajout' && i < 0) { ordre.push(id); ecrire(CLE_BENTO, ordre); }
-    else if ((a === 'gauche' && i > 0) || (a === 'droite' && i >= 0 && i < ordre.length - 1)) {
-      var j = a === 'gauche' ? i - 1 : i + 1, t = ordre[i]; ordre[i] = ordre[j]; ordre[j] = t; ecrire(CLE_BENTO, ordre);
-    } else return;
+    else return;
+    accueil();
+  });
+  // Glisser une carte sur une autre : elle prend sa place.
+  var carteTiree = '';
+  vue.addEventListener('dragstart', function (e) { var c = e.target.closest && e.target.closest('[data-carte]'); if (c && bentoEdit) { carteTiree = c.dataset.carte; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', carteTiree); } });
+  vue.addEventListener('dragover', function (e) { if (carteTiree && e.target.closest && e.target.closest('[data-carte]')) e.preventDefault(); });
+  vue.addEventListener('drop', function (e) {
+    var c = carteTiree && e.target.closest && e.target.closest('[data-carte]');
+    if (!c) return;
+    e.preventDefault();
+    var ordre = ordreBento(lignesDuJour()), de = ordre.indexOf(carteTiree), vers = ordre.indexOf(c.dataset.carte);
+    carteTiree = '';
+    if (de < 0 || vers < 0 || de === vers) return;
+    ordre.splice(vers, 0, ordre.splice(de, 1)[0]);
+    ecrire(CLE_BENTO, ordre);
     accueil();
   });
   vue.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('bloc-notes')) ecrire(CLE_NOTES, e.target.value); });
@@ -1295,8 +1304,14 @@
     var b = vue.querySelector('.bento');
     if (!b) return;
     if (window.innerWidth < 900) { b.style.height = ''; return; }
-    var bas = vue.querySelector('.bento-bas'), reserve = (bas ? bas.offsetHeight : 0) + 80;
-    b.style.height = Math.max(420, window.innerHeight - b.getBoundingClientRect().top - reserve) + 'px';
+    b.style.height = Math.max(420, window.innerHeight - b.getBoundingClientRect().top - 60) + 'px';
+    // Une carte trop petite pour sa liste : on cache les dernières lignes (jamais de carte coupée en deux).
+    b.querySelectorAll('.dash-carte').forEach(function (c) {
+      var l = [].slice.call(c.querySelectorAll('.dash-frise li, .recents .recent')).reverse();
+      l.forEach(function (x) { x.hidden = false; });
+      for (var i = 0; i < l.length - 1 && c.scrollHeight > c.clientHeight + 1; i++) l[i].hidden = true;
+      c.classList.toggle('compact', c.scrollHeight > c.clientHeight + 1);
+    });
   }
   window.addEventListener('resize', ajusterBento);
   // Les derniers documents ouverts sur cet appareil (3 d'abord, « + » pour en voir plus).
@@ -1608,14 +1623,17 @@
       });
       if (!cartes.length) { z.hidden = true; return; }
       z.hidden = false;
+      var outils = z.querySelector('.bento-outils');
       // Deux derniers trouvés, puis une case « + » qui ouvre la liste complète (pas de défilement sur l'accueil).
       z.innerHTML = '<span class="dash-label">' + icone('dossier') + 'Trouvé sur ton PC, pas encore dans tes cours</span><div class="trouves">' + cartes.slice(0, 2).join('') +
         (cartes.length > 2 ? '<button class="trouve-c trouve-plus" id="trouves-plus"><span class="plus-signe">+' + (cartes.length - 2) + '</span>autres trouvés</button>' : '') + '</div>';
+      if (outils) z.insertBefore(outils, z.firstChild);
       function lier(zone) {
         zone.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
         zone.querySelectorAll('[data-creer-matiere]').forEach(function (b) { b.onclick = function () { creerMatiere(b.dataset.creerMatiere, l[+b.dataset.premier]); }; });
       }
       lier(z);
+      ajusterBento();
       var plus = document.getElementById('trouves-plus');
       if (plus) plus.onclick = function () {
         var corps = document.getElementById('ajout-corps');

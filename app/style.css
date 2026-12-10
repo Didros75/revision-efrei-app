@@ -971,7 +971,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .corb-ligne h2 { overflow-wrap: anywhere; }
 
 /* ---------- Accueil en bento : remplit la fenêtre (PC), sans défilement ---------- */
-.bento { display: grid; gap: 12px; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); grid-auto-flow: dense; }
+.bento { display: grid; gap: 12px; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: minmax(0, 1fr); grid-auto-flow: dense; }
 .bento > * { min-width: 0; min-height: 0; margin: 0; }
 .bento .b-hero { grid-column: 1 / -1; grid-row: 1; margin: 0; padding: 16px 20px; }
 .bento .dash-salut { font-size: 1.9em; }
@@ -987,10 +987,14 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .b-trouves .trouves { grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; min-height: 0; }
 .trouves-tous { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: 60vh; overflow: auto; }
 .bloc-notes { flex: 1; min-height: 80px; resize: none; border: 1px solid var(--trait); border-radius: 8px; background: transparent; color: inherit; font: inherit; padding: 8px; }
-.bento-bas { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 10px; }
-.bento-ajout { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
-.bento-ajout .trouve-c { cursor: pointer; text-align: left; width: 220px; }
-.bento-ajout .trouve-c:hover { border-color: var(--accent); }
+.bento-bas { position: fixed; right: 16px; bottom: 16px; z-index: 20; width: 280px; max-height: 60vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--feuille); border: 1px solid var(--trait); box-shadow: 0 8px 28px rgba(0, 0, 0, .3); color: var(--encre); }
+.bento-bas .trouve-c { cursor: pointer; text-align: left; }
+.bento-bas .trouve-c:hover { border-color: var(--accent); }
+.bento-edit { position: fixed; right: 16px; bottom: 16px; z-index: 20; opacity: .55; }
+.bento-edit:hover { opacity: 1; }
+.bento.edition .dash-carte { cursor: grab; }
+.dash-carte.compact .trouve-c > .meta { display: none; }
+.b-trouves .trouve-c { padding: 8px 12px; }
 .bento-outils { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; z-index: 2; }
 .bento-outils button { border: 1px solid var(--trait); background: var(--feuille); color: inherit; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; }
 .bento-outils button:disabled { opacity: .35; cursor: default; }
