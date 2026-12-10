@@ -1158,27 +1158,55 @@
     if (totalDues) phrase.push(pluriel(totalDues, 'carte') + ' à revoir');
     if (controles.length > 1) phrase.push(pluriel(controles.length, 'événement') + ' dans les 60 jours');
     var n = prochainC ? joursAvant(prochainC.e.date) : 0;
-    var html = '<section class="dash"><div class="dash-hero' + (prochainC && n <= 7 ? ' urgent' : '') + '">' +
+    var html = '<section class="dash bento"><div class="dash-hero b-hero' + (prochainC && n <= 7 ? ' urgent' : '') + '">' +
       '<div class="hero-texte"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
       '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + (D.prenom ? ' ' + esc(D.prenom) : '') + '</h2>' +
       '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div>' +
       (prochainC ? '<a class="hero-compte" href="' + (prochainC.m ? '#/m/' + prochainC.m.id + '/revisions' : '#/') + '">' + (n <= 7 ? '<span class="hero-semaine">Cette semaine</span>' : '') + '<span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
         '<span class="hero-titre">' + esc(prochainC.e.titre) + '</span><span class="hero-meta">' + esc(prochainC.m ? prochainC.m.nom + ', le ' : 'Le ') + dateCourte(prochainC.e.date) + '</span></a>' : '') +
-      '</div><div class="dash-cartes">';
+      '</div>';
     var pct = maitrise(toutes, s);
-    html += '<div class="dash-carte"><span class="dash-label">' + icone('cartes') + 'À revoir aujourd’hui</span><span class="dash-chiffre">' + totalDues + '</span>' +
+    html += '<div class="dash-carte b-cartes"><span class="dash-label">' + icone('cartes') + 'À revoir aujourd’hui</span><span class="dash-chiffre">' + totalDues + '</span>' +
       (toutes.length ? '<div class="progres" title="Cartes maîtrisées"><div style="width:' + pct + '%"></div></div><span class="meta">' + pct + ' % de tes cartes maîtrisées</span>' : '<span class="meta">Pas encore de cartes.</span>') +
       '<span class="dash-puces">' + dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join('') + '</span></div>';
-    html += '<div class="dash-carte"><span class="dash-label">' + icone('calendrier') + 'À venir' +
+    html += '<div class="dash-carte b-avenir"><span class="dash-label">' + icone('calendrier') + 'À venir' +
       (peutAjouterEvt() ? '<button class="icone mini ajout-evt" data-nouvel-evt="" aria-label="Ajouter un événement" title="Ajouter un événement">+</button>' : '') + '</span>' +
       (controles.length ? '<ul class="dash-frise">' + controles.slice(0, 4).map(function (x) {
         var j = joursAvant(x.e.date);
         return '<li><span class="frise-date">' + dateCourte(x.e.date) + '</span>' + lienEvenement(x) + '<span class="meta">' + (j === 0 ? 'aujourd’hui' : 'J-' + j) + '</span></li>';
       }).join('') + '</ul>' : '<span class="meta">Rien de prévu dans les 60 jours.</span>') + '</div>';
-    html += '<div class="dash-carte dash-cal" id="dash-cal">' + calendrier() + '</div>';
-    if (derniere) html += '<a class="dash-carte dash-reprendre" href="#/m/' + derniere.id + '"><span class="dash-label">' + icone('reprendre') + 'Reprendre</span>' +
-      '<strong class="dash-matiere">' + esc(derniere.nom) + '</strong><span class="meta">' + esc(derniere.annee + ', ' + derniere.domaine) + '</span></a>';
-    return html + '</div>' + (APPLI_PC ? '<div id="dash-trouves"></div>' : '') + '</section>';
+    html += '<div class="dash-carte dash-cal b-cal" id="dash-cal">' + calendrier() + '</div>';
+    html += '<div class="dash-carte b-reprendre" id="dash-recents">' + htmlRecents(derniere) + '</div>';
+    return html + (APPLI_PC ? '<div class="dash-carte b-trouves" id="dash-trouves" hidden></div>' : '') + '</section>';
+  }
+  // Les derniers documents ouverts sur cet appareil (3 d'abord, « + » pour en voir plus).
+  var CLE_RECENTS = 'revisions-recents-v1', recentsTous = false;
+  function noterRecent(m, titre) {
+    var h = location.hash;
+    if (!h || h === '#/') return;
+    var l = lire(CLE_RECENTS, []).filter(function (x) { return x.h !== h && !(x.t === titre && x.m === m.nom); });
+    l.unshift({ h: h, t: titre, m: m.nom });
+    ecrire(CLE_RECENTS, l.slice(0, 12));
+  }
+  function htmlRecents(derniere) {
+    var l = lire(CLE_RECENTS, []).filter(function (x) { return x && x.h && x.t; }), MAX = 3, vues = recentsTous ? l.slice(0, 9) : l.slice(0, MAX);
+    var html = '<span class="dash-label">' + icone('reprendre') + 'Reprendre</span>';
+    if (!vues.length) {
+      return html + (derniere ? '<a class="recent" href="#/m/' + derniere.id + '"><strong>' + esc(derniere.nom) + '</strong><span class="meta">' + esc(derniere.annee + ', ' + derniere.domaine) + '</span></a>'
+        : '<span class="meta">Ouvre un cours : il apparaîtra ici.</span>');
+    }
+    html += '<div class="recents">' + vues.map(function (x) {
+      return '<a class="recent" href="' + esc(x.h) + '"><strong>' + esc(x.t) + '</strong><span class="meta">' + esc(x.m) + '</span></a>';
+    }).join('') + '</div>';
+    if (l.length > MAX) html += '<button class="trouve-c trouve-plus recent-plus" id="recents-plus" aria-expanded="' + recentsTous + '">' +
+      (recentsTous ? '<span class="plus-signe">−</span>Moins' : '<span class="plus-signe">+</span>Plus') + '</button>';
+    return html;
+  }
+  function brancherRecents() {
+    var z = document.getElementById('dash-recents');
+    if (!z) return;
+    var p = document.getElementById('recents-plus');
+    if (p) p.onclick = function () { recentsTous = !recentsTous; z.innerHTML = htmlRecents(matiere(lire(CLE_DERNIERE, ''))); brancherRecents(); };
   }
   // ---------- événements : contrôles, rendus, examens (avec ou sans matière) ----------
   // Téléphone : les événements partent dans un repo GitHub privé (la « boîte »), que le PC relève toutes les 5 minutes.
@@ -1447,7 +1475,8 @@
     var z = document.getElementById('dash-trouves');
     if (!z) return;
     chargerTrouves().then(function (l) {
-      if (!document.body.contains(z) || !l.length) return;
+      if (!document.body.contains(z)) return;
+      if (!l.length) { z.hidden = true; z.closest('.bento').classList.add('sans-trouves'); return; }
       var IC = { onenote: 'onenote', 'a-ranger': 'dossier', telechargements: 'telechargement' };
       var cartes = l.map(function (t, i) {
         var m = t.matiere && D.matieres.filter(function (x) { return x.chemin === t.matiere; })[0];
@@ -1458,9 +1487,10 @@
           (m ? '<button class="bouton second" data-ajouter="' + i + '" data-m="' + esc(m.id) + '">Ajouter</button>'
             : '<button class="bouton second" data-creer-matiere="' + esc(t.nouvelle) + '" data-premier="' + i + '">Créer la matière</button>') + '</div>';
       }).filter(Boolean);
-      if (!cartes.length) return;
-      var MAX = 6, montrees = trouvesTous ? cartes : cartes.slice(0, MAX);
-      z.innerHTML = '<h3 class="rubrique">Trouvé sur ton PC, pas encore dans tes cours</h3><div class="trouves">' + montrees.join('') +
+      if (!cartes.length) { z.hidden = true; z.closest('.bento').classList.add('sans-trouves'); return; }
+      z.hidden = false; z.closest('.bento').classList.remove('sans-trouves');
+      var MAX = 3, montrees = trouvesTous ? cartes : cartes.slice(0, MAX);
+      z.innerHTML = '<span class="dash-label">' + icone('dossier') + 'Trouvé sur ton PC, pas encore dans tes cours</span><div class="trouves">' + montrees.join('') +
         (cartes.length > MAX ? '<button class="trouve-c trouve-plus" id="trouves-plus" aria-expanded="' + trouvesTous + '">' +
           (trouvesTous ? '<span class="plus-signe">−</span>Moins' : '<span class="plus-signe">+' + (cartes.length - MAX) + '</span>autres trouvés') + '</button>' : '') + '</div>';
       z.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
@@ -1502,12 +1532,11 @@
     var s = lireSuivi(), jour = isoJour(), controles = [], lignes = [];
     D.matieres.forEach(function (m) { (m.planning || []).forEach(function (p) { if (p.date === jour) lignes.push({ m: m, p: p }); }); });
     controles = tousEvenements().filter(function (x) { return joursAvant(x.e.date) >= 0 && joursAvant(x.e.date) <= 60; });
-    var html = tableauDeBord(controles, s) + blocPlanning(lignes) + '<h2 class="rubrique" id="tes-matieres">Tes matières</h2>' + blocMatieres(s);
-    vue.innerHTML = html + '<p class="info centre">Mis à jour le ' + esc(D.maj) + '</p>';
+    vue.innerHTML = tableauDeBord(controles, s) + blocPlanning(lignes);
     remplirTrouves();
     brancherCalendrier();
+    brancherRecents();
     mesFiches(''); // prépare les titres de mes fiches pour la recherche
-    brancherPlis();
   }
   // Modules : toujours dans cet ordre, chacun son icône et sa couleur (les autres domaines prennent la couleur du thème).
   var POLES = ['Maths', 'Physique', 'Informatique', 'Formation générale'];
@@ -2779,7 +2808,7 @@
   function pageDoc(m, genre, i) {
     var d = (m[genre] || [])[i];
     if (!d) return aller('#/m/' + m.id);
-    entete(d.titre, true);
+    entete(d.titre, true); noterRecent(m, d.titre);
     var citeC = premierCoursCite(m, d.md);
     boutonClaude(m, citeC, d.titre, citeC ? pagesCitees(m, d.md, citeC) : []);
     var aTexte = d.md && d.md.trim() && (genre !== 'exercices' || d.blanc || d.genere);
@@ -2831,7 +2860,7 @@
   function pageCours(m, k, page) {
     var c = (m.cours || [])[k];
     if (!c) return aller('#/m/' + m.id + '/cours');
-    entete(c.titre, true);
+    entete(c.titre, true); noterRecent(m, c.titre);
     boutonClaude(m, c, c.titre);
     vue.innerHTML = '<div class="colonne"><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
       menuDoc([boutonCorbeille([c.chemin], c.titre), casePrive(m, c.chemin), boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id)]) + '</div>' +
@@ -3081,7 +3110,7 @@
     var chaps = chapitresDe(m), c = chaps[i];
     if (!c) return aller('#/m/' + m.id);
     noterChapitre(m, i);
-    entete(c.titre, true);
+    entete(c.titre, true); noterRecent(m, c.titre);
     var prof = c.cours >= 0 ? m.cours[c.cours] : null;
     if (prof) boutonClaude(m, prof, c.titre, c.seul ? [] : [c.debut, c.fin]);
     else boutonClaude(m, null, c.titre);
@@ -3147,7 +3176,7 @@
   function pageMoi(m, k) {
     var d = m.mesCours[k];
     if (!d) return aller('#/m/' + m.id + '/mes');
-    entete(d.titre, true);
+    entete(d.titre, true); noterRecent(m, d.titre);
     boutonClaude(m, null, d.titre);
     var chaps = chapitresDe(m), c = chaps.filter(function (x) { return x.id === d.chapitre; })[0];
     // Un seul menu « ⋯ » : aller au cours, transcrire, masquer, ranger, privé, archiver, supprimer.
