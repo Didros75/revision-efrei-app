@@ -970,14 +970,13 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .corb-ligne .bouton { padding: 6px 14px; font-size: .9em; }
 .corb-ligne h2 { overflow-wrap: anywhere; }
 
-/* ---------- Accueil en bento : tout tient dans la fenêtre (PC) ---------- */
-.bento { display: grid; gap: 12px; margin: 0; }
+/* ---------- Accueil en bento : remplit la fenêtre (PC), sans défilement ---------- */
+.bento { display: grid; gap: 12px; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); grid-auto-flow: dense; }
 .bento > * { min-width: 0; min-height: 0; margin: 0; }
-.bento .dash-hero { margin: 0; padding: 16px 20px; }
+.bento .b-hero { grid-column: 1 / -1; grid-row: 1; margin: 0; padding: 16px 20px; }
 .bento .dash-salut { font-size: 1.9em; }
-.bento .dash-carte { overflow: auto; }
-.b-hero { grid-area: hero; } .b-cartes { grid-area: cartes; } .b-avenir { grid-area: avenir; } .b-cal { grid-area: cal; }
-.b-reprendre { grid-area: reprendre; } .b-trouves { grid-area: trouves; }
+.bento .dash-carte { position: relative; overflow: hidden; }
+.b-cal { grid-row: span 2; } .b-trouves { grid-column: span 2; }
 .recents { display: flex; flex-direction: column; }
 .recent { display: flex; flex-direction: column; gap: 1px; padding: 7px 0; border-top: 1px solid var(--trait); color: inherit; text-decoration: none; min-width: 0; }
 .recents .recent:first-child { border-top: 0; }
@@ -985,11 +984,15 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .recent:hover strong { color: var(--accent-texte); }
 .recent .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-plus { margin-top: 4px; flex-direction: row; gap: 6px; padding: 6px 10px; }
-.b-trouves .trouves { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-@media (min-width: 900px) {
-  .bento { height: calc(100vh - 150px); min-height: 520px; grid-template-columns: 1.1fr 1fr 1fr;
-    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "hero hero cal" "cartes avenir cal" "reprendre trouves trouves"; }
-  .bento.sans-trouves { grid-template-areas: "hero hero cal" "cartes avenir cal" "reprendre reprendre reprendre"; }
-}
-@media (max-width: 899px) { .bento { grid-template-columns: 1fr; grid-template-areas: "hero" "cartes" "avenir" "cal" "reprendre" "trouves"; } }
+.b-trouves .trouves { grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; min-height: 0; }
+.trouves-tous { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: 60vh; overflow: auto; }
+.bloc-notes { flex: 1; min-height: 80px; resize: none; border: 1px solid var(--trait); border-radius: 8px; background: transparent; color: inherit; font: inherit; padding: 8px; }
+.bento-bas { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 10px; }
+.bento-ajout { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.bento-ajout .trouve-c { cursor: pointer; text-align: left; width: 220px; }
+.bento-ajout .trouve-c:hover { border-color: var(--accent); }
+.bento-outils { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; z-index: 2; }
+.bento-outils button { border: 1px solid var(--trait); background: var(--feuille); color: inherit; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; }
+.bento-outils button:disabled { opacity: .35; cursor: default; }
+.bento.edition .dash-carte { outline: 2px dashed var(--accent); outline-offset: -4px; }
+@media (max-width: 899px) { .bento { grid-template-columns: 1fr; grid-auto-rows: auto; } .b-cal, .b-trouves { grid-row: auto; grid-column: auto; } .b-trouves .trouves { grid-template-columns: 1fr; } .bento .dash-carte { overflow: visible; } }

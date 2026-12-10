@@ -1147,7 +1147,91 @@
     var d = new Date(sec * 1000);
     return j <= 0 ? 'aujourd’hui' : j === 1 ? 'hier' : j < 7 ? 'il y a ' + j + ' jours' : 'le ' + d.getDate() + ' ' + MOIS[d.getMonth()];
   }
-  function tableauDeBord(controles, s) {
+  // Cartes de l'accueil : chacune a un titre et une idée (menu « Ajouter une carte »). Le choix et l'ordre sont gardés sur cet appareil.
+  var CLE_BENTO = 'revisions-bento-v1', CLE_NOTES = 'revisions-bloc-notes', bentoEdit = false;
+  var BENTO_DEFAUT = ['cal', 'avenir', 'reprendre', 'trouves'];
+  var BENTO = {
+    cal: { titre: 'Calendrier', idee: 'Le mois, avec un point sous chaque jour qui a un événement.' },
+    avenir: { titre: 'À venir', idee: 'Tes prochains contrôles, rendus et examens.' },
+    reprendre: { titre: 'Reprendre', idee: 'Les derniers documents ouverts.' },
+    trouves: { titre: 'Trouvé sur ton PC', idee: 'Pages OneNote et fichiers pas encore rangés.', pc: true },
+    cartes: { titre: 'À revoir aujourd’hui', idee: 'Les flashcards à revoir, par matière.' },
+    progression: { titre: 'Progression', idee: 'La part de tes flashcards déjà maîtrisées.' },
+    matieres: { titre: 'Mes matières', idee: 'Un accès direct à chaque matière.' },
+    planning: { titre: 'Planning du jour', idee: 'Ce que ton planning prévoit aujourd’hui.' },
+    notes: { titre: 'Bloc-notes', idee: 'Un mémo libre, gardé sur cet appareil.' },
+    minuteur: { titre: 'Minuteur 25 min', idee: 'Une session de travail chronométrée (pomodoro).' }
+  };
+  function ordreBento(lignes) {
+    var l = lire(CLE_BENTO, null);
+    if (!Array.isArray(l)) { l = BENTO_DEFAUT.slice(); if (lignes.length) l.push('planning'); }
+    return l.filter(function (id, i) { return BENTO[id] && (!BENTO[id].pc || APPLI_PC) && l.indexOf(id) === i; });
+  }
+  var pomo = { reste: 1500, fin: 0, t: null };
+  function tempsPomo() {
+    var r = pomo.fin ? Math.max(0, Math.round((pomo.fin - Date.now()) / 1000)) : pomo.reste;
+    return ('0' + Math.floor(r / 60)).slice(-2) + ':' + ('0' + (r % 60)).slice(-2);
+  }
+  function brancherMinuteur() {
+    var go = document.getElementById('pomo-go');
+    if (!go) return;
+    function maj() {
+      var t = document.getElementById('pomo-temps'), g = document.getElementById('pomo-go');
+      if (!t) { clearInterval(pomo.t); pomo.t = null; return; }
+      if (pomo.fin && Date.now() >= pomo.fin) {
+        pomo.fin = 0; pomo.reste = 1500; clearInterval(pomo.t); pomo.t = null;
+        bandeauClaude('<strong>Minuteur terminé</strong><br>Fais une pause.', 10000);
+      }
+      t.textContent = tempsPomo();
+      g.textContent = pomo.fin ? 'Pause' : 'Démarrer';
+    }
+    go.onclick = function () {
+      if (pomo.fin) { pomo.reste = Math.max(0, Math.round((pomo.fin - Date.now()) / 1000)); pomo.fin = 0; }
+      else pomo.fin = Date.now() + pomo.reste * 1000;
+      if (pomo.fin && !pomo.t) pomo.t = setInterval(maj, 1000);
+      maj();
+    };
+    document.getElementById('pomo-raz').onclick = function () { pomo.fin = 0; pomo.reste = 1500; maj(); };
+    if (pomo.fin && !pomo.t) pomo.t = setInterval(maj, 1000);
+  }
+  function contenuCarte(id, c) {
+    var label = function (ic, t) { return '<span class="dash-label">' + icone(ic) + t + '</span>'; };
+    if (id === 'cal') return calendrier();
+    if (id === 'reprendre') return htmlRecents(c.derniere);
+    if (id === 'trouves') return '';
+    if (id === 'avenir') {
+      return label('calendrier', 'À venir' + (peutAjouterEvt() ? '<button class="icone mini ajout-evt" data-nouvel-evt="" aria-label="Ajouter un événement" title="Ajouter un événement">+</button>' : '')) +
+        (c.controles.length ? '<ul class="dash-frise">' + c.controles.slice(0, 4).map(function (x) {
+          var j = joursAvant(x.e.date);
+          return '<li><span class="frise-date">' + dateCourte(x.e.date) + '</span>' + lienEvenement(x) + '<span class="meta">' + (j === 0 ? 'aujourd’hui' : 'J-' + j) + '</span></li>';
+        }).join('') + '</ul>' : '<span class="meta">Rien de prévu dans les 60 jours.</span>');
+    }
+    if (id === 'cartes') {
+      return label('cartes', 'À revoir aujourd’hui') + '<span class="dash-chiffre">' + c.totalDues + '</span>' +
+        '<span class="dash-puces">' + c.dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join('') + '</span>';
+    }
+    if (id === 'progression') {
+      return label('cartes', 'Progression') + '<span class="dash-chiffre">' + c.pct + ' %</span>' +
+        (c.toutes.length ? '<div class="progres" title="Cartes maîtrisées"><div style="width:' + c.pct + '%"></div></div><span class="meta">de tes ' + c.toutes.length + ' cartes sont maîtrisées</span>' : '<span class="meta">Pas encore de cartes.</span>');
+    }
+    if (id === 'matieres') {
+      return label('dossier', 'Mes matières') + '<div class="recents">' + D.matieres.slice(0, 6).map(function (m) {
+        return '<a class="recent" href="#/m/' + m.id + '"><strong>' + esc(m.nom) + '</strong><span class="meta">' + esc(m.annee + ', ' + m.domaine) + '</span></a>';
+      }).join('') + '</div>';
+    }
+    if (id === 'planning') {
+      return label('calendrier', 'Planning du jour') + (c.lignes.length ? '<div class="recents">' + c.lignes.map(function (x) {
+        return '<p class="recent"><strong>' + esc(x.m.nom) + ', ' + esc(x.p.planning) + '</strong>' + rendre(x.p.quoi.join(', '), true) + '</p>';
+      }).join('') + '</div>' : '<span class="meta">Rien de prévu aujourd’hui.</span>');
+    }
+    if (id === 'notes') return label('onenote', 'Bloc-notes') + '<textarea class="bloc-notes" aria-label="Bloc-notes" placeholder="Un mémo…">' + esc(lire(CLE_NOTES, '')) + '</textarea>';
+    if (id === 'minuteur') {
+      return label('reprendre', 'Minuteur') + '<span class="dash-chiffre" id="pomo-temps">' + tempsPomo() + '</span><div class="boutons"><button class="bouton second" id="pomo-go">' +
+        (pomo.fin ? 'Pause' : 'Démarrer') + '</button><button class="bouton second" id="pomo-raz">Remettre</button></div>';
+    }
+    return '';
+  }
+  function tableauDeBord(controles, s, lignes) {
     var maintenant = new Date(), h = maintenant.getHours();
     var dues = D.matieres.map(function (m) { return { m: m, n: m.cartes.filter(function (c) { return estDue(c.id, s); }).length }; })
       .filter(function (x) { return x.n; }).sort(function (a, b) { return b.n - a.n; });
@@ -1158,27 +1242,63 @@
     if (totalDues) phrase.push(pluriel(totalDues, 'carte') + ' à revoir');
     if (controles.length > 1) phrase.push(pluriel(controles.length, 'événement') + ' dans les 60 jours');
     var n = prochainC ? joursAvant(prochainC.e.date) : 0;
-    var html = '<section class="dash bento"><div class="dash-hero b-hero' + (prochainC && n <= 7 ? ' urgent' : '') + '">' +
+    var ctx = { controles: controles, dues: dues, totalDues: totalDues, toutes: toutes, pct: maitrise(toutes, s), derniere: derniere, lignes: lignes };
+    var html = '<section class="dash bento' + (bentoEdit ? ' edition' : '') + '"><div class="dash-hero b-hero' + (prochainC && n <= 7 ? ' urgent' : '') + '">' +
       '<div class="hero-texte"><p class="dash-date">' + JOURS_SEM[maintenant.getDay()] + ' ' + maintenant.getDate() + ' ' + MOIS[maintenant.getMonth()] + '</p>' +
       '<h2 class="dash-salut">' + (h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir') + (D.prenom ? ' ' + esc(D.prenom) : '') + '</h2>' +
       '<p class="dash-phrase">' + (phrase.length ? phrase.join(', ') + '.' : 'Rien d’urgent aujourd’hui : bonne journée pour avancer.') + '</p></div>' +
       (prochainC ? '<a class="hero-compte" href="' + (prochainC.m ? '#/m/' + prochainC.m.id + '/revisions' : '#/') + '">' + (n <= 7 ? '<span class="hero-semaine">Cette semaine</span>' : '') + '<span class="hero-j">' + (n === 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : 'J-' + n) + '</span>' +
         '<span class="hero-titre">' + esc(prochainC.e.titre) + '</span><span class="hero-meta">' + esc(prochainC.m ? prochainC.m.nom + ', le ' : 'Le ') + dateCourte(prochainC.e.date) + '</span></a>' : '') +
       '</div>';
-    var pct = maitrise(toutes, s);
-    html += '<div class="dash-carte b-cartes"><span class="dash-label">' + icone('cartes') + 'À revoir aujourd’hui</span><span class="dash-chiffre">' + totalDues + '</span>' +
-      (toutes.length ? '<div class="progres" title="Cartes maîtrisées"><div style="width:' + pct + '%"></div></div><span class="meta">' + pct + ' % de tes cartes maîtrisées</span>' : '<span class="meta">Pas encore de cartes.</span>') +
-      '<span class="dash-puces">' + dues.slice(0, 3).map(function (x) { return '<a class="bouton-lien" href="#/m/' + x.m.id + '/revoir/*">' + esc(x.m.nom) + ' : ' + x.n + '</a>'; }).join('') + '</span></div>';
-    html += '<div class="dash-carte b-avenir"><span class="dash-label">' + icone('calendrier') + 'À venir' +
-      (peutAjouterEvt() ? '<button class="icone mini ajout-evt" data-nouvel-evt="" aria-label="Ajouter un événement" title="Ajouter un événement">+</button>' : '') + '</span>' +
-      (controles.length ? '<ul class="dash-frise">' + controles.slice(0, 4).map(function (x) {
-        var j = joursAvant(x.e.date);
-        return '<li><span class="frise-date">' + dateCourte(x.e.date) + '</span>' + lienEvenement(x) + '<span class="meta">' + (j === 0 ? 'aujourd’hui' : 'J-' + j) + '</span></li>';
-      }).join('') + '</ul>' : '<span class="meta">Rien de prévu dans les 60 jours.</span>') + '</div>';
-    html += '<div class="dash-carte dash-cal b-cal" id="dash-cal">' + calendrier() + '</div>';
-    html += '<div class="dash-carte b-reprendre" id="dash-recents">' + htmlRecents(derniere) + '</div>';
-    return html + (APPLI_PC ? '<div class="dash-carte b-trouves" id="dash-trouves" hidden></div>' : '') + '</section>';
+    var ordre = ordreBento(lignes);
+    ordre.forEach(function (id, i) {
+      html += '<div class="dash-carte b-' + id + (id === 'cal' ? ' dash-cal' : '') + '" data-carte="' + id + '"' + (id === 'cal' ? ' id="dash-cal"' : id === 'reprendre' ? ' id="dash-recents"' : id === 'trouves' ? ' id="dash-trouves" hidden' : '') + '>' +
+        (bentoEdit ? '<div class="bento-outils"><button data-bento="gauche" data-id="' + id + '" aria-label="Avancer" title="Avancer"' + (i ? '' : ' disabled') + '>←</button>' +
+          '<button data-bento="droite" data-id="' + id + '" aria-label="Reculer" title="Reculer"' + (i < ordre.length - 1 ? '' : ' disabled') + '>→</button>' +
+          '<button data-bento="suppr" data-id="' + id + '" aria-label="Retirer" title="Retirer">✕</button></div>' : '') +
+        contenuCarte(id, ctx) + '</div>';
+    });
+    html += '</section><div class="bento-bas">';
+    if (!bentoEdit) html += '<button class="bouton second" data-bento="edit">Modifier l’accueil</button>';
+    else {
+      var libres = Object.keys(BENTO).filter(function (id) { return ordre.indexOf(id) < 0 && (!BENTO[id].pc || APPLI_PC); });
+      html += '<button class="bouton" data-bento="fin">Terminer</button><button class="bouton second" data-bento="defaut">Remettre par défaut</button>' +
+        (libres.length ? '<div class="bento-ajout"><strong>Ajouter une carte</strong>' + libres.map(function (id) {
+          return '<button class="trouve-c" data-bento="ajout" data-id="' + id + '"><strong>+ ' + esc(BENTO[id].titre) + '</strong><span class="meta">' + esc(BENTO[id].idee) + '</span></button>';
+        }).join('') + '</div>' : '<span class="meta">Toutes les cartes sont déjà sur l’accueil.</span>');
+    }
+    return html + '</div>';
   }
+  // Modifier l'accueil : avancer, reculer, retirer, ajouter une carte.
+  vue.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-bento]');
+    if (!b || morceaux()[0]) return;
+    var ordre = ordreBento(lignesDuJour()), id = b.dataset.id, i = ordre.indexOf(id), a = b.dataset.bento;
+    if (a === 'edit') bentoEdit = true;
+    else if (a === 'fin') bentoEdit = false;
+    else if (a === 'defaut') ecrire(CLE_BENTO, BENTO_DEFAUT);
+    else if (a === 'suppr' && i >= 0) { ordre.splice(i, 1); ecrire(CLE_BENTO, ordre); }
+    else if (a === 'ajout' && i < 0) { ordre.push(id); ecrire(CLE_BENTO, ordre); }
+    else if ((a === 'gauche' && i > 0) || (a === 'droite' && i >= 0 && i < ordre.length - 1)) {
+      var j = a === 'gauche' ? i - 1 : i + 1, t = ordre[i]; ordre[i] = ordre[j]; ordre[j] = t; ecrire(CLE_BENTO, ordre);
+    } else return;
+    accueil();
+  });
+  vue.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('bloc-notes')) ecrire(CLE_NOTES, e.target.value); });
+  function lignesDuJour() {
+    var jour = isoJour(), l = [];
+    D.matieres.forEach(function (m) { (m.planning || []).forEach(function (p) { if (p.date === jour) l.push({ m: m, p: p }); }); });
+    return l;
+  }
+  // L'accueil remplit exactement la fenêtre (PC) : plus de vide en bas, plus de défilement.
+  function ajusterBento() {
+    var b = vue.querySelector('.bento');
+    if (!b) return;
+    if (window.innerWidth < 900) { b.style.height = ''; return; }
+    var bas = vue.querySelector('.bento-bas'), reserve = (bas ? bas.offsetHeight : 0) + 80;
+    b.style.height = Math.max(420, window.innerHeight - b.getBoundingClientRect().top - reserve) + 'px';
+  }
+  window.addEventListener('resize', ajusterBento);
   // Les derniers documents ouverts sur cet appareil (3 d'abord, « + » pour en voir plus).
   var CLE_RECENTS = 'revisions-recents-v1', recentsTous = false;
   function noterRecent(m, titre) {
@@ -1470,33 +1590,40 @@
     return { nom: p[2], chemin: chemin, id: 'nouvelle-' + p[2], annee: p[0], domaine: p[1], cours: [], mesCours: [], exercices: [], fiches: [], resumes: [], copies: [],
       cartes: [], qcm: [], chapitres: [], groupes: [], liens: {}, prives: [] };
   }
-  var trouvesTous = false;
   function remplirTrouves() {
     var z = document.getElementById('dash-trouves');
     if (!z) return;
     chargerTrouves().then(function (l) {
       if (!document.body.contains(z)) return;
-      if (!l.length) { z.hidden = true; z.closest('.bento').classList.add('sans-trouves'); return; }
       var IC = { onenote: 'onenote', 'a-ranger': 'dossier', telechargements: 'telechargement' };
-      var cartes = l.map(function (t, i) {
+      var cartes = [];
+      l.forEach(function (t, i) {
         var m = t.matiere && D.matieres.filter(function (x) { return x.chemin === t.matiere; })[0];
-        if (!m && !t.nouvelle) return '';
-        return '<div class="trouve-c"><div class="trouve-haut"><span class="puce-source">' + icone(IC[t.source]) + esc(SOURCES[t.source]) + '</span><span class="meta">' + ilYa(t.quand) + '</span></div>' +
+        if (!m && !t.nouvelle) return;
+        cartes.push('<div class="trouve-c"><div class="trouve-haut"><span class="puce-source">' + icone(IC[t.source]) + esc(SOURCES[t.source]) + '</span><span class="meta">' + ilYa(t.quand) + '</span></div>' +
           '<strong class="trouve-titre">' + esc(t.titre) + '</strong>' +
           '<span class="meta">' + (m ? esc(m.nom) : 'Bloc-notes « ' + esc(t.nouvelle) + ' » : pas encore de matière') + '</span>' +
           (m ? '<button class="bouton second" data-ajouter="' + i + '" data-m="' + esc(m.id) + '">Ajouter</button>'
-            : '<button class="bouton second" data-creer-matiere="' + esc(t.nouvelle) + '" data-premier="' + i + '">Créer la matière</button>') + '</div>';
-      }).filter(Boolean);
-      if (!cartes.length) { z.hidden = true; z.closest('.bento').classList.add('sans-trouves'); return; }
-      z.hidden = false; z.closest('.bento').classList.remove('sans-trouves');
-      var MAX = 3, montrees = trouvesTous ? cartes : cartes.slice(0, MAX);
-      z.innerHTML = '<span class="dash-label">' + icone('dossier') + 'Trouvé sur ton PC, pas encore dans tes cours</span><div class="trouves">' + montrees.join('') +
-        (cartes.length > MAX ? '<button class="trouve-c trouve-plus" id="trouves-plus" aria-expanded="' + trouvesTous + '">' +
-          (trouvesTous ? '<span class="plus-signe">−</span>Moins' : '<span class="plus-signe">+' + (cartes.length - MAX) + '</span>autres trouvés') + '</button>' : '') + '</div>';
-      z.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
-      z.querySelectorAll('[data-creer-matiere]').forEach(function (b) { b.onclick = function () { creerMatiere(b.dataset.creerMatiere, l[+b.dataset.premier]); }; });
+            : '<button class="bouton second" data-creer-matiere="' + esc(t.nouvelle) + '" data-premier="' + i + '">Créer la matière</button>') + '</div>');
+      });
+      if (!cartes.length) { z.hidden = true; return; }
+      z.hidden = false;
+      // Deux derniers trouvés, puis une case « + » qui ouvre la liste complète (pas de défilement sur l'accueil).
+      z.innerHTML = '<span class="dash-label">' + icone('dossier') + 'Trouvé sur ton PC, pas encore dans tes cours</span><div class="trouves">' + cartes.slice(0, 2).join('') +
+        (cartes.length > 2 ? '<button class="trouve-c trouve-plus" id="trouves-plus"><span class="plus-signe">+' + (cartes.length - 2) + '</span>autres trouvés</button>' : '') + '</div>';
+      function lier(zone) {
+        zone.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
+        zone.querySelectorAll('[data-creer-matiere]').forEach(function (b) { b.onclick = function () { creerMatiere(b.dataset.creerMatiere, l[+b.dataset.premier]); }; });
+      }
+      lier(z);
       var plus = document.getElementById('trouves-plus');
-      if (plus) plus.onclick = function () { trouvesTous = !trouvesTous; remplirTrouves(); };
+      if (plus) plus.onclick = function () {
+        var corps = document.getElementById('ajout-corps');
+        document.querySelector('#fenetre-ajout h2').textContent = 'Trouvé sur ton PC';
+        corps.innerHTML = '<div class="trouves trouves-tous">' + cartes.join('') + '</div>';
+        lier(corps);
+        fenetreAjout.showModal();
+      };
     });
   }
   // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : <année>/<domaine>/<nom>, puis on y ajoute la page.
@@ -1532,10 +1659,12 @@
     var s = lireSuivi(), jour = isoJour(), controles = [], lignes = [];
     D.matieres.forEach(function (m) { (m.planning || []).forEach(function (p) { if (p.date === jour) lignes.push({ m: m, p: p }); }); });
     controles = tousEvenements().filter(function (x) { return joursAvant(x.e.date) >= 0 && joursAvant(x.e.date) <= 60; });
-    vue.innerHTML = tableauDeBord(controles, s) + blocPlanning(lignes);
+    vue.innerHTML = tableauDeBord(controles, s, lignes);
     remplirTrouves();
     brancherCalendrier();
     brancherRecents();
+    brancherMinuteur();
+    ajusterBento();
     mesFiches(''); // prépare les titres de mes fiches pour la recherche
   }
   // Modules : toujours dans cet ordre, chacun son icône et sa couleur (les autres domaines prennent la couleur du thème).
