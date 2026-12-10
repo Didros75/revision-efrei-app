@@ -194,7 +194,7 @@ AJOUTS = {
     "fiche": ("Fiches", {".pdf", ".docx"}),
     "correction": ("Corrections", {".pdf", ".docx", ".pptx"}),
 }
-OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Ressources", "Exercices générés"}
+OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Formules", "Ressources", "Exercices générés"}
 IMPORTER = Path(site_revision.__file__).with_name("importer.py")
 
 
@@ -551,6 +551,42 @@ def corriger(d: Path, m: str, feuille: str):
     return 200, {"ok": True, "tache": claude_appli.lancer("correction", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
 
 
+def formules(d: Path, m: str, doc: str):
+    """« Générer les formules » d'un cours ou d'une feuille d'exercices : Claude écrit Formules/<doc> - formules.md (tableau),
+    puis le serveur la relie au document dans _liens.json (documents → pour)."""
+    f = (d / doc).resolve()
+    if not (doc and f.is_relative_to(d.resolve()) and f.is_file() and f.suffix.lower() in site_revision.DOCS
+            and not any(x.startswith("_") for x in f.relative_to(d.resolve()).parts)):
+        return 400, {"ok": False, "erreur": "document introuvable"}
+    doc = f.relative_to(d.resolve()).as_posix()
+    if not (claude_appli.extraits(d, doc) / "sommaire.md").exists():  # texte pas encore extrait : on le fait (0 token)
+        subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
+    mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
+    liens = lire_liens(d) or {}
+    docs = liens.get("documents") if isinstance(liens.get("documents"), dict) else {}
+    exo = any(e.get("chemin") == doc for e in mat.get("exercices", []))
+    sources: list[str] = []
+    if exo:
+        chap = (docs.get(doc) or {}).get("chapitre", "") if isinstance(docs.get(doc), dict) else ""
+        sources += [t for t in (claude_appli.texte_du_chapitre(d, p) for p in parties_du_chapitre(m, chap)) if t] if chap else []
+        sources += [str(d / c["chemin"]) if c["chemin"].endswith(".md") else str(claude_appli.extraits(d, c["chemin"]))
+                    for c in mat.get("corrections", []) if doc in (c.get("corrige") or [])][:3]
+    sortie = claude_appli.sortie_formules(d, doc)
+    rel_sortie = sortie.relative_to(d).as_posix()
+
+    def fin(t):
+        if not sortie.exists():
+            return
+        with _verrou:
+            l = lire_liens(d)
+            if l is not None:
+                l.setdefault("documents", {})[rel_sortie] = {"pour": [doc], "genere": True}
+                ecrire_liens(d, l)
+
+    consigne = claude_appli.consigne_formules(d, m, doc, exo, sources, sortie)
+    return 200, {"ok": True, "tache": claude_appli.lancer("formules", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
+
+
 def traduire_texte(h):
     """POST /api/traduire {texte, vers: "en"|"fr"} : le texte traduit (Gemini), rien n'est écrit dans les cours."""
     try:
@@ -605,6 +641,11 @@ def route_claude(h, chemin: str, racine: Path):
     if chemin == "/api/claude/corriger" and h.command == "POST":
         try:
             return corriger(d, m, str(lire_json(h, 5000)["fichier"]))
+        except (ValueError, KeyError, TypeError):
+            return 400, {"ok": False, "erreur": "demande illisible"}
+    if chemin == "/api/claude/formules" and h.command == "POST":
+        try:
+            return formules(d, m, str(lire_json(h, 5000)["fichier"]))
         except (ValueError, KeyError, TypeError):
             return 400, {"ok": False, "erreur": "demande illisible"}
     if chemin == "/api/claude/generer" and h.command == "POST":

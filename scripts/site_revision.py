@@ -17,7 +17,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Ressources", "Exercices générés"}
+OUTILS = {"Fiches", "QCM", "Flashcards", "Consignes", "Copies modèles", "DE", "DE entraînement", "Plannings", "Résumés", "Mes cours", "Corrections", "Formules", "Ressources", "Exercices générés"}
 NOM_EXPLICITE_MAJ = re.compile(r"(^|[^A-Za-z])(DE|DS|DST|CE|TD|TP)([^A-Za-z]|$)")
 NOM_EXPLICITE = re.compile(
     r"(devoir|examen|exam([^a-z]|$)|mock|mid ?term|partiel|annale|contr[ôo]le|interro|exercices?|exercises?|^exos?([^a-z]|$)|[^a-z]exos?([^a-z]|$))",
@@ -141,7 +141,7 @@ def texte_extrait(fichier: Path) -> str:
 
 def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", public: bool = False) -> dict:
     m_slug = slug(dossier.name)
-    res = {"nom": dossier.name, "id": m_slug, "annee": annee, "domaine": domaine, "chemin": f"{annee}/{domaine}/{dossier.name}", "cours": [], "chapitres": [], "mesCours": [], "liens": {}, "fiches": [], "cartes": [], "resumes": [], "exercices": [], "copies": [], "qcm": [], "echeances": [], "planning": [], "corrections": [], "ressources": []}
+    res = {"nom": dossier.name, "id": m_slug, "annee": annee, "domaine": domaine, "chemin": f"{annee}/{domaine}/{dossier.name}", "cours": [], "chapitres": [], "mesCours": [], "liens": {}, "fiches": [], "cartes": [], "resumes": [], "exercices": [], "copies": [], "qcm": [], "echeances": [], "planning": [], "corrections": [], "formules": [], "ressources": []}
     try:
         liens = json.loads(lire(dossier / "_liens.json") or "{}")
         liens = liens if isinstance(liens, dict) else {}
@@ -296,6 +296,14 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
         res["corrections"].append({"titre": p.stem.strip().rstrip(". "), "chemin": rel, "fichier": "" if texte else en_pdf(p, sortie / "files" / m_slug / "corrections", sortie),
                                    "md": lire(p) if texte else texte_extrait(p), "genere": bool(lien.get("genere")),
                                    "corrige": [x for x in lien.get("corrige") or [] if isinstance(x, str) and x not in cache]})
+    # Fiches de formules (dossier Formules, .md) : chacune est liée à un cours ou une feuille d'exercices (_liens.json → documents → pour).
+    for p in sorted((dossier / "Formules").glob("*.md")) if (dossier / "Formules").is_dir() else []:
+        rel = p.relative_to(dossier).as_posix()
+        if rel in cache:
+            continue
+        lien = docs.get(rel) if isinstance(docs.get(rel), dict) else {}
+        res["formules"].append({"titre": p.stem.strip().rstrip(". "), "chemin": rel, "fichier": "", "md": lire(p), "genere": bool(lien.get("genere")),
+                                "pour": [x for x in lien.get("pour") or [] if isinstance(x, str) and x not in cache]})
     # Ressources (schémas, graphes, dessins) faites par Claude : Ressources/*.md, en-tête « --- notion / chapitre / type --- » facultatif.
     for p in sorted((dossier / "Ressources").glob("*.md")) if (dossier / "Ressources").is_dir() else []:
         rel = p.relative_to(dossier).as_posix()
@@ -370,7 +378,7 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                 "cles": [] if public else cles_note(f.stem),
             })
     # Titres changés à la main (bouton crayon, _liens.json → documents → titre) : seul l'affichage change, pas le fichier.
-    for k in ("cours", "mesCours", "exercices", "corrections", "fiches", "resumes", "copies"):
+    for k in ("cours", "mesCours", "exercices", "corrections", "formules", "fiches", "resumes", "copies"):
         for d in res.get(k, []):
             t = (res["liens"].get(d.get("chemin")) or {}).get("titre") if isinstance(res["liens"].get(d.get("chemin")), dict) else None
             if isinstance(t, str) and t.strip():

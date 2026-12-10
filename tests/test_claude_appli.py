@@ -122,5 +122,22 @@ class CorrectionScannee(unittest.TestCase):
             self.assertIn("Ne lis JAMAIS de PDF", c.consigne_correction(d, "Maths", "TD1.pdf", [], [], []))
 
 
+class Formules(unittest.TestCase):
+    def test_noms_et_consigne(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "Formules").mkdir()
+            a = c.sortie_formules(d, "Cours/Chp 1.pdf")
+            self.assertEqual(a.name, "Chp 1 - formules.md")
+            a.write_text("x", encoding="utf-8")
+            self.assertEqual(c.sortie_formules(d, "Cours/Chp 1.pdf").name, "Chp 1 - formules (2).md")
+            t1 = c.consigne_formules(d, "Phys", "Cours/Chp 1.pdf", False, [], a)
+            for mot in ("Exemple d'utilisation", "unité", "[nom du fichier du cours, p. N]"):
+                self.assertIn(mot, t1)
+            self.assertIn("utilisées dans les exercices", c.consigne_formules(d, "Phys", "TD1.pdf", True, ["x.md"], a))
+
+
 if __name__ == "__main__":
     unittest.main()

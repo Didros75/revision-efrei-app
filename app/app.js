@@ -333,7 +333,7 @@
     if (!m) return;
     var dr = a.closest('.volet.cours');
     // Clic dans une correction (à droite de sa feuille) : le cours s'ouvre à gauche, au-dessus de la feuille, au lieu de remplacer la correction.
-    if (dr && (dr.dataset.k || '').indexOf('corrections:') === 0) return coursAuDessus(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
+    if (dr && /^(corrections|formules):/.test(dr.dataset.k || '')) return coursAuDessus(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
     scinder(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
   });
   function coursAuDessus(m, k, page, g) {
@@ -1986,7 +1986,7 @@
   // Mes cours archivés : ce qui est rangé, avec « Sortir des archives ».
   function pageArchives() {
     entete('Mes cours archivés', true);
-    var tous = D.matieres.concat(D.archivees || []), html = '', GENRES = ['cours', 'mesCours', 'exercices', 'fiches', 'resumes', 'copies', 'corrections'];
+    var tous = D.matieres.concat(D.archivees || []), html = '', GENRES = ['cours', 'mesCours', 'exercices', 'fiches', 'resumes', 'copies', 'corrections', 'formules'];
     voirArchives = true;
     (D.archives || []).slice().sort().forEach(function (x) {
       var p = x.split('/');
@@ -2255,11 +2255,12 @@
     }).join('') + '</div>' : '';
   }
   function brancherCreer(corps) {
-    corps.querySelectorAll('[data-creer]').forEach(function (b) { b.onclick = function () { preparerAction(b.dataset.creer); }; });
+    corps.querySelectorAll('[data-creer]').forEach(function (b) { b.onclick = function () { if (b.dataset.creer === 'formules') dialogueFormules(matiere(morceaux()[1])); else preparerAction(b.dataset.creer); }; });
   }
   function ongletRevisions(m, corps) {
-    corps.innerHTML = barreCreer([['prof', 'Mode Prof'], ['fiche', 'Créer une fiche'], ['cartes', 'Créer des cartes'], ['resume', 'Créer un résumé'], ['ressource', 'Créer un schéma ou un graphe']]) +
+    corps.innerHTML = barreCreer([['prof', 'Mode Prof'], ['fiche', 'Créer une fiche'], ['cartes', 'Créer des cartes'], ['resume', 'Créer un résumé'], ['formules', 'Créer une fiche de formules'], ['ressource', 'Créer un schéma ou un graphe']]) +
       '<h2 class="rubrique">Fiches</h2><div id="r-fiches"></div>' +
+      ((m.formules || []).length ? '<h2 class="rubrique">Formules</h2>' + liste(m.formules.map(function (f, k) { return tuileDoc(m, { g: 'formules', k: k }); }), '') : '') +
       (m.cartes.length ? '<h2 class="rubrique">Cartes</h2><div id="r-cartes"></div>' : '') +
       (m.resumes.length ? '<h2 class="rubrique">Résumés</h2>' + liste(m.resumes.map(function (r, k) { return tuileDoc(m, { g: 'resumes', k: k }); }), '') : '') +
       ((m.ressources || []).length ? '<h2 class="rubrique">Ressources</h2>' + liste(m.ressources.map(function (r, k) {
@@ -2949,9 +2950,9 @@
         (d.corrige && genre !== 'corrections' ? '<div class="boutons colonne"><button class="bouton" id="voir-corrige">Voir le corrigé</button></div><article class="contenu" id="corrige" hidden></article>' : '') +
         (d.fichier ? '<div class="boutons colonne"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger en PDF</a></div>' : '')
         : '<p class="vide">Document vide.</p>';
-      vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') +
-        menuDoc([d.fichier || !aTexte ? '' : '<button id="imprimer-doc">Imprimer en PDF</button>', outilsDoc(m, genre, i), aTexte ? boutonTraduire(true) : '', boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
-        (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + (d.genere ? '<p><span class="pastille">générée</span> par Claude : vérifie-la avec le cours.</p>' : ''));
+      vue.insertAdjacentHTML('afterbegin', '<div class="outils-doc">' + (genre === 'exercices' ? boutonCorrection(m, d.chemin) + boutonFormules(m, d.chemin) : '') +
+        menuDoc([genre === 'exercices' ? menuFormules(m, d.chemin) : '', d.fichier || !aTexte ? '' : '<button id="imprimer-doc">Imprimer en PDF</button>', outilsDoc(m, genre, i), aTexte ? boutonTraduire(true) : '', boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+        (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + (genre === 'formules' ? formulesPour(m, i) : '') + (d.genere ? '<p><span class="pastille">générée</span> par Claude : vérifie-la avec le cours.</p>' : ''));
       brancherCorrection(m);
       var bi = document.getElementById('imprimer-doc');
       if (bi) bi.onclick = function () { bi.closest('details').open = false; imprimer(vue.querySelector('article.contenu')); };
@@ -2970,7 +2971,7 @@
     }
     vue.innerHTML = '<div class="colonne">' +
       '<div class="boutons"><a class="bouton second" href="' + esc(d.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      (genre === 'exercices' ? boutonCorrection(m, d.chemin) : '') + menuDoc([outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
+      (genre === 'exercices' ? boutonCorrection(m, d.chemin) + boutonFormules(m, d.chemin) : '') + menuDoc([genre === 'exercices' ? menuFormules(m, d.chemin) : '', outilsDoc(m, genre, i), boutonCorbeille(fichiersDoc(genre, d), d.titre, true)]) + '</div>' +
       (aTexte ? '<div class="segment"><button class="actif" data-v="pdf">PDF</button><button data-v="texte">Version texte</button></div>' : '') +
       '<div id="doc" class="pdf"></div>' +
       (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
@@ -2991,8 +2992,8 @@
     if (!c) return aller('#/m/' + m.id + '/cours');
     entete(c.titre, true); noterRecent(m, c.titre);
     boutonClaude(m, c, c.titre);
-    vue.innerHTML = '<div class="colonne"><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' +
-      menuDoc([boutonCorbeille([c.chemin], c.titre), casePrive(m, c.chemin), boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id)]) + '</div>' +
+    vue.innerHTML = '<div class="colonne"><div class="boutons"><a class="bouton second" href="' + esc(c.fichier) + '" target="_blank" rel="noopener" download>Télécharger</a>' + boutonFormules(m, c.chemin) +
+      menuDoc([menuFormules(m, c.chemin), boutonCorbeille([c.chemin], c.titre), casePrive(m, c.chemin), boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id)]) + '</div>' +
       '<div id="notions-cours" class="notions-cours" hidden></div><div id="doc" class="pdf"></div></div>';
     var boite = document.getElementById('doc');
     afficherPdf(boite, c.fichier, c.fichier, page || 0);
@@ -3175,6 +3176,83 @@
       }).catch(function (e) { b.disabled = false; z.textContent = 'Pas lancée : ' + e.message; });
     };
   }
+  // ---------- Fiches de formules : liées à un cours ou à une feuille d'exercices (m.formules[].pour = chemins) ----------
+  // Une feuille d'exercices montre aussi les fiches de formules des cours de son chapitre.
+  function formulesDe(m, chemin) {
+    var cibles = [chemin], k = (m.exercices || []).map(function (e) { return e.chemin; }).indexOf(chemin), l = [];
+    if (k >= 0) chapitresDe(m).forEach(function (c) {
+      if (c.exos.some(function (x) { return x.k === k; })) c.parties.forEach(function (p) { var cc = m.cours[p.cours]; if (cc && cc.chemin) cibles.push(cc.chemin); });
+    });
+    (m.formules || []).forEach(function (f, i) { if (!docArchive(m, f.chemin) && (f.pour || []).some(function (x) { return cibles.indexOf(x) >= 0; })) l.push(i); });
+    return l;
+  }
+  function boutonFormules(m, chemin) {
+    var l = chemin ? formulesDe(m, chemin) : [];
+    return l.length ? '<button class="bouton" data-formules="voir" data-f="' + esc(chemin) + '">Afficher les formules' + (l.length > 1 ? ' (' + l.length + ')' : '') + '</button>' : '';
+  }
+  function menuFormules(m, chemin) {
+    if (!chemin) return '';
+    return (formulesDe(m, chemin).length ? '<button data-formules="voir" data-f="' + esc(chemin) + '">Afficher les formules</button>' : '') +
+      (APPLI_PC && /\.(pdf|docx|pptx|doc|ppt)$/i.test(chemin) ? '<button data-formules="generer" data-f="' + esc(chemin) + '">Générer les formules</button>' : '');
+  }
+  // À droite du document ; plusieurs fiches : petites flèches ‹ › dans la barre du volet.
+  function scinderFormules(m, l, i) {
+    i = (i + l.length) % l.length;
+    scinder(m, l[i], 1, 'formules');
+    var bar = vue.querySelector('.volet.cours .barre-volet #fermer-scinde');
+    if (!bar || l.length < 2) return;
+    bar.insertAdjacentHTML('beforebegin', '<button class="icone" data-fnav="-1" aria-label="Fiche précédente" title="Fiche précédente">‹</button><span class="meta">' + (i + 1) + '/' + l.length + '</span>' +
+      '<button class="icone" data-fnav="1" aria-label="Fiche suivante" title="Fiche suivante">›</button>');
+    vue.querySelectorAll('.volet.cours [data-fnav]').forEach(function (b) { b.onclick = function () { scinderFormules(m, l, i + +b.dataset.fnav); }; });
+  }
+  vue.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-formules]');
+    if (!b) return;
+    var m = matiere(morceaux()[1]);
+    if (!m) return;
+    var menu = b.closest('details.menu-doc');
+    if (menu) menu.open = false;
+    if (b.dataset.formules === 'voir') scinderFormules(m, formulesDe(m, b.dataset.f), 0);
+    else dialogueFormules(m, b.dataset.f);
+  });
+  // « Créer une fiche de formules » : on choisit le cours ou la feuille d'exercices, Claude écrit un tableau (formule, termes + unités, exemple, page du cours).
+  function dialogueFormules(m, chemin) {
+    var ok = function (d) { return d.chemin && /\.(pdf|docx|pptx|doc|ppt)$/i.test(d.chemin) && !docArchive(m, d.chemin); };
+    var opt = function (d) { return '<option value="' + esc(d.chemin) + '"' + (d.chemin === chemin ? ' selected' : '') + '>' + esc(d.titre) + '</option>'; };
+    var cours = m.cours.filter(ok), exos = (m.exercices || []).filter(function (e) { return ok(e) && !e.blanc && !e.genere; });
+    var corps = document.getElementById('ajout-corps');
+    document.querySelector('#fenetre-ajout h2').textContent = 'Fiche de formules';
+    if (!cours.length && !exos.length) { corps.innerHTML = '<p class="info">Aucun cours ni feuille d’exercices à lier dans cette matière.</p>'; fenetreAjout.showModal(); return; }
+    corps.innerHTML = '<div class="formulaire"><label class="champ">Pour quel document ?<select id="fo-doc">' +
+      (cours.length ? '<optgroup label="Cours">' + cours.map(opt).join('') + '</optgroup>' : '') + (exos.length ? '<optgroup label="Feuilles d’exercices">' + exos.map(opt).join('') + '</optgroup>' : '') + '</select></label>' +
+      '<p class="meta">Un tableau : formule, explication de chaque terme (avec les unités), exemple d’utilisation, page du cours. Pour une feuille d’exercices : les formules du cours et celles utilisées dans les exercices.</p>' +
+      '<p class="erreur" id="fo-erreur"></p><div id="fo-suivi" class="meta"></div><div class="boutons"><button class="bouton" id="fo-ok">Créer la fiche</button></div></div>';
+    fenetreAjout.showModal();
+    document.getElementById('fo-ok').onclick = function () {
+      var b = this, z = document.getElementById('fo-suivi');
+      b.disabled = true;
+      z.innerHTML = barreAvance({ titre: 'la fiche de formules' }) + 'Tu peux fermer cette fenêtre.';
+      posterJson('/api/claude/formules?m=' + encodeURIComponent(m.chemin), { fichier: document.getElementById('fo-doc').value }).then(function (j) {
+        return suivreTache(j.tache, function (ev) {
+          if (ev.type === 'erreur') z.textContent = ev.texte;
+          else if (ev.type === 'fin') {
+            if (ev.etat === 'fini') { bandeauClaude('<strong>Fiche de formules prête</strong>', 8000); rechargerDonnees(); if (fenetreAjout.open) fenetreAjout.close(); }
+            else { b.disabled = false; z.textContent = z.textContent || 'Arrêtée avant la fin.'; }
+          }
+        });
+      }).catch(function (e) { b.disabled = false; z.textContent = ''; document.getElementById('fo-erreur').textContent = 'Pas lancée : ' + e.message; });
+    };
+  }
+  // Page d'une fiche de formules : les documents auxquels elle est liée.
+  function formulesPour(m, k) {
+    var f = m.formules[k], l = [];
+    (f.pour || []).forEach(function (c) {
+      var i = m.cours.map(function (x) { return x.chemin; }).indexOf(c), j = m.exercices.map(function (x) { return x.chemin; }).indexOf(c);
+      if (i >= 0) l.push('<a class="bouton-lien" href="#/m/' + m.id + '/lire/' + i + '">' + esc(m.cours[i].titre) + '</a>');
+      else if (j >= 0) l.push('<a class="bouton-lien" href="#/m/' + m.id + '/doc/exercices/' + j + '">' + esc(m.exercices[j].titre) + '</a>');
+    });
+    return '<div class="corrige-de"><span class="etiquette">Formules de</span>' + (l.join('') || '<span class="meta">aucun document lié</span>') + '</div>';
+  }
   // Imprimer en PDF (Windows : « Microsoft Print to PDF ») seulement ce texte, pas le reste de la page.
   function imprimer(el) {
     el.classList.add('a-imprimer');
@@ -3231,7 +3309,7 @@
     else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : d.genere ? 'Exercices générés (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
-    else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
+    else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'formules' ? 'Fiche de formules' : it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
     return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
       voirArchives ? [] : fichiersDoc(it.g, d), d.titre, d.chemin);
   }

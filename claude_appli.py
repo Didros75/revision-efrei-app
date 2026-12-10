@@ -576,3 +576,37 @@ def consigne_correction(d: Path, m: str, feuille: str, corrections: list[str], a
             "le piège à éviter s'il y en a un, et la source de la propriété utilisée, écrite EXACTEMENT [nom du fichier, p. N] (jamais « section », « chapitre » ou « slide » à la place de « p. », jamais un numéro de chapitre seul)."
             "Si tu n'es pas sûr d'une réponse, écris-le clairement (*à vérifier*) au lieu d'inventer.\n"
             "Pour finir : seulement « Correction prête. »")
+
+
+def sortie_formules(d: Path, doc: str) -> Path:
+    """Formules/<document> - formules.md ; une deuxième fiche pour le même document s'appelle « … (2).md »."""
+    base = propre(Path(doc).stem) + " - formules"
+    p = d / "Formules" / (base + ".md")
+    n = 2
+    while p.exists():
+        p = d / "Formules" / f"{base} ({n}).md"
+        n += 1
+    return p
+
+
+def consigne_formules(d: Path, m: str, doc: str, exo: bool, sources: list[str], sortie: Path) -> str:
+    """Fiche de formules (tableau) d'un cours, ou d'une feuille d'exercices (formules du cours + celles utilisées dans les exos)."""
+    cible = (f"Texte de la feuille : {extraits(d, doc)}.\nTexte du cours et des corrections liés : "
+             + (" ; ".join(sources) or "cherche le chapitre utile dans les dossiers _extraits de la matière") + ".\n") if exo \
+        else f"Texte du cours : {extraits(d, doc)} (lis sommaire.md, puis les parties).\n"
+    portee = ("les formules IMPORTANTES du cours qui concernent cette feuille, puis celles réellement utilisées pour résoudre ses exercices" if exo
+              else "toutes les formules importantes du cours")
+    return (f"Écris une fiche de formules pour « {Path(doc).stem} » de « {m} » : {portee}.\n" + cible +
+            "Ne lis JAMAIS de PDF : seulement les dossiers _extraits indiqués.\n"
+            f"Écris UNIQUEMENT le fichier {sortie} :\n"
+            f"# Formules — {Path(doc).stem}\n"
+            "*Fiche générée par Claude : vérifie-la avec le cours.*\n"
+            + ("puis deux parties : « ## Formules du cours » puis « ## Formules utilisées dans les exercices », " if exo else "puis, éventuellement regroupées par « ## Thème », ")
+            + "chacune en UN tableau Markdown aux colonnes EXACTES :\n"
+            "| Formule | Termes (symbole : sens, unité) | Exemple d'utilisation | Source |\n"
+            "- Formule : en LaTeX ($…$), une seule formule par ligne ;\n"
+            "- Termes : chaque symbole expliqué (« $m$ : masse, en kg »), séparés par <br>, avec l'unité quand elle existe (physique, chimie…) ; sans unité : écris « sans unité » seulement si c'est utile ;\n"
+            "- Exemple d'utilisation : un petit exemple chiffré ou concret, calculé jusqu'au résultat (obligatoire pour CHAQUE formule) ;\n"
+            "- Source : la référence EXACTE [nom du fichier du cours, p. N] de la page du cours où la formule se trouve (un seul crochet) ; pour une formule des exercices : [nom de la feuille, p. N] ou, si elle vient du cours, la référence du cours.\n"
+            "Aucune commande LaTeX hors des $. Le caractère | ne doit jamais apparaître dans une cellule (écris \\mid ou \\lvert dans les $). Si tu n'es pas sûr d'une formule, écris *à vérifier* dans sa cellule Exemple.\n"
+            "Pour finir : seulement « Formules prêtes. »")
