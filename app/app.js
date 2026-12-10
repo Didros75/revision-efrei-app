@@ -3746,6 +3746,7 @@
       c.mes.forEach(function (it) { docs.push(['Mes notes', m.mesCours[it.k]]); });
       c.fiches.forEach(function (it) { docs.push([it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : 'Fiche', m[it.g][it.k]]); });
       c.exos.forEach(function (it) { docs.push(['Exercice', m.exercices[it.k]]); });
+      c.parties.forEach(function (p) { var t = p.texte && tel.textes && tel.textes[p.texte]; if (t) docs.push(['Cours du prof', { titre: (m.cours[p.cours] || {}).titre + (p.seul ? '' : ' — ' + p.titre), md: t }]); });
       docs.forEach(function (x) {
         var d = x[1], md = d && d.md ? d.md.replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim() : '';
         if (!md) return;
@@ -3841,25 +3842,39 @@
     if (!f.open) f.showModal();
     f.querySelector('#tel-q').focus();
   }
+  // Textes des cours (PDF, PowerPoint…) des chapitres cochés : un fichier .md par chapitre dans le dépôt privé, lu seulement quand on pose une question.
+  function chargerTextesTel(m, ids) {
+    tel.textes = tel.textes || {};
+    var aLire = [];
+    chapitresDe(m).filter(function (c) { return ids[c.id]; }).forEach(function (c) {
+      c.parties.forEach(function (p) { if (p.texte && tel.textes[p.texte] === undefined && aLire.indexOf(p.texte) < 0) aLire.push(p.texte); });
+    });
+    return Promise.all(aLire.map(function (rel) {
+      return octetsFichier(rel).then(function (b) { tel.textes[rel] = new TextDecoder('utf-8').decode(b); }).catch(function () { tel.textes[rel] = ''; });
+    }));
+  }
   function envoyerTel() {
     var q = document.getElementById('tel-q'), question = q.value.trim(), m = tel.m;
     if (!question || tel.envoi) return;
     if (!BOITE) return bulleTel('claude', '<p class="erreur">Cette fonction demande le site privé (jeton du téléphone).</p>');
-    var ctx = texteChapitresTel(m, tel.chaps);
     if (!Object.keys(tel.chaps).some(function (k) { return tel.chaps[k]; })) { document.getElementById('tel-chaps').open = true; return bulleTel('claude', '<p class="info">Coche d’abord un ou plusieurs chapitres.</p>'); }
-    if (!ctx) return bulleTel('claude', '<p class="info">Ces chapitres n’ont ni fiche, ni résumé, ni notes transcrites sur le téléphone : coche-en d’autres.</p>');
-    q.value = '';
     tel.envoi = true;
     document.getElementById('tel-envoyer').disabled = true;
-    bulleTel('moi', esc(question).replace(/\n/g, '<br>'));
-    var att = bulleTel('claude', '<p class="info">Gemini réfléchit…</p>');
-    var corps = { system_instruction: { parts: [{ text: SYSTEME_TEL + '\n\nMatière : ' + m.nom + '\n\nCOURS :\n' + ctx }] },
-      contents: tel.histo.slice(-8).concat([{ role: 'user', parts: [{ text: question }] }]) };
-    cleIA().then(function (cle) { return modelesTel(cle).then(function (l) { if (tel.bon && l.indexOf(tel.bon) > 0) l = [tel.bon].concat(l.filter(function (x) { return x !== tel.bon; })); return appelGemini(cle, l, corps, 0); }); }).then(function (r) {
-      tel.histo.push({ role: 'user', parts: [{ text: question }] }, { role: 'model', parts: [{ text: r.texte }] });
-      att.innerHTML = rendre(r.texte);
-      diagrammes(att);
-    }).catch(function (e) { att.innerHTML = '<p class="erreur">' + esc(e.message) + '</p>'; })
+    var att = null;
+    chargerTextesTel(m, tel.chaps).then(function () {
+      var ctx = texteChapitresTel(m, tel.chaps);
+      if (!ctx) { tel.envoi = false; document.getElementById('tel-envoyer').disabled = false; return bulleTel('claude', '<p class="info">Ces chapitres n’ont ni cours, ni fiche, ni résumé, ni notes transcrites sur le téléphone : coche-en d’autres.</p>'); }
+      q.value = '';
+      bulleTel('moi', esc(question).replace(/\n/g, '<br>'));
+      att = bulleTel('claude', '<p class="info">Gemini réfléchit…</p>');
+      var corps = { system_instruction: { parts: [{ text: SYSTEME_TEL + '\n\nMatière : ' + m.nom + '\n\nCOURS :\n' + ctx }] },
+        contents: tel.histo.slice(-8).concat([{ role: 'user', parts: [{ text: question }] }]) };
+      return cleIA().then(function (cle) { return modelesTel(cle).then(function (l) { if (tel.bon && l.indexOf(tel.bon) > 0) l = [tel.bon].concat(l.filter(function (x) { return x !== tel.bon; })); return appelGemini(cle, l, corps, 0); }); }).then(function (r) {
+        tel.histo.push({ role: 'user', parts: [{ text: question }] }, { role: 'model', parts: [{ text: r.texte }] });
+        att.innerHTML = rendre(r.texte);
+        diagrammes(att);
+      });
+    }).catch(function (e) { if (att) att.innerHTML = '<p class="erreur">' + esc(e.message) + '</p>'; })
       .then(function () { tel.envoi = false; document.getElementById('tel-envoyer').disabled = false; document.getElementById('tel-msgs').scrollTop = 1e9; });
   }
   function qrJeton(url, jeton, zone) {

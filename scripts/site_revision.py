@@ -312,8 +312,16 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
             notions.setdefault(r["notion"], set()).update(t.strip().lower() for t in (r["notion"], r["anglais"]) if len(t.strip()) > 2)
     for c in res["chapitres"]:
         chemin = c.pop("_texte", None)
-        texte = lire(chemin).lower() if chemin and notions else ""
+        brut = lire(chemin) if chemin and (notions or not public) else ""
+        texte = brut.lower() if notions else ""
         c["notions"] = [n for n, termes in notions.items() if any(t in texte for t in termes)]
+        if brut.strip() and not public:  # texte du cours (PDF, PowerPoint…) pour les questions à l'IA sur le téléphone : un fichier par chapitre, lu à la demande
+            dest = sortie / "files" / m_slug / "textes" / (slug(c["id"]) + "-" + hashlib.md5(c["id"].encode("utf-8")).hexdigest()[:6] + ".md")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if not dest.exists() or dest.read_text(encoding="utf-8") != brut:
+                dest.write_text(brut, encoding="utf-8")
+            UTILISES.add(os.path.normcase(os.path.abspath(dest)))
+            c["texte"] = dest.relative_to(sortie).as_posix()
     # Liens (chapitre, exercices) choisis au dépôt, et chapitres créés à la main.
     res["liens"] = liens.get("documents", {}) if isinstance(liens.get("documents"), dict) else {}
     if cache:  # site public : aucun chemin de document privé, ni comme document lié, ni comme exercice lié
