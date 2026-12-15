@@ -53,6 +53,9 @@ Règles strictes :
 - """ + latex_verif.CONSIGNE_FORMULES.replace("\n", "\n  ") + r"""
 - Pas de phrase d'introduction ni de conclusion à toi : seulement le contenu."""
 
+EN_ANGLAIS = ("\n\nRÉGLAGE INTERNATIONAL : écris TOUTE la transcription en anglais. Traduis le texte français en anglais fidèlement "
+              "(titres, phrases, légendes) ; les formules, le code et les noms propres restent tels quels.")
+
 
 class ErreurGemini(Exception):
     pass
@@ -316,10 +319,15 @@ def lancer(pdf: Path, sortie: Path, contexte: str, apres=None, cours: bool = Fal
         try:
             if _une_a_la_fois.locked():
                 ev({"type": "texte", "texte": "En attente : une autre transcription Gemini passe d'abord."})
+            anglais = claude_appli.en_anglais()  # mode International : la transcription est écrite en anglais
+            systeme = (CONSIGNE_COURS if cours else CONSIGNE) + (EN_ANGLAIS if anglais else "")
             with _une_a_la_fois:
                 utilises = set()
-                md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=CONSIGNE_COURS if cours else CONSIGNE, rechange=secours(c), utilises=utilises, annule=lambda: bool(t.get("annule")))
-            entete = (f"# {pdf.stem}\n\n*{"Conversion d'un cours tapé" if cours else "Transcription d'un cours manuscrit OneNote"} par Gemini ({', '.join(sorted(utilises)) or c['modele']}). "
+                md = transcrire_pdf(pdf, c["cle"], c["modele"], contexte, ev, systeme=systeme, rechange=secours(c), utilises=utilises, annule=lambda: bool(t.get("annule")))
+            qui = ', '.join(sorted(utilises)) or c['modele']
+            entete = (f"# {pdf.stem}\n\n*{"Typed course converted" if cours else "Handwritten OneNote course transcribed"} by Gemini ({qui}). Source: {pdf.name}. Date: {time.strftime('%d/%m/%Y')}.*\n\n"
+                      if anglais else
+                      f"# {pdf.stem}\n\n*{"Conversion d'un cours tapé" if cours else "Transcription d'un cours manuscrit OneNote"} par Gemini ({qui}). "
                       f"Source : {pdf.name}. Date : {time.strftime('%d/%m/%Y')}.*\n\n")
             if t.get("annule"):
                 raise Annulee()  # annulé pendant le dernier lot : rien n'est écrit

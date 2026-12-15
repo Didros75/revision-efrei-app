@@ -172,7 +172,7 @@ def texte_du_chapitre(dossier_matiere: Path, cle: str) -> str:
 
 def contexte_cours(matiere: str, dossier_matiere: Path, cles: list[str], titres: dict) -> str:
     lignes = [f"[Mode COURS — matière « {matiere} », dossier {dossier_matiere}, mémoire {dossier_matiere / 'notes.md'}.",
-              f"Données de l'utilisateur dans {RACINE}. Réponds en français, phrases simples.]"]
+              f"Données de l'utilisateur dans {RACINE}. Réponds en {'anglais' if en_anglais() else 'français'}, phrases simples.]"]
     if cles:
         lignes.append(f"PÉRIMÈTRE = les chapitres cochés (ce que {prenom() or 'l’élève'} veut travailler maintenant) :")
         for c in cles:
@@ -273,8 +273,9 @@ def lancer(action: str, prompt: str, contexte: str, cwd: Path, session: str | No
     contexte += "\n\nPour chercher ou lire des fichiers, utilise Glob, Grep et Read, jamais ls, grep ou cat dans un terminal (le terminal est refusé)."
     contexte += ("\n\nRéférences au cours : une référence s'écrit TOUJOURS [nom du fichier, p. N] (ou [nom du fichier, p. N-M]), un seul crochet par référence, rien d'autre dedans "
                  "(ni titre de tableau, ni citation, ni « section », ni « et »). Le détail utile (tableau, citation) va dans la phrase, hors des crochets. L'appli en fait un lien cliquable.")
-    if en_anglais():  # réglage « Claude répond en anglais »
-        contexte += "\n\nRéglage de l'élève : réponds et écris TOUT en anglais (messages du chat, fiches, résumés, QCM, corrections…), même si la demande ou le cours est en français."
+    if en_anglais():  # réglage « Int » (Réglages, à côté du semestre)
+        contexte += ("\n\nRéglage de l'élève (mode International) : réponds et écris TOUT en anglais (messages du chat, explications, fiches, cartes, résumés, QCM, DE, "
+                     "corrections, transcriptions, fichiers .md…), même si la demande, les consignes ou le cours sont en français. Garde les noms de fichiers tels quels.")
     tid = uuid.uuid4().hex[:12]
     t = {"id": tid, "action": action, "etat": "en-cours", "evenements": [], "texte": "", "session": session, "debut": time.time()}
     _taches[tid] = t

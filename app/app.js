@@ -3935,8 +3935,16 @@
       var opts = ANNEES.map(function (a) {
         return semestresDe(a).map(function (s) { return '<option value="' + s + '"' + (s === k.semestre ? ' selected' : '') + '>' + s + ' · ' + esc(a) + '</option>'; }).join('');
       }).join('');
-      z.innerHTML = '<select class="aj-sem-choix" id="sem-actuel" aria-label="Semestre actuel">' + (k.semestre ? '' : '<option value="" selected hidden>Choisir…</option>') + opts + '</select>';
-      var sel = document.getElementById('sem-actuel');
+      z.innerHTML = '<div class="champs-ligne"><select class="aj-sem-choix" id="sem-actuel" aria-label="Semestre actuel">' + (k.semestre ? '' : '<option value="" selected hidden>Choisir…</option>') + opts + '</select>' +
+        // Int : tout ce que Claude et Gemini écrivent (chat, fiches, cartes, QCM, transcriptions, .md) est en anglais, et les textes s'affichent traduits.
+        '<select class="aj-sem-choix" id="langue" aria-label="Langue"><option value="">Classique</option><option value="int"' + (k.anglais ? ' selected' : '') + '>Int</option></select></div>';
+      var sel = document.getElementById('sem-actuel'), lg = document.getElementById('langue');
+      lg.onchange = function () {
+        var en = lg.value === 'int';
+        fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anglais: en }) })
+          .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.erreur); MODE_INT = en; })
+          .catch(function (e) { bandeauClaude(esc(e.message), 5000); lg.value = MODE_INT ? 'int' : ''; });
+      };
       sel.onchange = function () {
         sel.disabled = true;
         fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ semestre: sel.value }) })
@@ -4291,15 +4299,7 @@
     if (!z) return;
     fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) {
       z.innerHTML = '<p>' + (k.connecte ? 'Claude est connecté à ton compte (chat, fiches, QCM, transcriptions si tu le choisis).' : 'Claude n’est pas connecté.') + '</p>' +
-        '<div class="boutons"><button class="bouton second" id="reg-claude-co">' + (k.connecte ? 'Changer de compte' : 'Me connecter à Claude') + '</button></div><p class="info" id="reg-claude-msg"></p>' +
-        '<label class="case"><input type="checkbox" id="reg-anglais"> International : Claude répond en anglais et les textes s’affichent traduits en anglais</label>';
-      var ang = document.getElementById('reg-anglais');
-      fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (c) { ang.checked = !!c.anglais; });
-      ang.onchange = function () {
-        MODE_INT = ang.checked;
-        fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anglais: ang.checked }) })
-          .catch(function () { ang.checked = !ang.checked; });
-      };
+        '<div class="boutons"><button class="bouton second" id="reg-claude-co">' + (k.connecte ? 'Changer de compte' : 'Me connecter à Claude') + '</button></div><p class="info" id="reg-claude-msg"></p>';
       document.getElementById('reg-claude-co').onclick = function () {
         fetch('/api/claude/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function () {
           document.getElementById('reg-claude-msg').textContent = 'Une fenêtre s’ouvre : connecte-toi dans le navigateur, puis reviens ici et rouvre Réglages.';

@@ -47,6 +47,12 @@ class Permissions(unittest.TestCase):
                         f'cd "{R}" && py "{S / "exporter.py"}" "{R / "a.md"}"'):
             self.non("Bash", {"command": mauvais})
 
+    def test_mode_international(self):
+        from unittest import mock
+        for anglais, mot in ((False, "Réponds en français"), (True, "Réponds en anglais")):
+            with mock.patch.object(c, "en_anglais", return_value=anglais):
+                self.assertIn(mot, c.contexte_cours("Crypto", R / "Ingé 1" / "Maths" / "Crypto", [], {}))
+
     def test_outils_inconnus_refuses(self):
         self.non("WebFetch", {"url": "https://example.com"})
         self.ok("TodoWrite", {"todos": []})
