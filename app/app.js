@@ -3824,7 +3824,7 @@
         return '<button data-cle="' + cle + '" data-v="' + o[0] + '"' + (String(r[cle]) === String(o[0]) ? ' class="actif"' : '') + '>' + o[1] + '</button>';
       }).join('') + '</div>';
     }
-    vue.innerHTML = (APPLI_PC ? '<h2 class="rubrique">Semestre actuel</h2><div class="contenu bilan" id="reg-semestre"><p class="info">Chargement…</p></div>' : '') +
+    vue.innerHTML = (APPLI_PC ? '<h2 class="rubrique">Semestre actuel</h2><div id="reg-semestre" class="reg-semestre"></div>' : '') +
       '<h2 class="rubrique">Style</h2><div class="themes">' + STYLES.map(function (s) {
         var actif = r.style === s[0];
         return '<button class="theme' + (actif ? ' actif' : '') + '" data-style-id="' + s[0] + '" aria-pressed="' + actif + '" style="background:' + s[2] + '">' +
@@ -3919,17 +3919,15 @@
       var opts = ANNEES.map(function (a) {
         return semestresDe(a).map(function (s) { return '<option value="' + s + '"' + (s === k.semestre ? ' selected' : '') + '>' + s + ' · ' + esc(a) + '</option>'; }).join('');
       }).join('');
-      z.innerHTML = '<div class="champs-ligne"><select id="sem-actuel" aria-label="Semestre actuel">' + (k.semestre ? '' : '<option value="" selected hidden>Choisir…</option>') + opts + '</select></div>' +
-        '<p class="info" id="sem-msg">Les matières des autres semestres sont rangées dans « Mes cours archivés » (tu peux les en sortir). Le téléphone ne propose que les matières de ce semestre.</p>';
-      var sel = document.getElementById('sem-actuel'), msg = document.getElementById('sem-msg');
+      z.innerHTML = '<select class="aj-sem-choix" id="sem-actuel" aria-label="Semestre actuel">' + (k.semestre ? '' : '<option value="" selected hidden>Choisir…</option>') + opts + '</select>';
+      var sel = document.getElementById('sem-actuel');
       sel.onchange = function () {
-        if (!confirm('Passer au semestre ' + sel.value + ' ?\n\nLes matières des autres semestres iront dans « Mes cours archivés ». Celles du ' + sel.value + ' en sortent.')) { sel.value = k.semestre || ''; return; }
         sel.disabled = true;
         fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ semestre: sel.value }) })
           .then(function (r) { return r.json(); }).then(function (j) {
             if (!j.ok) throw new Error(j.erreur);
-            k.semestre = j.semestre; msg.textContent = 'Semestre ' + j.semestre + ' choisi. Les autres matières sont dans « Mes cours archivés ».'; rechargerDonnees();
-          }).catch(function (e) { msg.textContent = e.message; sel.value = k.semestre || ''; })
+            k.semestre = j.semestre; rechargerDonnees();
+          }).catch(function (e) { bandeauClaude(esc(e.message), 5000); sel.value = k.semestre || ''; })
           .then(function () { sel.disabled = false; });
       };
     });
@@ -4232,7 +4230,6 @@
       b.disabled = enCours;
       if (enCours) setTimeout(reglageSite, 3000);
       b.onclick = function () {
-        if (!confirm('Publier pour le téléphone ? Tes cours (sauf ceux cochés « Privé ») partent dans ton dépôt GitHub privé ; le site public n’a que l’interface. Le téléphone les lit avec le jeton du QR code.')) return;
         fetch('/api/publier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(reglageSite);
       };
     });
