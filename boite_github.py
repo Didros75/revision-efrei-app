@@ -1,7 +1,8 @@
 """Boîte aux lettres GitHub : le téléphone y dépose des événements (evenements/<id>.json), même PC éteint.
 Le serveur du PC la relève toutes les 5 minutes avec `gh` (déjà connecté), range chaque événement, puis efface le fichier.
 Un même id remplace au lieu de doubler : si l'effacement rate, le relevé suivant ne crée pas de doublon.
-Dans l'autre sens, le PC dépose la liste de tous les événements (evenements.json) dès qu'elle change : le téléphone la lit.
+Dans l'autre sens, le PC dépose la liste de tous les événements (evenements.json) et les matières du semestre actuel
+(matieres.json) dès qu'elles changent : le téléphone les lit.
 """
 
 import base64
@@ -73,23 +74,29 @@ def relever(racine: Path, api) -> int:
     return ranges
 
 
-def deposer_liste(racine: Path, api, etat: dict) -> bool:
-    """Met evenements.json à jour dans la boîte s'il a changé. Rend True si un envoi a été fait."""
-    contenu = json.dumps(serveur_appli.liste_evenements(racine), ensure_ascii=False, indent=1)
-    if contenu == etat.get("dernier"):
+def deposer(api, etat: dict, nom: str, valeur) -> bool:
+    """Met <nom> à jour dans la boîte s'il a changé. Rend True si un envoi a été fait."""
+    contenu = json.dumps(valeur, ensure_ascii=False, indent=1)
+    if contenu == etat.get(nom):
         return False
-    code, sortie = api(f"repos/{BOITE}/contents/evenements.json")
-    corps = {"message": "Liste des événements (PC)", "content": base64.b64encode(contenu.encode("utf-8")).decode()}
+    code, sortie = api(f"repos/{BOITE}/contents/{nom}")
+    corps = {"message": f"{nom} (PC)", "content": base64.b64encode(contenu.encode("utf-8")).decode()}
     if code == 0:
         f = json.loads(sortie)
         if base64.b64decode(f.get("content", "")).decode("utf-8") == contenu:
-            etat["dernier"] = contenu
+            etat[nom] = contenu
             return False
         corps["sha"] = f["sha"]
-    code, _ = api("-X", "PUT", f"repos/{BOITE}/contents/evenements.json", "--input", "-", entree=json.dumps(corps))
+    code, _ = api("-X", "PUT", f"repos/{BOITE}/contents/{nom}", "--input", "-", entree=json.dumps(corps))
     if code == 0:
-        etat["dernier"] = contenu
+        etat[nom] = contenu
     return code == 0
+
+
+def deposer_listes(racine: Path, api, etat: dict):
+    """evenements.json (le calendrier) et matieres.json (les matières du semestre actuel, pour le + du téléphone)."""
+    deposer(api, etat, "evenements.json", serveur_appli.liste_evenements(racine))
+    deposer(api, etat, "matieres.json", serveur_appli.matieres_du_semestre(racine))
 
 
 reveil = threading.Event()  # mis par le serveur après un changement d'événement : envoi tout de suite
@@ -113,7 +120,7 @@ def demarrer(racine: Path):
                         BOITE = login.strip() + "/mystudies-boite"
                 if BOITE:
                     relever(racine, api)
-                    deposer_liste(racine, api, etat)
+                    deposer_listes(racine, api, etat)
             except Exception as e:  # noqa: BLE001 — le relevé ne doit jamais s'arrêter pour de bon
                 noter(racine, f"{type(e).__name__}: {e}")
             reveil.wait(PAUSE)

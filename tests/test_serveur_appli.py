@@ -624,11 +624,42 @@ class Tests(unittest.TestCase):
                     return 0, "{}"
                 return 1, ""  # pas encore de evenements.json
             etat = {}
-            self.assertTrue(boite_github.deposer_liste(racine, api2, etat))
-            self.assertFalse(boite_github.deposer_liste(racine, api2, etat))
+            (racine / "Ingé 1" / "Maths" / "Crypto").mkdir(parents=True)
+            boite_github.deposer_listes(racine, api2, etat)
+            boite_github.deposer_listes(racine, api2, etat)
+            self.assertEqual(len(envois), 2)  # une fois chacun, puis seulement s'ils changent
             liste = json.loads(base64.b64decode(envois[0]["content"]).decode("utf-8"))
             self.assertEqual([e["titre"] for e in liste], ["Oral d’anglais"])
             self.assertNotIn("sha", envois[0])
+            mats = json.loads(base64.b64decode(envois[1]["content"]).decode("utf-8"))
+            self.assertEqual(mats, [{"chemin": "Ingé 1/Maths/Crypto", "nom": "Crypto", "semestre": ""}])
+
+    def test_semestre_actuel(self):
+        import json, tempfile
+        from unittest import mock
+        import claude_appli
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t) / "cm"
+            for m, s in (("Ingé 1/Maths/Crypto", "S5"), ("Ingé 1/Maths/Proba", "S6"), ("P2/Maths/Algèbre", "S4"), ("Ingé 1/Formation générale/LAC", "")):
+                (racine / m).mkdir(parents=True)
+                if s:
+                    (racine / m / "_liens.json").write_text(json.dumps({"semestre": s}), encoding="utf-8")
+            (racine / "_archives.json").write_text(json.dumps(["Ingé 1/Maths/Crypto", "Ingé 1/Formation générale/LAC"]), encoding="utf-8")
+
+            def poster(corps):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin="/api/dossier")
+                serveur_appli.traiter(h, "/api/dossier", racine)
+                return h.code
+
+            with mock.patch.object(claude_appli, "DOSSIER_CONFIG", Path(t) / "lad" / "dossier.json"), mock.patch.object(serveur_appli, "apres_evenement", None):
+                self.assertEqual(poster({"semestre": "S11"}), 400)
+                self.assertEqual(poster({"semestre": "S5"}), 200)
+                self.assertEqual(serveur_appli.semestre_actuel(), "S5")
+                # S5 sort des archives, S4 et S6 y vont, LAC (sans semestre, archivé à la main) ne bouge pas
+                self.assertEqual(sorted(serveur_appli.lire_archives(racine)), ["Ingé 1/Formation générale/LAC", "Ingé 1/Maths/Proba", "P2/Maths/Algèbre"])
+                self.assertEqual([m["chemin"] for m in serveur_appli.matieres_du_semestre(racine)], ["Ingé 1/Maths/Crypto"])
+                self.assertEqual(poster({"semestre": "S6"}), 200)
+                self.assertEqual([m["chemin"] for m in serveur_appli.matieres_du_semestre(racine)], ["Ingé 1/Maths/Proba"])
 
     def test_routes_du_pont_non_prises(self):
         self.assertFalse(serveur_appli.traiter(FausseRequete(), "/ouvrir", Path(".")))

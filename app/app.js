@@ -3824,7 +3824,7 @@
         return '<button data-cle="' + cle + '" data-v="' + o[0] + '"' + (String(r[cle]) === String(o[0]) ? ' class="actif"' : '') + '>' + o[1] + '</button>';
       }).join('') + '</div>';
     }
-    vue.innerHTML =
+    vue.innerHTML = (APPLI_PC ? '<h2 class="rubrique">Semestre actuel</h2><div class="contenu bilan" id="reg-semestre"><p class="info">Chargement…</p></div>' : '') +
       '<h2 class="rubrique">Style</h2><div class="themes">' + STYLES.map(function (s) {
         var actif = r.style === s[0];
         return '<button class="theme' + (actif ? ' actif' : '') + '" data-style-id="' + s[0] + '" aria-pressed="' + actif + '" style="background:' + s[2] + '">' +
@@ -3882,7 +3882,7 @@
       inp.oninput = function () { changerReglage(inp.dataset.libre, inp.value); };
       inp.onchange = function () { pageReglages(); };
     });
-    if (APPLI_PC) { reglageDossier(); reglageSite(); reglageClaude(); reglageGemini(); reglageAppli(); reglageDesinstaller(); }
+    if (APPLI_PC) { reglageSemestre(); reglageDossier(); reglageSite(); reglageClaude(); reglageGemini(); reglageAppli(); reglageDesinstaller(); }
     var bc = document.getElementById('reg-jeton-copier');
     if (bc) bc.onclick = function () {
       var champ = document.getElementById('reg-jeton'), msg = document.getElementById('reg-jeton-msg');
@@ -3911,6 +3911,29 @@
     })();
   }
   // Dossier des cours (celui qui contient P1, P2…, ex. CoursMyStudies) : gardé sur ce PC ; le serveur se relance dessus.
+  // Semestre actuel : les matières des autres semestres vont dans « Mes cours archivés », et le téléphone ne propose que celles-ci.
+  function reglageSemestre() {
+    var z = document.getElementById('reg-semestre');
+    if (!z) return;
+    fetch('/api/dossier').then(function (r) { return r.json(); }).then(function (k) {
+      var opts = ANNEES.map(function (a) {
+        return semestresDe(a).map(function (s) { return '<option value="' + s + '"' + (s === k.semestre ? ' selected' : '') + '>' + s + ' · ' + esc(a) + '</option>'; }).join('');
+      }).join('');
+      z.innerHTML = '<div class="champs-ligne"><select id="sem-actuel" aria-label="Semestre actuel">' + (k.semestre ? '' : '<option value="" selected hidden>Choisir…</option>') + opts + '</select></div>' +
+        '<p class="info" id="sem-msg">Les matières des autres semestres sont rangées dans « Mes cours archivés » (tu peux les en sortir). Le téléphone ne propose que les matières de ce semestre.</p>';
+      var sel = document.getElementById('sem-actuel'), msg = document.getElementById('sem-msg');
+      sel.onchange = function () {
+        if (!confirm('Passer au semestre ' + sel.value + ' ?\n\nLes matières des autres semestres iront dans « Mes cours archivés ». Celles du ' + sel.value + ' en sortent.')) { sel.value = k.semestre || ''; return; }
+        sel.disabled = true;
+        fetch('/api/dossier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ semestre: sel.value }) })
+          .then(function (r) { return r.json(); }).then(function (j) {
+            if (!j.ok) throw new Error(j.erreur);
+            k.semestre = j.semestre; msg.textContent = 'Semestre ' + j.semestre + ' choisi. Les autres matières sont dans « Mes cours archivés ».'; rechargerDonnees();
+          }).catch(function (e) { msg.textContent = e.message; sel.value = k.semestre || ''; })
+          .then(function () { sel.disabled = false; });
+      };
+    });
+  }
   function reglageDossier() {
     var z = document.getElementById('reg-dossier');
     if (!z) return;

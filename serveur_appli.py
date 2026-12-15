@@ -931,10 +931,44 @@ def archiver(h, racine: Path):
     with _verrou:
         archives = [x for x in lire_archives(racine) if x != rel]
         ecrire_json(racine / "_archives.json", archives + ([rel] if corps.get("archive") else []))
+    if apres_evenement:
+        apres_evenement()  # les matières proposées au téléphone changent
     return 200, {"ok": True}
 
 
 RE_SEMESTRE = re.compile(r"S([1-9]|10)")
+
+
+def matieres_cours(racine: Path) -> list[tuple[str, str]]:
+    """[(« année/domaine/matière », semestre ou "")] de toutes les matières du dossier des cours."""
+    l = []
+    for d in sorted(racine.glob("*/*/*")):
+        if d.is_dir() and annee_possible(d.parent.parent.name) and not d.parent.name.startswith(("_", ".")) and not d.name.startswith(("_", ".")):
+            sem = str((lire_liens(d) or {}).get("semestre") or "")
+            l.append((d.relative_to(racine).as_posix(), sem if RE_SEMESTRE.fullmatch(sem) else ""))
+    return l
+
+
+def semestre_actuel() -> str:
+    s = str(claude_appli.reglages().get("semestre") or "")
+    return s if RE_SEMESTRE.fullmatch(s) else ""
+
+
+def choisir_semestre(racine: Path, sem: str):
+    """Semestre actuel : ses matières sortent des archives, celles des autres semestres y vont. Les matières sans semestre ne bougent pas."""
+    with _verrou:
+        archives = lire_archives(racine)
+        for chemin, s in matieres_cours(racine):
+            if s:
+                archives = [x for x in archives if x != chemin] + ([chemin] if s != sem else [])
+        ecrire_json(racine / "_archives.json", archives)
+
+
+def matieres_du_semestre(racine: Path) -> list[dict]:
+    """Pour le téléphone : les matières non archivées du semestre actuel (et celles sans semestre)."""
+    sem, archives = semestre_actuel(), lire_archives(racine)
+    return [{"chemin": c, "nom": c.rsplit("/", 1)[1], "semestre": s} for c, s in matieres_cours(racine)
+            if (not sem or not s or s == sem) and not any(c == x or c.startswith(x + "/") for x in archives)]
 
 
 def changer_semestre(h, racine: Path):
@@ -1211,7 +1245,7 @@ def dossier_cours(h, racine: Path):
     POST {racine} : le garder (le dossier qui contient les années P1, P2…), puis relancer le serveur."""
     if h.command != "POST":
         return 200, {"racine": str(racine), "defaut": str(claude_appli.RACINE_DEFAUT), "force": bool(os.environ.get("MYSTUDIES_RACINE")),
-                      "prenom": claude_appli.prenom(), "anglais": claude_appli.en_anglais()}
+                      "prenom": claude_appli.prenom(), "anglais": claude_appli.en_anglais(), "semestre": semestre_actuel()}
     try:
         corps = lire_json(h, 5000)
     except ValueError:
@@ -1229,6 +1263,16 @@ def dossier_cours(h, racine: Path):
         claude_appli.DOSSIER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
         ecrire_json(claude_appli.DOSSIER_CONFIG, {**claude_appli.reglages(), "anglais": bool(corps["anglais"])})
         return 200, {"ok": True, "anglais": bool(corps["anglais"])}
+    if "semestre" in corps:
+        sem = str(corps["semestre"] or "")
+        if not RE_SEMESTRE.fullmatch(sem):
+            return 400, {"ok": False, "erreur": "semestre refusé"}
+        claude_appli.DOSSIER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        ecrire_json(claude_appli.DOSSIER_CONFIG, {**claude_appli.reglages(), "semestre": sem})
+        choisir_semestre(racine, sem)
+        if apres_evenement:
+            apres_evenement()  # la boîte GitHub envoie la nouvelle liste des matières au téléphone
+        return 200, {"ok": True, "semestre": sem}
     if "prenom" in corps:
         p = str(corps["prenom"] or "").strip()
         if len(p) > 40 or any(c in p for c in "<>\"\\/"):
