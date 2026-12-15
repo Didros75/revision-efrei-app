@@ -1518,10 +1518,11 @@
     html += '</div>';
     if (jourCal) {
       var p = jourCal.split('-'), evj = parJour[jourCal] || [];
-      html += '<div class="cal-jour-detail"><strong>' + (+p[2]) + ' ' + MOIS[+p[1] - 1] + '</strong>' + (evj.length ? '<ul class="dash-frise">' + evj.map(function (x) {
+      html += '<div class="cal-jour-detail"><div class="cal-jour-tete"><strong>' + (+p[2]) + ' ' + MOIS[+p[1] - 1] + '</strong>' +
+        (peutAjouterEvt() ? '<button class="icone mini ajout-evt" data-nouvel-evt="' + jourCal + '" aria-label="Ajouter un événement ce jour-là" title="Ajouter un événement ce jour-là">+</button>' : '') + '</div>' +
+        (evj.length ? '<ul class="dash-frise">' + evj.map(function (x) {
         return '<li><span class="frise-date">' + esc(x.e.type || '') + '</span>' + lienEvenement(x) + '<span class="meta">' + (x.m ? esc(x.m.nom) : '') + '</span></li>';
-      }).join('') + '</ul>' : '<span class="meta">Rien ce jour-là.</span>') +
-        (peutAjouterEvt() ? '<button class="bouton second" data-nouvel-evt="' + jourCal + '">Ajouter ce jour-là</button>' : '') + '</div>';
+      }).join('') + '</ul>' : '<span class="meta">Rien ce jour-là.</span>') + '</div>';
     }
     return html;
   }

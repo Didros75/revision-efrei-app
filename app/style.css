@@ -478,7 +478,8 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .bouton.poubelle { padding: 0; width: 40px; display: inline-flex; align-items: center; justify-content: center; }
 .bouton.poubelle .ic { margin: 0; width: 19px; height: 19px; color: currentColor; }
 /* ---------- événements et mini-calendrier ---------- */
-.dash-label .ajout-evt { margin-left: auto; font-size: 18px; opacity: .8; }
+.dash-label .ajout-evt, .cal-jour-tete .ajout-evt { margin-left: auto; font-size: 18px; opacity: .8; }
+.cal-jour-tete { display: flex; align-items: center; gap: 6px; }
 .lien-evt { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-texte); cursor: pointer; text-align: left; }
 .lien-evt:hover { text-decoration: underline; }
 .cal-tete { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -980,6 +981,12 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .bento .dash-salut { font-size: 1.9em; }
 .bento .dash-carte { position: relative; overflow: hidden; }
 .b-cal { grid-row: span 2; } .b-trouves { grid-column: span 2; }
+/* Le détail du jour choisi reste dans la carte : ce sont les lignes du calendrier qui se serrent s'il manque de place. */
+.bento .dash-cal .cal-grille { flex: 0 1 auto; min-height: 0; grid-template-rows: auto; grid-auto-rows: minmax(1.6em, 2.1em); }
+.bento .dash-cal .cal-jour { padding: 0; height: 100%; min-height: 0; }
+.bento .dash-cal .cal-jour-detail { flex: 0 1 auto; min-height: 0; }
+.bento .dash-cal .cal-jour-detail .dash-frise { min-height: 0; overflow-y: auto; }
+.bento .dash-cal .cal-jour-detail > :not(.dash-frise) { flex: none; }
 .recents { display: flex; flex-direction: column; }
 .recent { display: flex; flex-direction: column; gap: 1px; padding: 7px 0; border-top: 1px solid var(--trait); color: inherit; text-decoration: none; min-width: 0; }
 .recents .recent:first-child { border-top: 0; }
