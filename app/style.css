@@ -884,6 +884,8 @@ a.notion-ress:hover { color: var(--accent-texte); }
 :root[data-style="cahier"] header h1 { font-family: var(--lecture); font-size: 24px; font-weight: 600; }
 :root[data-style="cahier"] main { --m-x: 52px; padding-left: calc(var(--m-x) + 26px);
 }
+/* html sans fond : celui du body passe au fond de la fenêtre, sinon il recouvre la marge (z-index -1). */
+:root[data-style="cahier"] { background: none; }
 :root[data-style="cahier"] body::before { content: ""; position: fixed; top: 0; bottom: 0; left: var(--marge-x, 52px); width: 2px; background: var(--marge); z-index: -1; pointer-events: none; }
 :root[data-style="cahier"] .onglets { margin-left: calc(-1 * (var(--m-x) + 26px)); padding-left: calc(var(--m-x) + 26px); gap: 6px; padding-top: 10px; }
 :root[data-style="cahier"] .onglets button { border-bottom: 0; border-top: 3px solid var(--int, var(--trait)); border-radius: 4px 4px 0 0; padding: 7px 14px 8px; }
