@@ -1583,7 +1583,22 @@
       if (!APPLI_PC) return deposerEvenement(c);
       return fetch('/api/evenements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
         .then(function (r) { return r.json(); })
-        .then(function (j) { if (!j.ok) throw new Error(j.erreur); fenetreAjout.close(); return rechargerDonnees(); });
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.erreur);
+          fenetreAjout.close();
+          // Affiché tout de suite : relire tout le dossier des cours peut prendre plusieurs secondes.
+          var toutes = D.matieres.concat(D.archivees || []);
+          function autre(y) { return !c.id || y.id !== c.id; }
+          toutes.forEach(function (m) { m.echeances = (m.echeances || []).filter(autre); });
+          D.evenements = (D.evenements || []).filter(autre);
+          if (!c.supprimer) {
+            var m = toutes.filter(function (y) { return y.chemin === c.matiere; })[0], ev = Object.assign({}, c, { id: j.id || c.id });
+            delete ev.matiere;
+            (m ? m.echeances : D.evenements).push(ev);
+          }
+          route();
+          rechargerDonnees();
+        });
     }
     document.getElementById('ev-ok').onclick = function () {
       var t = selT.value === 'Autre' ? ancienType || 'Autre' : selT.value, titre = nom.value.trim() || (selT.value === 'Autre' ? '' : nom.placeholder);
