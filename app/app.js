@@ -4987,6 +4987,115 @@
     dialogueNouvelleNote(m, chap);
   };
 
+  // ---------- l'IA dans une note : la zone choisie part en image, la réponse revient en carte (une image, comme une capture) ----------
+  var ACTIONS_IA = [['expliquer', 'Expliquer ce passage', 'Explication'], ['corriger', 'Corriger ce passage', 'Correction'], ['schema', 'Faire un schéma', 'Schéma'],
+    ['indice', 'Donner un indice', 'Indice'], ['resoudre', 'Résoudre étape par étape', 'Résolution'], ['exercice', 'Proposer un exercice semblable', 'Exercice'], ['propre', 'Mettre au propre', 'Au propre']];
+  var noteOuverte = null;  // { base, poser } : la note à l'écran
+  var derniereFermeture = null;  // dernier enregistrement d'une note fermée
+  // Où poser la réponse : sous la zone b ; si c'est pris, à droite ; sinon plus bas, dès qu'il y a la place.
+  function placeLibre(doc, b, l, h) {
+    var objets = doc.images.concat(doc.traits);
+    function libre(x, y) {
+      return !objets.some(function (o) {
+        var c = boiteDe(o);
+        if (c[2] <= x || c[0] >= x + l || c[3] <= y || c[1] >= y + h) return false;
+        return o.img || o.f || o.p.some(function (q) { return q[0] > x && q[0] < x + l && q[1] > y && q[1] < y + h; });
+      });
+    }
+    var x = Math.max(8, b[0]), y = b[3] + 16;
+    if (libre(x, y)) return [x, y];
+    if (libre(b[2] + 24, b[1])) return [b[2] + 24, b[1]];
+    while (!libre(x, y)) y += 40;
+    return [x, y];
+  }
+  var cssKatex = null;  // feuille de style de KaTeX avec ses polices dedans : une image ne va rien chercher dehors
+  function katexIntegre() {
+    function enDonnees(u) {
+      return fetch('vendor/katex/' + u).then(function (r) { return r.blob(); }).then(function (f) {
+        return new Promise(function (ok, non) { var l = new FileReader(); l.onload = function () { ok([u, l.result]); }; l.onerror = non; l.readAsDataURL(f); });
+      });
+    }
+    cssKatex = cssKatex || fetch('vendor/katex/katex.min.css').then(function (r) { return r.text(); }).then(function (css) {
+      var re = /src:[^;}]*?url\((fonts\/[^)]+\.woff2)\)[^;}]*/g, polices = [];
+      css.replace(re, function (_, u) { polices.push(u); });
+      return Promise.all(polices.map(enDonnees)).then(function (l) {
+        var d = {};
+        l.forEach(function (x) { d[x[0]] = x[1]; });
+        return css.replace(re, function (_, u) { return 'src:url(' + d[u] + ') format("woff2")'; });
+      });
+    }).catch(function (e) { cssKatex = null; throw e; });
+    return cssKatex;
+  }
+  var CSS_CARTE = '.carte{box-sizing:border-box;--encre:#1d1d1f;--doux:#5d6677;--trait:#d5dbe6;--accent:#2b6fd6;--feuille:#fff;--papier:#f3f6fb;padding:12px 18px 14px;background:#fff;color:#1d1d1f;border:1px solid #c9d4e8;border-left:4px solid #2b6fd6;border-radius:10px;font:15px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}' +
+    '.carte .titre{color:#2b6fd6;font-size:12px;font-weight:600}.carte p,.carte ul,.carte ol{margin:6px 0}.carte ul,.carte ol{padding-left:22px}.carte h1,.carte h2,.carte h3{font-size:16px;margin:8px 0 4px}' +
+    '.carte table{border-collapse:collapse;font-size:14px}.carte th,.carte td{border:1px solid #d5dbe6;padding:4px 8px}.carte code{background:#f3f6fb;padding:1px 4px;border-radius:4px}.carte pre{background:#f3f6fb;padding:8px;border-radius:8px;white-space:pre-wrap}' +
+    '.carte blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}.carte .katex-display{margin:8px 0}.carte img,.carte svg.schema,.carte .visuel svg{display:block;width:100%;height:auto;margin:6px auto}.carte .katex{font-size:1.12em}';
+  // Markdown → { png, l, h } : mis en page à l'abri des styles de l'appli, puis dessiné en image.
+  function carteIA(titre, md, largeur) {
+    var corps = new DOMParser().parseFromString(rendre(md), 'text/html').body, hote = document.createElement('div');  // document inerte : rien ne s'exécute
+    visuels(corps);
+    corps.querySelectorAll('script, style, iframe, object, embed, link, form, input, button, img:not([src^="data:image/"])').forEach(function (x) { x.remove(); });
+    corps.querySelectorAll('*').forEach(function (x) { Array.prototype.slice.call(x.attributes).forEach(function (a) { if (/^on/i.test(a.name)) x.removeAttribute(a.name); }); });
+    var schemas = Array.prototype.slice.call(corps.querySelectorAll('code.language-mermaid'));
+    if (schemas.length && window.mermaid) mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
+    return schemas.reduce(function (p, c, k) {
+      return p.then(function () { return mermaid.render('ia-schema-' + Date.now() + k, c.textContent); }).then(function (r) {
+        var d = document.createElement('div');
+        d.innerHTML = r.svg;
+        d.firstElementChild.classList.add('schema');
+        d.firstElementChild.style.maxWidth = '100%';
+        c.parentNode.replaceWith(d);
+      }).catch(function () { /* schéma illisible : on laisse son texte */ });
+    }, Promise.resolve()).then(function () { return corps.querySelector('.katex') ? katexIntegre() : ''; }).then(function (css) {
+      var carte = document.createElement('div'), style = document.createElement('style');
+      carte.className = 'carte';
+      carte.style.width = largeur + 'px';
+      carte.innerHTML = '<div class="titre">' + esc(titre) + ' · IA</div>';
+      while (corps.firstChild) carte.appendChild(corps.firstChild);
+      style.textContent = css + CSS_CARTE;
+      hote.style.cssText = 'all:initial;position:fixed;left:-9999px;top:0;zoom:' + 1 / (parseFloat(document.documentElement.style.zoom) || 1);
+      hote.attachShadow({ mode: 'open' }).append(style, carte);
+      document.body.appendChild(hote);
+      carte.getBoundingClientRect();  // mise en page : demande les polices
+      return Promise.all(Array.prototype.map.call(carte.querySelectorAll('img'), function (i) { return i.decode().catch(function () { i.remove(); }); }).concat(document.fonts.ready)).then(function () {
+        var h = Math.ceil(carte.offsetHeight) + 2, img = new Image();
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + largeur + '" height="' + h + '"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">' +
+          new XMLSerializer().serializeToString(style) + new XMLSerializer().serializeToString(carte) + '</div></foreignObject></svg>');
+        return img.decode().then(function () { return new Promise(function (ok) { setTimeout(ok, 150); }); }).then(function () {  // le temps que les polices de l'image soient prêtes
+          var cv = document.createElement('canvas'), k = Math.min(2, 8000 / h);
+          cv.width = Math.round(largeur * k); cv.height = Math.round(h * k);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          return { png: cv.toDataURL('image/png'), l: largeur, h: h };
+        });
+      });
+    }).finally(function () { hote.remove(); });
+  }
+  // Demande, attend, dessine et pose la réponse. Continue même si on quitte la note : la réponse y est ajoutée directement.
+  function demanderIA(m, base, titre, corps, b) {
+    var params = base.split('?')[1], rep = '', err = '', largeur = Math.round(Math.max(400, Math.min(640, b[2] - b[0])));
+    return posterJson('/api/claude/note?m=' + encodeURIComponent(m.chemin), corps).then(function (j) {
+      return suivreTache(j.tache, function (e) { if (e.type === 'texte') rep = e.texte; if (e.type === 'erreur') err = e.texte; });  // le dernier texte est la réponse
+    }).then(function (etat) {
+      if (etat === 'pas-connecte') ouvrirClaude();
+      if (etat !== 'fini' || !rep) throw new Error(err || 'l’IA n’a rien répondu');
+      return carteIA(titre, rep, largeur);
+    }).then(function (c) {
+      return posterJson('/api/note-image?' + params, { image: c.png }).then(function (j) {
+        if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(j.img, c.l, c.h, b);
+        return Promise.resolve(derniereFermeture).then(function () { return fetch(base); }).then(function (r) { return r.json(); }).then(function (n) {
+          if (!n.ok) throw new Error(n.erreur);
+          if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(j.img, c.l, c.h, b);  // rouverte entre-temps
+          var doc = noteSansPages(n.note);
+          doc.images = doc.images || []; doc.traits = doc.traits || [];
+          var p = placeLibre(doc, b, c.l, c.h);
+          doc.images.push({ img: j.img, x: p[0], y: p[1], l: c.l, h: c.h });
+          doc.l = Math.max(doc.l || NOTE_L, p[0] + c.l + 100); doc.h = Math.max(doc.h || NOTE_H, p[1] + c.h + 300);
+          return posterJson(base, doc).then(function () { bandeauClaude('<strong>Réponse de l’IA ajoutée</strong><br>Elle t’attend dans ta note.', 6000); });
+        });
+      });
+    });
+  }
+
   function pageNote(m, nom) {
     if (!APPLI_PC) return aller('#/m/' + m.id + '/mes');
     entete(nom, true);
@@ -5290,7 +5399,7 @@
     }
 
     // --- images collées et sélection : on choisit (appui sur une image, ou lasso), on déplace, on agrandit par le coin, on supprime ---
-    var sel = null, prise = null, lasso = null, appui = null, vuStylet = 0, chargees = {}, params = base.split('?')[1];
+    var sel = null, attentes = [], prise = null, lasso = null, appui = null, vuStylet = 0, chargees = {}, params = base.split('?')[1];
     var menu = vue.querySelector('.note-ctx');
     function image(f) {
       if (!chargees[f]) { chargees[f] = new Image(); chargees[f].onload = bientot; chargees[f].src = '/api/note-image?' + params + '&f=' + f; }
@@ -5303,6 +5412,13 @@
     }
     function dessinerSelection() {
       ctx.lineWidth = 1.5 / zoom; ctx.strokeStyle = ctx.fillStyle = '#2b6fd6'; ctx.setLineDash([6 / zoom, 4 / zoom]);
+      attentes.forEach(function (a) {  // l'IA travaille : étiquette juste sous la zone, par-dessus le reste
+        var x = Math.max(8, a[0]), y = a[3] + 8;
+        ctx.save(); ctx.setLineDash([]);
+        ctx.fillStyle = '#2b6fd6'; ctx.fillRect(x, y, 170, 34);
+        ctx.fillStyle = '#fff'; ctx.font = '600 15px "Segoe UI", sans-serif'; ctx.fillText('✦ L’IA réfléchit…', x + 14, y + 22);
+        ctx.restore();
+      });
       if (lasso) { ctx.beginPath(); lasso.p.forEach(function (q) { ctx.lineTo(q[0], q[1]); }); ctx.stroke(); }
       if (sel) {
         var d = sel.d || { x: 0, y: 0, k: 1 }, x = sel.b[0] + d.x, y = sel.b[1] + d.y, l = (sel.b[2] - sel.b[0]) * d.k, h = (sel.b[3] - sel.b[1]) * d.k;
@@ -5404,22 +5520,80 @@
         choisir([im]); modifie();
       }).catch(function (err) { bandeauClaude('<strong>Rien de collé</strong><br>' + esc(err.message), 6000); });
     }
+    // --- l'IA : menu, zone choisie en image, réponse posée sur la feuille ---
+    function zoneEnImage() {
+      var choisis = sel.objets, b = [sel.b[0] - 12, sel.b[1] - 12, sel.b[2] + 12, sel.b[3] + 12], l = b[2] - b[0], h = b[3] - b[1], k = Math.min(2, 1500 / Math.max(l, h));
+      function garde(x) { return choisis.has(x); }
+      var part = { fond: { type: 'blanc', couleur: doc.fond.couleur }, images: doc.images.filter(garde), traits: doc.traits.filter(garde) }, cv = document.createElement('canvas');
+      return Promise.all(part.images.map(function (x) { return image(x.img).decode().catch(function () {}); })).then(function () {
+        cv.width = Math.ceil(l * k); cv.height = Math.ceil(h * k);
+        var c = cv.getContext('2d');
+        c.setTransform(k, 0, 0, k, -b[0] * k, -b[1] * k);
+        dessinerZone(c, part, b[0], b[1], b[2], b[3], image);
+        return cv.toDataURL('image/jpeg', 0.9);
+      });
+    }
+    function lancerIA(action, titre, question) {
+      var b = sel.b, lien = (m.liens || {})['Mes cours/' + nom + '.pdf'] || {}, chap = chapitresDe(m).filter(function (c) { return lien.chapitre && c.id === lien.chapitre; })[0];
+      zoneEnImage().then(function (img) {
+        attentes.push(b); bientot();
+        return demanderIA(m, base, titre, { action: action, question: question || '', image: img, chapitres: chap ? chap.cles : [] }, b);
+      }).catch(function (err) { bandeauClaude('<strong>Pas de réponse de l’IA</strong><br>' + esc(err.message), 8000); })
+        .then(function () { attentes = attentes.filter(function (x) { return x !== b; }); if (vue.contains(zone)) bientot(); });
+    }
+    function poserReponse(img, l, h, b) {
+      if (trait || prise || gommage || lasso) return new Promise(function (ok) { setTimeout(ok, 300); }).then(function () {  // pas pendant un trait
+        if (vue.contains(zone)) return poserReponse(img, l, h, b);
+      });
+      var p = placeLibre(doc, b, l, h);
+      instantane();
+      doc.images = doc.images.concat({ img: img, x: p[0], y: p[1], l: l, h: h });
+      agrandir([p[0] + l, p[1] + h]);
+      modifie(); bientot();
+      var haut = defile.scrollTop / zoom, gauche = defile.scrollLeft / zoom;
+      if (p[1] > haut + defile.clientHeight / zoom - 60 || p[1] + h < haut || p[0] > gauche + defile.clientWidth / zoom - 60 || p[0] + l < gauche) {
+        bandeauClaude('<strong>Réponse de l’IA ajoutée</strong><br><a href="#" id="voir-ia">La voir</a>', 10000);
+        document.getElementById('voir-ia').onclick = function (e) { e.preventDefault(); defile.scrollTop = (p[1] - 60) * zoom; defile.scrollLeft = (p[0] - 60) * zoom; };
+      }
+    }
+    noteOuverte = { base: base, poser: poserReponse };
+    function menuDemande(x, y) {
+      menu.innerHTML = '<div class="note-ctx-titre">Demander à l’IA <span class="meta" id="n-ia-cout"></span></div>' +
+        ACTIONS_IA.map(function (a) { return '<button role="menuitem" data-ia="' + a[0] + '">' + a[1] + '</button>'; }).join('') +
+        '<form class="note-question"><input maxlength="500" placeholder="Ou pose ta question…" aria-label="Ta question sur ce passage"><button class="envoyer" aria-label="Envoyer la question">➜</button></form>';
+      placerMenu(x, y);
+      fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (j) {
+        var n = (j.estimations || {}).note, s = document.getElementById('n-ia-cout');
+        if (n && s) s.textContent = '≈ ' + String(n).replace('.', ',') + ' % de la limite 5 h';
+      }).catch(function () {});
+      menu.querySelector('form').onsubmit = function (e) {
+        e.preventDefault();
+        var t = menu.querySelector('input').value.trim();
+        if (!t || !sel) return;
+        fermerMenu(); lancerIA('question', t.length > 70 ? t.slice(0, 70) + '…' : t, t);
+      };
+    }
+    function placerMenu(x, y) {
+      menu.hidden = false;
+      menu.style.left = Math.max(4, Math.min(x, zone.clientWidth - menu.offsetWidth - 4)) + 'px';
+      menu.style.top = Math.max(4, Math.min(y, zone.clientHeight - menu.offsetHeight - 4)) + 'px';
+    }
     function fermerMenu() { var ouvert = !menu.hidden; menu.hidden = true; return ouvert; }
     function ouvrirMenu(e, q) {
-      menu.innerHTML = '<button role="menuitem" data-a="coller">Coller</button>' + (sel ? '<button role="menuitem" data-a="copier">Copier</button><button role="menuitem" data-a="supprimer">Supprimer</button>' : '');
-      menu.hidden = false;
-      var r = zone.getBoundingClientRect();
-      menu.style.left = Math.max(4, Math.min((e.clientX - r.left) / ech, zone.clientWidth - menu.offsetWidth - 4)) + 'px';
-      menu.style.top = Math.max(4, Math.min((e.clientY - r.top) / ech, zone.clientHeight - menu.offsetHeight - 4)) + 'px';
+      menu.innerHTML = (sel ? '<button role="menuitem" data-a="ia" class="ia">✦ Demander à l’IA…</button>' : '') + '<button role="menuitem" data-a="coller">Coller</button>' + (sel ? '<button role="menuitem" data-a="copier">Copier</button><button role="menuitem" data-a="supprimer">Supprimer</button>' : '');
+      var r = zone.getBoundingClientRect(), x = (e.clientX - r.left) / ech, y = (e.clientY - r.top) / ech;
+      placerMenu(x, y);
       menu.onclick = function (ev) {
-        var a = (ev.target.dataset || {}).a;
+        var a = (ev.target.dataset || {}).a, ia = (ev.target.dataset || {}).ia;
+        if (ia && sel) { fermerMenu(); return lancerIA(ia, ACTIONS_IA.filter(function (z) { return z[0] === ia; })[0][2]); }
         if (!a) return;
+        if (a === 'ia') return menuDemande(x, y);
         fermerMenu();
         if (a === 'coller') coller(q); else if (sel) (a === 'copier' ? copier : supprimerSelection)();
       };
     }
     zone.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('button')) return;
+      if (e.target.closest('button, .note-ctx')) return;
       var r = defile.getBoundingClientRect();
       if ((e.clientX - r.left) / ech > defile.clientWidth || (e.clientY - r.top) / ech > defile.clientHeight) return;  // barres de défilement
       var q = versFeuille(e.clientX, e.clientY), doigt = e.pointerType === 'touch', outilSel = o.outil === 'selection';
@@ -5434,7 +5608,7 @@
         return ouvrirMenu(e, q);
       }
       // Appui simple (sans bouger) : regardé au lever. Pas la paume : rien si le stylet est là ou vient de partir.
-      appui = trait || gommage || lasso || glisse || (doigt && Date.now() - vuStylet < 700) ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), ferme: ferme || !!sel };
+      appui = trait || gommage || lasso || glisse || (doigt && !sel && Date.now() - vuStylet < 700) ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), ferme: ferme || !!sel };
       // Le stylet écrit toujours, même sur une image choisie (sauf avec l'outil Sélection). Doigt et souris la déplacent.
       if (sel && !trait && !gommage && !lasso && !glisse && (e.pointerType !== 'pen' || outilSel)) {
         if ((e.pointerType !== 'mouse' || e.button === 0) && prendre(e, q)) { e.preventDefault(); capturer(e); return; }
@@ -5627,14 +5801,14 @@
       fermer();
     }
     function fermer() {
-      finNote = null;
+      finNote = null; noteOuverte = null;
       if (document.body.classList.contains('note-plein')) plein(false);
       window.removeEventListener('hashchange', quitter); window.removeEventListener('beforeunload', enregistrer);
       document.removeEventListener('keydown', clavier); document.removeEventListener('visibilitychange', cache);
       document.removeEventListener('fullscreenchange', sortiePleinEcran);
       if (trait) clearTimeout(trait.attente);
       ro.disconnect(); refNote = null;
-      return enregistrer();
+      return (derniereFermeture = enregistrer());
     }
     finNote = fermer;
     window.addEventListener('hashchange', quitter); window.addEventListener('beforeunload', enregistrer);

@@ -1067,6 +1067,12 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .note-ctx { position: absolute; z-index: 20; min-width: 150px; padding: 5px; background: var(--papier); border: 1px solid var(--trait); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
 .note-ctx button { display: block; width: 100%; min-height: 42px; padding: 8px 14px; border: 0; border-radius: 7px; background: none; color: var(--encre); font: inherit; text-align: left; cursor: pointer; }
 .note-ctx button:hover { background: var(--feuille); }
+.note-ctx .ia { color: var(--accent-texte); font-weight: 600; }
+.note-ctx-titre { padding: 6px 14px; font-weight: 600; }
+.note-ctx-titre .meta { display: block; font-weight: 400; }
+.note-question { display: flex; gap: 6px; padding: 6px 8px 4px; }
+.note-question input { flex: 1; min-width: 190px; padding: 8px 10px; border: 1px solid var(--trait); border-radius: 8px; background: var(--feuille); color: var(--encre); font: inherit; }
+.note-question .envoyer { width: 42px; padding: 0; text-align: center; background: var(--accent); color: var(--sur-accent); }
 .note-defile::-webkit-scrollbar-thumb:not(:hover, :active) { background-color: rgba(95, 105, 125, .5); }
 .note-toile { position: absolute; left: 0; top: 0; pointer-events: none; }
 body.note-plein #haut { display: none; }

@@ -92,8 +92,9 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ V1 : note à gauche, 1 ou 2 documents à droite ; stylo (pression), surligneur, gomme (et bout gomme du stylet), couleurs, épaisseurs, règle (déplacer, tourner, trait droit le long du bord), types de page (blanc, lignes, petits/grands carreaux, points, millimétré ; papier ; espacement ; marge), zoom, annuler/rétablir, enregistrement en direct (`Mes cours/<nom>.note.json`), « Enregistrer en PDF » (`Mes cours/<nom>.pdf`), « Modifier la note » depuis le PDF.
 - ✅ V1.1 : une seule feuille sans fin (grandit en bas et à droite ; anciennes notes en pages converties), rien à droite au départ (bouton pour ajouter 1 puis 2 cours), formes comme OneNote (stylo gardé appuyé 0,6 s : droite, ovale ou rectangle, qu'on agrandit tant qu'il est posé), plein écran, fenêtre « Nouvelle note » (nom, matière, chapitre ou nouveau chapitre) et icône cahier en haut.
 - ✅ V1.2 : captures collées (appui simple au doigt ou clic droit → Coller, Ctrl+V), rangées dans `Mes cours/_images-notes` ; sélection (appui sur une image, ou lasso) : déplacer, agrandir par le coin, copier (aussi vers une autre note), supprimer. Ovales reconnus plus largement.
+- ✅ V1.3 : « Demander à l'IA » sur une sélection : expliquer, corriger, schéma, indice, résoudre, exercice semblable, mettre au propre, question libre. La réponse est posée sous la zone, sinon à droite, sinon plus bas (une image, comme une capture).
 - V2 : tableaux, graphiques, images à annoter.
-- V3 : correction et explication par l'IA, transcription, recherche.
+- V3 : transcription, recherche.
 - À vérifier par Melvin sur sa tablette : latence et pression du stylet, paume, règle au doigt.
 
 ## 9. Tests et guide

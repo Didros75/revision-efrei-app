@@ -759,6 +759,12 @@ def note(h, chemin: str, racine: Path):
             assert isinstance(corps.get("traits"), list) and len(corps["traits"]) <= 500_000 and isinstance(corps.get("images", []), list)
             ecrire_sur(jf, json.dumps(corps, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             return 200, {"ok": True}
+        if chemin == "/api/note-image":  # réponse de l'IA, déjà dessinée par l'appli
+            import base64
+            import io
+            from PIL import Image
+            im = Image.open(io.BytesIO(base64.b64decode(str(lire_json(h, 40_000_000)["image"]).split(",", 1)[1], validate=True)))
+            return garder_image(mc, im.convert("RGBA" if im.mode == "RGBA" else "RGB"))
         if chemin == "/api/note-pdf":
             import base64
             import io
@@ -785,8 +791,6 @@ def version_presse_papiers() -> int:
 
 def coller_image(mc: Path):
     """Image du presse-papiers de Windows (capture, ou fichier image copié) → Mes cours/_images-notes/<empreinte>.png."""
-    import hashlib
-    import io
     from PIL import Image, ImageGrab
     try:
         im = ImageGrab.grabclipboard()
@@ -801,6 +805,12 @@ def coller_image(mc: Path):
         im.thumbnail((3000, 3000))
     except (OSError, ValueError, Image.DecompressionBombError):
         return 409, {"ok": False, "erreur": "Image du presse-papiers illisible : refais la capture."}
+    return garder_image(mc, im)
+
+
+def garder_image(mc: Path, im):
+    import hashlib
+    import io
     sortie = io.BytesIO()
     im.save(sortie, "PNG")
     nom = hashlib.sha1(sortie.getvalue()).hexdigest() + ".png"
@@ -825,7 +835,7 @@ def route_claude(h, chemin: str, racine: Path):
     m = (q.get("m") or [""])[0]
     if chemin == "/api/claude/etat":
         return 200, {"connecte": (Path.home() / ".claude" / ".credentials.json").exists(),
-                     "estimations": {a: claude_appli.estimation(a) for a in ("transcrire", "chat", "chat-long", "correction", *claude_appli.TYPES_GENERES)}}
+                     "estimations": {a: claude_appli.estimation(a) for a in ("transcrire", "chat", "chat-long", "correction", "note", *claude_appli.TYPES_GENERES)}}
     if chemin == "/api/claude/connexion" and h.command == "POST":
         import claude_agent_sdk
         cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude.exe"
@@ -846,6 +856,18 @@ def route_claude(h, chemin: str, racine: Path):
     if chemin == "/api/claude/conversation":
         c = claude_appli.lire_conversation(d, (q.get("id") or [""])[0])
         return (200, c) if c else (404, {"ok": False})
+    if chemin == "/api/claude/note" and h.command == "POST":  # passage entouré dans une note manuscrite
+        import base64
+        try:
+            corps = lire_json(h, 12_000_000)
+            action, question = str(corps["action"]), str(corps.get("question") or "").strip()[:500]
+            image = str(corps["image"]).removeprefix("data:image/jpeg;base64,")
+            assert action in claude_appli.ACTIONS_NOTE and (question or action != "question")
+            assert base64.b64decode(image, validate=True).startswith(b"\xff\xd8")
+            textes = [x for x in (claude_appli.texte_du_chapitre(d, str(c)[:400]) for c in (corps.get("chapitres") or [])[:30]) if x]
+        except (ValueError, KeyError, TypeError, AssertionError):
+            return 400, {"ok": False, "erreur": "demande illisible"}
+        return 200, {"ok": True, "tache": claude_appli.lancer("note", claude_appli.ACTIONS_NOTE[action] + question, claude_appli.contexte_note(m, textes), d, None, image=image)}
     if chemin == "/api/claude/corriger" and h.command == "POST":
         try:
             return corriger(d, m, str(lire_json(h, 5000)["fichier"]))
@@ -1714,14 +1736,14 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         code, rep = {"/api/courbe": enregistrer_courbe, "/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
                      "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre, "/api/restaurer": restaurer}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin == "/api/note-image":
+    elif chemin == "/api/note-image" and h.command == "GET":
         q = parse_qs(urlparse(h.path).query)
         d, f = dossier_matiere(racine, (q.get("m") or [""])[0]), (q.get("f") or [""])[0]
         if d and re.fullmatch(r"[0-9a-f]{40}\.png", f):
             fichier(h, d / "Mes cours" / "_images-notes", f)
         else:
             envoyer(h, 400, b"image refusee")
-    elif chemin in ("/api/note", "/api/note-nouvelle", "/api/note-pdf", "/api/note-coller"):
+    elif chemin in ("/api/note", "/api/note-nouvelle", "/api/note-pdf", "/api/note-coller", "/api/note-image"):
         code, rep = note(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":

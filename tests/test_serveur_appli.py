@@ -129,6 +129,15 @@ class Tests(unittest.TestCase):
                 seq.return_value = 8  # une capture depuis
                 self.assertEqual(appel("/api/note-coller", "N", demande, m="Ingé 1/Maths/Algo")[1].get("img"), r["img"])
             v = serveur_appli.empreinte(racine)
+            # passage envoyé à l'IA (Claude remplacé ici), puis réponse dessinée gardée comme une capture
+            with patch("claude_appli.lancer", return_value="t1") as lance:
+                self.assertEqual(appel("/api/claude/note", "", {"action": "expliquer", "image": url})[1]["tache"], "t1")
+                self.assertTrue(lance.call_args.kwargs["image"].startswith("/9j/"))
+                for faux in ({"action": "autre", "image": url}, {"action": "question", "image": url}, {"action": "expliquer", "image": "data:image/jpeg;base64,AAAA"}, {}):
+                    self.assertEqual(appel("/api/claude/note", "", faux)[0], 400)
+                self.assertEqual(lance.call_count, 1)
+            self.assertEqual(appel("/api/note-image", "TD 1 (2)", {"image": url})[1]["l"], 124)
+            self.assertEqual(appel("/api/note-image", "TD 1 (2)", {"image": "x,y"})[0], 400)
             with patch("PIL.ImageGrab.grabclipboard", return_value=None):
                 self.assertEqual(appel("/api/note-coller", "TD 1 (2)", {})[0], 409)
             self.assertEqual(appel("/api/note-image", "TD 1 (2)", extra="&f=" + r["img"])[0], 200)
