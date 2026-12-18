@@ -3354,7 +3354,7 @@
     if (!voirArchives && docArchive(m, d.chemin)) return '';
     extra = it.extra || extra;
     if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
-    else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : 'Document à moi'; }
+    else if (it.g === 'mesCours') { h = '#/m/' + m.id + '/moi/' + it.k; et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : (m.notes || []).some(function (n) { return 'Mes cours/' + n.nom + '.pdf' === d.chemin; }) ? 'Note manuscrite' : 'Document à moi'; }
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : d.genere ? 'Exercices générés (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'formules' ? 'Fiche de formules' : it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
@@ -3403,10 +3403,10 @@
     }).join('') + '</div>' : '<p class="info">Pas encore de note à toi dans cette matière.</p>';
     corps.innerHTML = html;
     if (APPLI_PC) {
-      var notes = m.notes || [];
+      var notes = (m.notes || []).filter(function (n) { return !n.pdf; });  // une note enregistrée en PDF est dans la liste ci-dessous
       corps.insertAdjacentHTML('afterbegin', '<div class="outils-chap"><button class="bouton" id="nouvelle-note">Nouvelle note manuscrite</button><button class="bouton second" id="ajout-mes">Ajouter un cours à moi</button></div>' +
-        (notes.length ? '<h3 class="rubrique">Notes manuscrites</h3><div class="grille">' + notes.map(function (n) {
-          return '<a class="tuile" href="#/m/' + m.id + '/note/' + encodeURIComponent(n.nom) + '"><div class="etiquette">' + (n.pdf ? 'Note · PDF enregistré' : 'Note · pas encore en PDF') + '</div><h2>' + esc(n.nom) + '</h2></a>';
+        (notes.length ? '<h3 class="rubrique">Notes pas encore en PDF</h3><div class="grille">' + notes.map(function (n) {
+          return '<a class="tuile" href="#/m/' + m.id + '/note/' + encodeURIComponent(n.nom) + '"><div class="etiquette">Note manuscrite</div><h2>' + esc(n.nom) + '</h2></a>';
         }).join('') + '</div><h3 class="rubrique">Tous mes cours</h3>' : ''));
       document.getElementById('ajout-mes').onclick = function () { bAjout.click(); };
       document.getElementById('nouvelle-note').onclick = function () {
@@ -4950,7 +4950,7 @@
 
     // --- enregistrement en direct (2 s après le dernier trait) ---
     var minuterie = null, envoi = null, sale = false, perdue = false;
-    function modifie() { sale = true; etat.textContent = 'Modifié…'; clearTimeout(minuterie); minuterie = setTimeout(enregistrer, 2000); }
+    function modifie() { sale = true; etat.textContent = 'Modifié…'; clearTimeout(minuterie); minuterie = setTimeout(enregistrer, 1000); }
     function enregistrer() {
       clearTimeout(minuterie);
       if (envoi) { if (sale) minuterie = setTimeout(enregistrer, 800); return envoi; }
@@ -5131,9 +5131,11 @@
     function annulerTrait() { var i = trait.i; trait = null; passe.pop(); redessiner(i); }
     gauche.addEventListener('pointerdown', function (e) {
       if (e.target.closest('.note-outils, button, a, select, input, .note-pop')) return;
-      if (e.pointerType === 'pen') stylet = true;
+      if (e.pointerType === 'pen') { stylet = true; glisse = null; }
       if (e.target.closest('.regle') && e.pointerType !== 'pen') return;
-      if (e.pointerType === 'touch' && stylet) {
+      var deuxDoigts = e.pointerType === 'touch' && trait && trait.type === 'touch';
+      if (deuxDoigts) annulerTrait();  // 2e doigt posé : pas un trait, on fait défiler
+      if (e.pointerType === 'touch' && (stylet || deuxDoigts)) {
         if (!trait && !gommage) { glisse = { id: e.pointerId, x: e.clientX, y: e.clientY, haut: defile.scrollTop, gauche: defile.scrollLeft }; capturer(gauche, e); }
         return;
       }

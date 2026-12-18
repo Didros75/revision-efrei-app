@@ -80,7 +80,7 @@ def en_pdf(src: Path, dest_dir: Path, sortie: Path) -> str:
     if src.suffix.lower() == ".docx":
         cible = cible.with_suffix(".docx")
     if src.suffix.lower() in (".pdf", ".docx"):
-        if not cible.exists() or cible.stat().st_size != src.stat().st_size:
+        if not cible.exists() or cible.stat().st_size != src.stat().st_size or cible.stat().st_mtime < src.stat().st_mtime:
             shutil.copy2(src, cible)
     elif not cible.exists() or cible.stat().st_mtime < src.stat().st_mtime:
         # shortcut: une conversion ratée n'est retentée que si le document change (ou si on efface le .echec).

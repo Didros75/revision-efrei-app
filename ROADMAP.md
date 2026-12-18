@@ -88,6 +88,12 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ Téléphone : bouton « Demander à Claude » en haut (roue crantée tout à droite) = questions de dernière minute sur les chapitres cochés. Répond Gemini depuis le navigateur du téléphone, d'après les fiches, résumés, notes transcrites et exercices (pas le texte brut des cours du prof). La clé Gemini du PC part avec la publication dans `cle-ia.json` de la branche `cours` du dépôt PRIVÉ (jamais dans le site public : garde-fou dans `publier_site.py`) ; le téléphone la lit avec son jeton. Bascule de modèle si quota atteint.
 - ✅ Plus de phrase « Touche une référence… » en haut des fiches.
 
+## 8 bis. Note manuscrite (branche `note-manuscrite`, pas encore dans main)
+- ✅ V1 : note à gauche, 1 ou 2 documents à droite ; stylo (pression), surligneur, gomme (et bout gomme du stylet), couleurs, épaisseurs, règle (déplacer, tourner, trait droit le long du bord), types de page (blanc, lignes, petits/grands carreaux, points, millimétré ; papier ; espacement ; marge), zoom, annuler/rétablir, enregistrement en direct (`Mes cours/<nom>.note.json`), « Enregistrer en PDF » (`Mes cours/<nom>.pdf`), « Modifier la note » depuis le PDF.
+- V2 : sélection au lasso, formes, tableaux, graphiques, images à annoter.
+- V3 : correction et explication par l'IA, transcription, recherche.
+- À vérifier par Melvin sur sa tablette : latence et pression du stylet, paume, règle au doigt.
+
 ## 9. Tests et guide
 - Tests Playwright PC + téléphone, guide d'une page.
 
