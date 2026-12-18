@@ -2173,7 +2173,7 @@
             var y = window.scrollY;
             route();
             window.scrollTo(0, y);
-          } else {
+          } else if (morceaux()[2] !== 'note') {  // sur une note : rien à actualiser (la note est lue à part)
             majNotionsCours();
             bandeauClaude('<strong>Tes cours ont changé</strong><br><a href="#" id="actualiser">Actualiser</a> (tu restes sur cette page)', 15000);
             var a = document.getElementById('actualiser');
@@ -3409,14 +3409,7 @@
           return '<a class="tuile" href="#/m/' + m.id + '/note/' + encodeURIComponent(n.nom) + '"><div class="etiquette">Note manuscrite</div><h2>' + esc(n.nom) + '</h2></a>';
         }).join('') + '</div><h3 class="rubrique">Tous mes cours</h3>' : ''));
       document.getElementById('ajout-mes').onclick = function () { bAjout.click(); };
-      document.getElementById('nouvelle-note').onclick = function () {
-        var d = new Date(), t = prompt('Titre de la note :', 'Note du ' + d.getDate() + '-' + (d.getMonth() + 1) + '-' + d.getFullYear());
-        t = (t || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/^[\s_.]+|[\s.]+$/g, '');
-        if (!t) return;
-        posterJson('/api/note-nouvelle?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(t), { pages: [{ traits: [] }], fond: lire('note-fond', null) || undefined })
-          .then(function (j) { aller('#/m/' + m.id + '/note/' + encodeURIComponent(j.nom)); })
-          .catch(function (err) { alert('Note pas créée : ' + err.message); });
-      };
+      document.getElementById('nouvelle-note').onclick = function () { dialogueNouvelleNote(m, ''); };
     }
   }
 
@@ -4740,9 +4733,10 @@
       }).catch(function (err) { z.dataset.encours = ''; z.innerHTML = '<strong>Pas lancé</strong><br><span class="meta">' + esc(err.message) + '</span>'; setTimeout(function () { z.remove(); }, 6000); });
     };
   }
-  // ---------- note manuscrite (appli PC) : pages à écrire au stylet, 1 ou 2 documents à droite, enregistrée en direct ----------
-  // Fichiers : Mes cours/<nom>.note.json (modifiable) et Mes cours/<nom>.pdf (« Enregistrer en PDF »). Coordonnées en unités de page A4 (794 × 1123).
-  var NOTE_L = 794, NOTE_H = 1123;
+  // ---------- note manuscrite (appli PC) : une feuille sans fin à écrire au stylet, jusqu'à 2 documents à droite, enregistrée en direct ----------
+  // Fichiers : Mes cours/<nom>.note.json (modifiable) et Mes cours/<nom>.pdf (« Enregistrer en PDF », découpé en pages A4).
+  // Coordonnées en unités (1 unité = 1 px à 100 %). La feuille fait doc.l × doc.h et grandit quand on écrit près du bas ou du bord droit.
+  var NOTE_L = 794, NOTE_H = 1123;  // une page A4 en unités : largeur de départ, et découpage du PDF
   var NOTE_PALETTES = {
     stylo: [['#1d1d1f', 'Noir'], ['#1f5fd1', 'Bleu'], ['#d12f2f', 'Rouge'], ['#198a4a', 'Vert'], ['#e07b00', 'Orange'], ['#7b3fc4', 'Violet']],
     surligneur: [['#ffe14d', 'Jaune'], ['#7ee08a', 'Vert'], ['#7cc8ff', 'Bleu'], ['#ff9ad5', 'Rose']], gomme: []
@@ -4756,93 +4750,191 @@
     surligneur: '<path d="M4 20h7"/><path d="M8 16l-2-2 9-9 4 4-9 9z"/><path d="M6 14l-2 4 4-2"/>',
     gomme: '<path d="M9 20h11"/><path d="M5 15l9-9 5 5-8 8H8z"/><path d="M9 11l5 5"/>',
     regle: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
+    formes: '<circle cx="8" cy="8" r="4.5"/><rect x="12.5" y="12.5" width="8" height="8" rx="1"/><path d="M3 21l6-6"/>',
     page: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>',
     annuler: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
     retablir: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
-    docs: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M12 12h9"/>'
+    retour: '<path d="M15 18l-6-6 6-6"/>',
+    plein: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    cours: '<rect x="3" y="4" width="13" height="16" rx="2"/><path d="M7 9h5M7 13h5M19 9v6M16 12h6"/>'
   };
   function noteIc(n) { return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + NOTE_IC[n] + '</svg>'; }
   var refNote = null;  // clic sur une référence « [cours, p. N] » dans un document ouvert à côté de la note
   var finNote = null;  // ferme l'éditeur ouvert (écouteurs, dernier enregistrement) : renvoie une promesse
 
-  // Fond de page (lignes, carreaux…), gardé en cache par type et par taille : il ne change presque jamais.
-  var cacheFonds = {};
-  function fondNote(ctx, f, s) {
+  // Fond (lignes, carreaux…) de la zone x0..x1 × y0..y1, en unités (le contexte est déjà mis à l'échelle).
+  function dessinerFond(ctx, f, x0, y0, x1, y1) {
     f = f || {};
-    var cle = JSON.stringify(f) + '|' + ctx.canvas.width, c = cacheFonds[cle];
-    if (!c) {
-      c = document.createElement('canvas');
-      c.width = ctx.canvas.width; c.height = ctx.canvas.height;
-      dessinerFond(c.getContext('2d'), f, s);
-      cacheFonds = {}; cacheFonds[cle] = c;  // un seul fond gardé à la fois par taille : peu de mémoire
-    }
-    ctx.drawImage(c, 0, 0);
-  }
-  function dessinerFond(ctx, f, s) {
-    var sombre = f.couleur === 'sombre', t = f.type || 'blanc', mm = NOTE_L / 210, x, y, n;
-    ctx.fillStyle = NOTE_PAPIERS[f.couleur] || '#ffffff';
-    ctx.fillRect(0, 0, NOTE_L * s, NOTE_H * s);
+    var sombre = f.couleur === 'sombre', t = f.type || 'blanc', mm = NOTE_L / 210, e = (NOTE_ECARTS[t] || {})[f.ecart || 'moyen'];
     var fort = sombre ? '#4a5262' : '#bccbe0', fin = sombre ? '#353c48' : '#dde5f0';
-    function ligne(x1, y1, x2, y2, c, l) { ctx.strokeStyle = c; ctx.lineWidth = l * s; ctx.beginPath(); ctx.moveTo(x1 * s, y1 * s); ctx.lineTo(x2 * s, y2 * s); ctx.stroke(); }
-    var e = (NOTE_ECARTS[t] || {})[f.ecart || 'moyen'];
-    if (t === 'lignes') for (y = 96; y < NOTE_H - 20; y += e) ligne(0, y, NOTE_L, y, fort, 1);
-    if (t === 'carreaux') {
-      for (y = e; y < NOTE_H; y += e) ligne(0, y, NOTE_L, y, fort, .8);
-      for (x = e; x < NOTE_L; x += e) ligne(x, 0, x, NOTE_H, fort, .8);
+    ctx.fillStyle = NOTE_PAPIERS[f.couleur] || '#ffffff';
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    function droites(pas, depart, c, l, horiz) {
+      var a = horiz ? y0 : x0, b = horiz ? y1 : x1, v = depart + Math.max(0, Math.ceil((a - depart) / pas)) * pas;
+      ctx.strokeStyle = c; ctx.lineWidth = l; ctx.beginPath();
+      for (; v <= b; v += pas) { if (horiz) { ctx.moveTo(x0, v); ctx.lineTo(x1, v); } else { ctx.moveTo(v, y0); ctx.lineTo(v, y1); } }
+      ctx.stroke();
     }
+    if (t === 'lignes') droites(e, 96, fort, 1, true);
+    if (t === 'carreaux') { droites(e, e, fort, .8, true); droites(e, e, fort, .8, false); }
     if (t === 'points') {
-      ctx.fillStyle = fort;
-      for (y = e; y < NOTE_H; y += e) for (x = e; x < NOTE_L; x += e) { ctx.beginPath(); ctx.arc(x * s, y * s, 1.4 * s, 0, 7); ctx.fill(); }
+      ctx.fillStyle = fort; ctx.beginPath();
+      for (var y = Math.max(1, Math.ceil(y0 / e)) * e; y <= y1; y += e) for (var x = Math.max(1, Math.ceil(x0 / e)) * e; x <= x1; x += e) { ctx.moveTo(x + 1.4, y); ctx.arc(x, y, 1.4, 0, 7); }
+      ctx.fill();
     }
-    if (t === 'seyes') {  // grands carreaux : 8 mm entre les lignes fortes, 3 lignes fines entre elles
-      for (y = 20 * mm, n = 0; y < NOTE_H; y += 2 * mm, n++) ligne(0, y, NOTE_L, y, n % 4 ? fin : fort, n % 4 ? .6 : 1);
-      for (x = 8 * mm; x < NOTE_L; x += 8 * mm) ligne(x, 0, x, NOTE_H, fort, .8);
-    }
+    if (t === 'seyes') { droites(2 * mm, 20 * mm, fin, .6, true); droites(8 * mm, 20 * mm, fort, 1, true); droites(8 * mm, 8 * mm, fort, .8, false); }
     if (t === 'millimetre') {
       var c1 = sombre ? '#4a3a30' : '#f6dcc8', c5 = sombre ? '#6a4a35' : '#efb68e', c10 = sombre ? '#8a5a3a' : '#e3935a';
-      for (n = 0; n * mm < NOTE_H; n++) {
-        var c = n % 10 ? (n % 5 ? c1 : c5) : c10, l = n % 10 ? (n % 5 ? .4 : .7) : 1;
-        ligne(0, n * mm, NOTE_L, n * mm, c, l);
-        if (n * mm < NOTE_L) ligne(n * mm, 0, n * mm, NOTE_H, c, l);
-      }
+      [[mm, c1, .4], [5 * mm, c5, .7], [10 * mm, c10, 1]].forEach(function (g) { droites(g[0], 0, g[1], g[2], true); droites(g[0], 0, g[1], g[2], false); });
     }
-    if (f.marge && t !== 'millimetre') ligne(t === 'seyes' ? 32 * mm : 95, 0, t === 'seyes' ? 32 * mm : 95, NOTE_H, '#e58a8a', 1.2);
+    if (f.marge && t !== 'millimetre') { var xm = t === 'seyes' ? 32 * mm : 95; ctx.strokeStyle = '#e58a8a'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(xm, y0); ctx.lineTo(xm, y1); ctx.stroke(); }
   }
-  function largeurTrait(t, pr) { return t.o === 'surligneur' ? t.e : t.e * (0.35 + 1.3 * (pr == null ? .5 : pr)); }
+  function largeurTrait(t, pr) { return t.o === 'surligneur' || t.f ? t.e : t.e * (0.35 + 1.3 * (pr == null ? .5 : pr)); }
   function milieu(a, b) { return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
   // Un trait : courbes entre les milieux des points, épaisseur selon la pression du stylet. depuis : redessine seulement la fin (trait en cours).
-  function tracerTrait(ctx, t, s, depuis) {
+  function tracerTrait(ctx, t, depuis) {
     var p = t.p, n = p.length, j;
     if (!n) return;
     ctx.save();
     ctx.lineCap = ctx.lineJoin = 'round';
     ctx.strokeStyle = ctx.fillStyle = t.c;
-    if (t.o === 'surligneur') {  // d'un seul tenant : sinon la transparence fonce là où les morceaux se touchent
-      ctx.globalAlpha = .45; ctx.globalCompositeOperation = 'multiply';
-      ctx.lineWidth = t.e * s;
-      ctx.beginPath(); ctx.moveTo(p[0][0] * s, p[0][1] * s);
-      for (j = 1; j < n - 1; j++) ctx.quadraticCurveTo(p[j][0] * s, p[j][1] * s, (p[j][0] + p[j + 1][0]) / 2 * s, (p[j][1] + p[j + 1][1]) / 2 * s);
-      ctx.lineTo(p[n - 1][0] * s + (n === 1 ? .01 : 0), p[n - 1][1] * s);
+    if (t.f) {  // forme redressée (droite, rectangle, ovale) : des segments droits, épaisseur fixe
+      ctx.lineWidth = t.e * (0.35 + 1.3 * p[0][2]);
+      ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
+      for (j = 1; j < n; j++) ctx.lineTo(p[j][0], p[j][1]);
       ctx.stroke(); ctx.restore();
       return;
     }
-    if (n === 1) { ctx.beginPath(); ctx.arc(p[0][0] * s, p[0][1] * s, largeurTrait(t, p[0][2]) * s / 2, 0, 7); ctx.fill(); ctx.restore(); return; }
+    if (t.o === 'surligneur') {  // d'un seul tenant : sinon la transparence fonce là où les morceaux se touchent
+      ctx.globalAlpha = .45; ctx.globalCompositeOperation = 'multiply';
+      ctx.lineWidth = t.e;
+      ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
+      for (j = 1; j < n - 1; j++) ctx.quadraticCurveTo(p[j][0], p[j][1], (p[j][0] + p[j + 1][0]) / 2, (p[j][1] + p[j + 1][1]) / 2);
+      ctx.lineTo(p[n - 1][0] + (n === 1 ? .01 : 0), p[n - 1][1]);
+      ctx.stroke(); ctx.restore();
+      return;
+    }
+    if (n === 1) { ctx.beginPath(); ctx.arc(p[0][0], p[0][1], largeurTrait(t, p[0][2]) / 2, 0, 7); ctx.fill(); ctx.restore(); return; }
     for (j = Math.max(1, depuis || 1); j < n; j++) {
       var a = j === 1 ? p[0] : milieu(p[j - 2], p[j - 1]), c = p[j - 1], b = j === n - 1 ? p[j] : milieu(p[j - 1], p[j]);
-      ctx.lineWidth = largeurTrait(t, (p[j - 1][2] + p[j][2]) / 2) * s;
-      ctx.beginPath(); ctx.moveTo(a[0] * s, a[1] * s); ctx.quadraticCurveTo(c[0] * s, c[1] * s, b[0] * s, b[1] * s); ctx.stroke();
+      ctx.lineWidth = largeurTrait(t, (p[j - 1][2] + p[j][2]) / 2);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(c[0], c[1], b[0], b[1]); ctx.stroke();
     }
     ctx.restore();
   }
-  function dessinerPage(ctx, pg, f, s, enCours) {
-    fondNote(ctx, f, s);
-    pg.traits.forEach(function (t) { tracerTrait(ctx, t, s); });
-    if (enCours) tracerTrait(ctx, enCours, s);
+  var boites = new WeakMap();  // rectangle qui contient chaque trait fini : on ne dessine que ceux qui se voient
+  function boite(t) {
+    var b = boites.get(t);
+    if (b) return b;
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    t.p.forEach(function (q) { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); });
+    var m = largeurTrait(t, 1);
+    b = [b[0] - m, b[1] - m, b[2] + m, b[3] + m];
+    boites.set(t, b);
+    return b;
+  }
+  function dessinerZone(ctx, doc, x0, y0, x1, y1, enCours) {
+    dessinerFond(ctx, doc.fond, x0, y0, x1, y1);
+    doc.traits.forEach(function (t) { var b = boite(t); if (b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1) tracerTrait(ctx, t); });
+    if (enCours) tracerTrait(ctx, enCours);
   }
   function distSegment(q, a, b) {
     var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l)) : 0;
     return Math.hypot(q[0] - a[0] - u * dx, q[1] - a[1] - u * dy);
   }
+  // Formes automatiques : un trait presque droit devient une droite (calée à l'horizontale, la verticale ou 45° si proche),
+  // un tracé fermé devient un rectangle ou un ovale (carré ou cercle si presque). null : on garde le trait tel quel.
+  function formeDe(p) {
+    var n = p.length, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, L = 0, pr = 0, k;
+    if (n < 4) return null;
+    for (k = 0; k < n; k++) {
+      x0 = Math.min(x0, p[k][0]); y0 = Math.min(y0, p[k][1]); x1 = Math.max(x1, p[k][0]); y1 = Math.max(y1, p[k][1]);
+      if (k) L += Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]);
+      pr += p[k][2];
+    }
+    pr = Math.round(pr / n * 100) / 100;
+    function r(v) { return Math.round(v * 10) / 10; }
+    var w = x1 - x0, h = y1 - y0, taille = Math.max(w, h), a = p[0], b = p[n - 1], D = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (taille < 12) return null;
+    if (D > 0.8 * taille && L < 1.15 * D) {  // droite
+      var ecart = 0;
+      p.forEach(function (q) { ecart = Math.max(ecart, distSegment(q, a, b)); });
+      if (ecart > Math.max(3, 0.06 * D)) return null;
+      var ang = Math.atan2(b[1] - a[1], b[0] - a[0]), cal = Math.round(ang / (Math.PI / 4)) * Math.PI / 4;
+      if (Math.abs(ang - cal) < 0.09) {  // à moins de 5° : bien droite
+        var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, ux = Math.cos(cal) * D / 2, uy = Math.sin(cal) * D / 2;
+        a = [mx - ux, my - uy]; b = [mx + ux, my + uy];
+      }
+      return [[r(a[0]), r(a[1]), pr], [r(b[0]), r(b[1]), pr]];
+    }
+    if (D > 0.3 * taille || L < 2.2 * taille || Math.min(w, h) < 8) return null;  // pas une forme fermée
+    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, eE = 0, eR = 0;
+    p.forEach(function (q) {
+      eE += Math.abs(Math.hypot((q[0] - cx) / (w / 2), (q[1] - cy) / (h / 2)) - 1);
+      eR += Math.min(Math.abs(q[0] - x0), Math.abs(q[0] - x1), Math.abs(q[1] - y0), Math.abs(q[1] - y1)) / Math.min(w, h);
+    });
+    eE /= n; eR /= n;
+    if (Math.abs(w - h) < 0.12 * taille) { w = h = (w + h) / 2; x0 = cx - w / 2; x1 = cx + w / 2; y0 = cy - h / 2; y1 = cy + h / 2; }  // carré, cercle
+    if (eR < 0.07 && eR < eE) return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(function (q) { return [r(q[0]), r(q[1]), pr]; });
+    if (eE < 0.14) {
+      var o = [];
+      for (k = 0; k <= 72; k++) o.push([r(cx + Math.cos(k * Math.PI / 36) * w / 2), r(cy + Math.sin(k * Math.PI / 36) * h / 2), pr]);
+      return o;
+    }
+    return null;
+  }
+  // Une note des premières versions (en pages) : ses pages mises bout à bout sur une seule feuille.
+  function noteSansPages(doc) {
+    if (!doc || !Array.isArray(doc.pages)) return doc || {};
+    var traits = [];
+    doc.pages.forEach(function (pg, i) {
+      (pg.traits || []).forEach(function (t) { traits.push(Object.assign({}, t, { p: t.p.map(function (q) { return [q[0], q[1] + i * NOTE_H, q[2]]; }) })); });
+    });
+    return { version: 2, fond: doc.fond, l: NOTE_L, h: Math.max(1, doc.pages.length) * NOTE_H, traits: traits };
+  }
+
+  // Nouvelle note : nom, matière (celle où l'on est), chapitre (ou un nouveau). Depuis Mes cours ou l'icône cahier en haut.
+  function dialogueNouvelleNote(m0, chap0) {
+    var corps = document.getElementById('ajout-corps'), mats = D.matieres.slice(), dt = new Date();
+    if (!mats.length) return alert('Crée d’abord une matière.');
+    m0 = m0 || mats[0];
+    document.querySelector('#fenetre-ajout h2').textContent = 'Nouvelle note manuscrite';
+    corps.innerHTML = '<div class="formulaire">' +
+      '<label class="champ">Nom<input id="nn-nom" maxlength="100" value="Note du ' + dt.getDate() + '-' + (dt.getMonth() + 1) + '-' + dt.getFullYear() + '"></label>' +
+      '<label class="champ">Matière<select id="nn-mat">' + mats.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === m0.id ? ' selected' : '') + '>' + esc(x.nom) + (x.annee ? ' (' + esc(x.annee) + ')' : '') + '</option>'; }).join('') + '</select></label>' +
+      '<div class="champ">Chapitre<div class="nn-chap"><select id="nn-chap" aria-label="Chapitre"></select><button type="button" class="bouton second" id="nn-plus" title="Nouveau chapitre" aria-label="Nouveau chapitre">+</button></div>' +
+      '<input id="nn-nouveau" maxlength="100" placeholder="Nom du nouveau chapitre" aria-label="Nom du nouveau chapitre" hidden></div>' +
+      '<p class="erreur" id="nn-erreur"></p><div class="boutons"><button class="bouton" id="nn-ok">Créer et écrire</button></div></div>';
+    var selM = document.getElementById('nn-mat'), selC = document.getElementById('nn-chap'), nv = document.getElementById('nn-nouveau');
+    function chapitres() {
+      var m = matiere(selM.value), chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
+      selC.innerHTML = '<option value="">Sans chapitre</option>' + chaps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === chap0 ? ' selected' : '') + '>' + esc(c.titre) + '</option>'; }).join('');
+      nv.hidden = true; nv.value = ''; selC.disabled = false;
+    }
+    selM.onchange = function () { chap0 = ''; chapitres(); };
+    document.getElementById('nn-plus').onclick = function () { nv.hidden = !nv.hidden; selC.disabled = !nv.hidden; if (!nv.hidden) nv.focus(); };
+    chapitres();
+    fenetreAjout.showModal();
+    var champNom = document.getElementById('nn-nom');
+    champNom.select();
+    document.getElementById('nn-ok').onclick = function () {
+      var b = this, m = matiere(selM.value), t = champNom.value.replace(/[\\/:*?"<>|]+/g, '-').replace(/^[\s_.]+|[\s.]+$/g, ''), nouveau = nv.hidden ? '' : nv.value.trim();
+      if (!t) return champNom.focus();
+      if (!nv.hidden && !nouveau) return nv.focus();
+      b.disabled = true;
+      posterJson('/api/note-nouvelle?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(t) +
+        (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '&chap=' + encodeURIComponent(selC.value)), { version: 2, traits: [], fond: lire('note-fond', null) || undefined })
+        .then(function (j) { fenetreAjout.close(); aller('#/m/' + m.id + '/note/' + encodeURIComponent(j.nom)); })
+        .catch(function (err) { b.disabled = false; document.getElementById('nn-erreur').textContent = 'Note pas créée : ' + err.message; });
+    };
+  }
+  var bEcrire = document.getElementById('ecrire');
+  if (bEcrire) bEcrire.hidden = !APPLI_PC;
+  if (bEcrire) bEcrire.onclick = function () {
+    var p = morceaux(), m = p[0] === 'm' ? matiere(p[1]) : null, chap = '';
+    if (m && p[2] === 'chap') { var c = chapitresDe(m)[+p[3]]; chap = c ? c.id : ''; }
+    dialogueNouvelleNote(m || matiere(lire(CLE_DERNIERE, '')), chap);
+  };
 
   function pageNote(m, nom) {
     if (!APPLI_PC) return aller('#/m/' + m.id + '/mes');
@@ -4857,14 +4949,15 @@
   }
 
   function editeurNote(m, nom, base, doc) {
-    if (!doc || !Array.isArray(doc.pages)) doc = { pages: [] };
-    if (!doc.pages.length) doc.pages.push({ traits: [] });
-    doc.pages.forEach(function (p) { p.traits = Array.isArray(p.traits) ? p.traits : []; });
+    doc = noteSansPages(doc);
+    doc.version = 2;
+    doc.traits = Array.isArray(doc.traits) ? doc.traits.filter(function (t) { return t && Array.isArray(t.p); }) : [];
+    doc.l = Math.max(NOTE_L, +doc.l || 0); doc.h = Math.max(NOTE_H, +doc.h || 0);
     doc.fond = doc.fond || lire('note-fond', null) || { type: 'lignes', couleur: 'blanc', ecart: 'moyen', marge: true };
     var o = lire('note-outils', null) || {};
     o.outil = NOTE_TAILLES[o.outil] ? o.outil : 'stylo';
     o.stylo = o.stylo || { c: '#1d1d1f', e: 2 }; o.surligneur = o.surligneur || { c: '#ffe14d', e: 16 }; o.gomme = o.gomme || { e: 14 };
-    var cleDocs = 'note-docs-' + m.id + '-' + nom, docs = lire(cleDocs, null) || ['', null];  // clés « genre:n » à droite ; null : 2e volet fermé
+    var formes = lire('note-formes', false), docs = [null, null];  // documents à droite (« genre:n ») ; null : volet fermé
     var infoNote = (m.notes || []).filter(function (x) { return x.nom === nom; })[0];
     var GENRES_NOTE = [['cours', 'Cours du prof'], ['exercices', 'Exercices'], ['corrections', 'Corrections'], ['mesCours', 'Mes cours'], ['fiches', 'Fiches'], ['resumes', 'Résumés'], ['formules', 'Formules']];
     var options = '<option value="">Choisir un document…</option>' + GENRES_NOTE.filter(function (g) { return (m[g[0]] || []).length; }).map(function (g) {
@@ -4872,83 +4965,72 @@
     }).join('');
     function volet(n) {
       return '<div class="volet note-doc" data-n="' + n + '"><div class="barre-volet"><select aria-label="Document ' + (n + 1) + ' à côté de la note">' + options + '</select>' +
-        (n ? '' : '<button class="icone" data-deux title="Ouvrir un 2e document en dessous" aria-label="Ouvrir un 2e document en dessous">+</button>') +
         '<button class="icone" data-fermer title="Fermer ce document" aria-label="Fermer ce document">✕</button></div><div></div></div>';
     }
     function bouton(id, ic, titre) { return '<button class="outil" id="' + id + '" title="' + titre + '" aria-label="' + titre + '">' + ic + '</button>'; }
-    vue.innerHTML = '<div class="scinde note-ecran' + (lire('note-sans-docs', false) ? ' sans-docs' : '') + '">' +
+    vue.innerHTML = '<div class="scinde note-ecran sans-docs">' +
       '<div class="note-gauche"><div class="note-outils" role="toolbar" aria-label="Outils de la note">' +
+        '<button class="outil" id="n-quitter-plein" title="Quitter le plein écran (Échap)" aria-label="Quitter le plein écran" hidden>' + noteIc('retour') + '</button>' +
         [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme (ou le bout gomme du stylet)']].map(function (x) {
           return '<button class="outil" data-outil="' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + '">' + noteIc(x[0]) + '</button>';
         }).join('') +
         '<span class="note-sep"></span><span class="note-couleurs"></span><span class="note-tailles"></span><span class="note-sep"></span>' +
         bouton('n-regle', noteIc('regle'), 'Règle (tire-la au doigt ou à la souris, rond au bout : tourner)') +
+        bouton('n-formes', noteIc('formes'), 'Formes automatiques : un trait presque droit devient droit, un rond un ovale, un carré un rectangle') +
         '<details class="note-menu"><summary class="outil" title="Type de page" aria-label="Type de page">' + noteIc('page') + '</summary><div class="note-pop" id="n-page"></div></details>' +
         bouton('n-annuler', noteIc('annuler'), 'Annuler (Ctrl+Z)') + bouton('n-retablir', noteIc('retablir'), 'Rétablir (Ctrl+Y)') +
         '<span class="note-sep"></span>' + bouton('n-moins', '−', 'Dézoomer') + bouton('n-plus', '+', 'Zoomer') +
-        bouton('n-docs', noteIc('docs'), 'Afficher ou cacher les documents à côté') +
+        bouton('n-cours', noteIc('cours'), 'Ajouter un cours ou un exercice à côté') + bouton('n-plein', noteIc('plein'), 'Plein écran') +
         '<span class="note-etat meta" id="n-etat" aria-live="polite">Enregistré</span>' +
-        '<button class="bouton" id="n-pdf">Enregistrer en PDF</button>' +
-      '</div><div class="note-defile"><div class="note-pages"></div>' +
-        '<div class="boutons centre"><button class="bouton second" id="n-ajout-page">Ajouter une page</button></div></div>' +
-      '<div class="regle" hidden><svg aria-hidden="true"></svg><span class="regle-angle">0°</span><button class="regle-tourner" title="Tire pour tourner la règle" aria-label="Tourner la règle"></button></div></div>' +
-      '<div class="note-droite">' + volet(0) + '<div class="separateur sep-h" data-cle="note-part-droite" role="separator" aria-label="Changer la taille des deux documents (tirer)" title="Tire pour changer la taille"></div>' + volet(1) + '</div></div>';
+        '<button class="bouton second petit" id="n-pdf" title="Enregistrer en PDF dans Mes cours">PDF</button>' +
+      '</div><div class="note-zone"><div class="note-defile"><div class="note-espace"></div></div><canvas class="note-toile" aria-label="Feuille de la note"></canvas>' +
+      '<div class="regle" hidden><svg aria-hidden="true"></svg><span class="regle-angle">0°</span><button class="regle-tourner" title="Tire pour tourner la règle" aria-label="Tourner la règle"></button></div></div></div>' +
+      '<div class="note-droite un-seul">' + volet(0) + '<div class="separateur sep-h" data-cle="note-part-droite" role="separator" aria-label="Changer la taille des deux documents (tirer)" title="Tire pour changer la taille"></div>' + volet(1) + '</div></div>';
     document.body.classList.add('en-scinde');
     window.scrollTo(0, 0);
     hauteurScinde();
-    var ecran = vue.querySelector('.note-ecran'), gauche = vue.querySelector('.note-gauche'), defile = vue.querySelector('.note-defile');
-    var pagesEl = vue.querySelector('.note-pages'), droite = vue.querySelector('.note-droite'), etat = document.getElementById('n-etat');
+    var ecran = vue.querySelector('.note-ecran'), zone = vue.querySelector('.note-zone'), defile = vue.querySelector('.note-defile'), espace = vue.querySelector('.note-espace');
+    var toile = vue.querySelector('.note-toile'), ctx = toile.getContext('2d'), droite = vue.querySelector('.note-droite'), etat = document.getElementById('n-etat');
     var partDroite = lire('note-part-droite', '');
     if (partDroite) droite.style.setProperty('--part', partDroite);
 
-    // --- pages : un canevas par page, dessiné seulement près de l'écran (sinon trop de mémoire) ---
-    var zoom = lire('note-zoom', 1), visibles = {};
-    pagesEl.style.setProperty('--zoom', zoom);
-    var io = new IntersectionObserver(function (es) {
-      es.forEach(function (e) {
-        var i = +e.target.dataset.i, cv = e.target.querySelector('canvas');
-        visibles[i] = e.isIntersecting;
-        if (e.isIntersecting) tailler(e.target); else { cv.width = 0; cv.height = 0; }
-      });
-    }, { root: defile, rootMargin: '1200px 0px' });
-    var ro = new ResizeObserver(function (es) { es.forEach(function (e) { if (visibles[+e.target.dataset.i]) tailler(e.target); }); });
-    function rendrePages() {
-      io.disconnect(); ro.disconnect(); visibles = {};
-      pagesEl.innerHTML = doc.pages.map(function (p, i) {
-        return '<div class="note-page" data-i="' + i + '"><canvas></canvas><span class="note-num">' + (i + 1) + '</span>' +
-          (doc.pages.length > 1 ? '<button class="icone note-suppr" data-suppr="' + i + '" title="Supprimer cette page" aria-label="Supprimer la page ' + (i + 1) + '">✕</button>' : '') + '</div>';
-      }).join('');
-      Array.prototype.forEach.call(pagesEl.children, function (el) { io.observe(el); ro.observe(el); });
+    // --- la feuille : un canevas de la taille de l'écran, redessiné au défilement (seulement ce qui se voit) ---
+    var zoom = lire('note-zoom', 1), dpr = Math.min(window.devicePixelRatio || 1, 2), trait = null, prevu = false;
+    function majEspace() {
+      espace.style.width = Math.max(doc.l * zoom, defile.clientWidth) + 'px';
+      espace.style.height = Math.max(doc.h * zoom, defile.clientHeight) + 'px';
     }
-    function tailler(el) {
-      var cv = el.querySelector('canvas'), w = Math.round(el.clientWidth * Math.min(window.devicePixelRatio || 1, 2));
-      if (!w) return;
-      if (cv.width !== w) { cv.width = w; cv.height = Math.round(w * NOTE_H / NOTE_L); }
-      redessiner(+el.dataset.i);
-      if (+el.dataset.i === 0 && !regleEl.hidden) graduer();
+    function dessiner() {
+      ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -defile.scrollLeft * dpr, -defile.scrollTop * dpr);
+      var x0 = defile.scrollLeft / zoom, y0 = defile.scrollTop / zoom;
+      dessinerZone(ctx, doc, x0, y0, x0 + defile.clientWidth / zoom, y0 + defile.clientHeight / zoom, trait ? trait.t : null);
     }
-    function redessiner(i) {
-      var el = pagesEl.children[i], cv = el && el.querySelector('canvas');
-      if (!cv || !cv.width) return;
-      var pg = doc.pages[i];
-      dessinerPage(cv.getContext('2d'), pg, pg.fond || doc.fond, cv.width / NOTE_L, trait && trait.i === i ? trait.t : null);
+    function bientot() { if (!prevu) { prevu = true; requestAnimationFrame(function () { prevu = false; dessiner(); }); } }
+    function taille() {
+      var w = defile.clientWidth, h = defile.clientHeight;
+      if (!w || !h) return;
+      toile.style.width = w + 'px'; toile.style.height = h + 'px';
+      toile.width = Math.round(w * dpr); toile.height = Math.round(h * dpr);
+      majEspace(); dessiner();
+      if (!regleEl.hidden) graduer();
     }
-    function redessinerTout() { doc.pages.forEach(function (_, i) { if (visibles[i]) redessiner(i); }); }
+    var ro = new ResizeObserver(taille);
+    ro.observe(defile);
+    defile.addEventListener('scroll', bientot, { passive: true });
+    function versFeuille(x, y) {
+      var r = defile.getBoundingClientRect();
+      return [Math.round((x - r.left + defile.scrollLeft) / zoom * 10) / 10, Math.round((y - r.top + defile.scrollTop) / zoom * 10) / 10];
+    }
 
-    // --- annuler / rétablir : copie des pages avant chaque changement ---
+    // --- annuler / rétablir : copie de la liste des traits avant chaque changement ---
     var passe = [], futur = [];
-    function copie() { return { fond: doc.fond, pages: doc.pages.map(function (p) { return Object.assign({}, p, { traits: p.traits.slice() }); }) }; }
+    function copie() { return { fond: doc.fond, l: doc.l, h: doc.h, traits: doc.traits.slice() }; }
     function instantane() { passe.push(copie()); if (passe.length > 100) passe.shift(); futur = []; }
-    function remettre(c) {
-      var nb = doc.pages.length;
-      doc.fond = c.fond; doc.pages = c.pages;
-      if (doc.pages.length !== nb) rendrePages(); else redessinerTout();
-      modifie();
-    }
+    function remettre(c) { Object.assign(doc, c); majEspace(); dessiner(); modifie(); }
     function annuler() { if (passe.length && !trait) { futur.push(copie()); remettre(passe.pop()); } }
     function retablir() { if (futur.length && !trait) { passe.push(copie()); remettre(futur.pop()); } }
 
-    // --- enregistrement en direct (2 s après le dernier trait) ---
+    // --- enregistrement en direct (1 s après le dernier trait) ---
     var minuterie = null, envoi = null, sale = false, perdue = false;
     function modifie() { sale = true; etat.textContent = 'Modifié…'; clearTimeout(minuterie); minuterie = setTimeout(enregistrer, 1000); }
     function enregistrer() {
@@ -4982,6 +5064,8 @@
         var nomT = ['Fin', 'Moyen', 'Épais'][k];
         return '<button class="outil taille' + (t === ou.e ? ' actif' : '') + '" data-taille="' + t + '" title="' + nomT + '" aria-label="' + nomT + '" aria-pressed="' + (t === ou.e) + '"><span style="width:' + (4 + 4 * k) + 'px;height:' + (4 + 4 * k) + 'px"></span></button>';
       }).join('');
+      var bf = document.getElementById('n-formes');
+      bf.classList.toggle('actif', formes); bf.setAttribute('aria-pressed', formes);
       ecrire('note-outils', o);
     }
     var barre = vue.querySelector('.note-outils');
@@ -4993,39 +5077,31 @@
       else if (b.dataset.taille) { o[o.outil].e = +b.dataset.taille; majOutils(); }
     });
     barre.addEventListener('change', function (e) { if (e.target.type === 'color') { o[o.outil].c = e.target.value; majOutils(); } });
+    document.getElementById('n-formes').onclick = function () { formes = !formes; ecrire('note-formes', formes); majOutils(); };
 
-    // --- type de page : fond, couleur du papier, espacement, marge ; pour une page ou toutes ---
+    // --- type de page : fond, couleur du papier, espacement, marge ---
     var pop = document.getElementById('n-page');
-    function pageCourante() {
-      var r = defile.getBoundingClientRect(), y = r.top + r.height / 3, els = pagesEl.children;
-      for (var i = 0; i < els.length; i++) if (els[i].getBoundingClientRect().bottom >= y) return i;
-      return els.length - 1;
-    }
     function menuPage() {
-      var i = pageCourante(), f = doc.pages[i].fond || doc.fond;
+      var f = doc.fond;
       function choix(attr, liste, actuel) {
-        return '<div class="note-choix">' + liste.map(function (x) { return '<button data-' + attr + '="' + x[0] + '"' + (x[0] === actuel ? ' class="actif" aria-pressed="true"' : ' aria-pressed="false"') + '>' + x[1] + '</button>'; }).join('') + '</div>';
+        return '<div class="note-choix">' + liste.map(function (x) { return '<button data-' + attr + '="' + x[0] + '" aria-pressed="' + (x[0] === actuel) + '"' + (x[0] === actuel ? ' class="actif"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>';
       }
-      pop.dataset.i = i;
       pop.innerHTML = '<div class="etiquette">Type de page</div>' + choix('type', NOTE_FONDS, f.type) +
         '<div class="etiquette">Papier</div>' + choix('couleur', [['blanc', 'Blanc'], ['creme', 'Crème'], ['sombre', 'Sombre']], f.couleur || 'blanc') +
         '<div class="etiquette">Espacement</div>' + choix('ecart', [['petit', 'Petit'], ['moyen', 'Moyen'], ['grand', 'Grand']], f.ecart || 'moyen') +
         '<label class="case"><input type="checkbox" id="n-marge"' + (f.marge ? ' checked' : '') + '> Marge rouge</label>' +
-        '<label class="case"><input type="checkbox" id="n-partout"' + (doc.pages[i].fond ? '' : ' checked') + '> Toutes les pages</label>' +
-        '<p class="meta">Décoché : seulement la page ' + (i + 1) + '.</p>' +
         boutonCorbeille(['Mes cours/' + nom + '.note.json'].concat(infoNote && infoNote.pdf ? ['Mes cours/' + nom + '.pdf'] : []), nom, true);
     }
     function appliquerFond(ch) {
-      var i = +pop.dataset.i, partout = document.getElementById('n-partout').checked, f = Object.assign({}, doc.pages[i].fond || doc.fond, ch);
       instantane();
-      if (partout) { doc.fond = f; doc.pages.forEach(function (p) { delete p.fond; }); ecrire('note-fond', f); }
-      else doc.pages[i].fond = f;
-      redessinerTout(); modifie(); menuPage();
+      doc.fond = Object.assign({}, doc.fond, ch);
+      ecrire('note-fond', doc.fond);
+      dessiner(); modifie(); menuPage();
     }
     pop.parentElement.addEventListener('toggle', function () {
       if (!pop.parentElement.open) return;
       menuPage();
-      var r = pop.parentElement.getBoundingClientRect(), gr = gauche.getBoundingClientRect();  // reste dans la note (sinon coupé sur le côté)
+      var r = pop.parentElement.getBoundingClientRect(), gr = zone.getBoundingClientRect();  // reste dans la note (sinon coupé sur le côté)
       pop.style.left = Math.max(gr.left + 8 - r.left, Math.min(0, gr.right - 8 - r.left - pop.offsetWidth)) + 'px';
     });
     pop.addEventListener('click', function (e) {
@@ -5036,29 +5112,35 @@
       appliquerFond(ch);
     });
     pop.addEventListener('change', function (e) { if (e.target.id === 'n-marge') appliquerFond({ marge: e.target.checked }); });
-    document.getElementById('n-ajout-page').onclick = function () {
-      instantane(); doc.pages.push({ traits: [] }); rendrePages(); modifie();
-      pagesEl.lastElementChild.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    };
-    pagesEl.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-suppr]');
-      if (!b) return;
-      var i = +b.dataset.suppr;
-      if (doc.pages[i].traits.length && !confirm('Supprimer la page ' + (i + 1) + ' et ce qui est écrit dessus ? (Ctrl+Z pour revenir)')) return;
-      instantane(); doc.pages.splice(i, 1); rendrePages(); modifie();
-    });
     document.getElementById('n-annuler').onclick = annuler;
     document.getElementById('n-retablir').onclick = retablir;
-    var ZOOMS = [0.6, 0.8, 1, 1.25, 1.5, 2];
+    var ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
     function changerZoom(sens) {
-      var k = ZOOMS.indexOf(zoom), z = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (k < 0 ? 2 : k) + sens))], f = z / zoom;
+      var k = ZOOMS.indexOf(zoom), z = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (k < 0 ? 3 : k) + sens))];
+      var cx = (defile.scrollLeft + defile.clientWidth / 2) / zoom, cy = (defile.scrollTop + defile.clientHeight / 2) / zoom;  // le milieu de l'écran reste au milieu
       zoom = z; ecrire('note-zoom', z);
-      pagesEl.style.setProperty('--zoom', z);
-      defile.scrollTop *= f;
+      majEspace();
+      defile.scrollLeft = cx * zoom - defile.clientWidth / 2; defile.scrollTop = cy * zoom - defile.clientHeight / 2;
+      dessiner();
+      if (!regleEl.hidden) graduer();
     }
     document.getElementById('n-moins').onclick = function () { changerZoom(-1); };
     document.getElementById('n-plus').onclick = function () { changerZoom(1); };
-    document.getElementById('n-docs').onclick = function () { ecrire('note-sans-docs', ecran.classList.toggle('sans-docs')); };
+
+    // --- plein écran : la note et les cours prennent tout l'écran ; flèche en haut à gauche (ou Échap) pour revenir ---
+    function plein(oui) {
+      document.body.classList.toggle('note-plein', oui);
+      document.getElementById('n-quitter-plein').hidden = !oui;
+      document.getElementById('n-plein').hidden = oui;
+      try {
+        if (oui && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
+        if (!oui && document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      } catch (x) { /* plein écran refusé : la note prend au moins toute la fenêtre */ }
+      hauteurScinde();
+    }
+    function sortiePleinEcran() { if (!document.fullscreenElement && document.body.classList.contains('note-plein')) plein(false); }
+    document.getElementById('n-plein').onclick = function () { plein(true); };
+    document.getElementById('n-quitter-plein').onclick = function () { plein(false); };
 
     // --- règle : se déplace au doigt ou à la souris, tourne par le rond au bout ; le stylet trace droit le long de ses bords ---
     var regleEl = vue.querySelector('.regle'), RL = 640, RH = 72, rg = lire('note-regle', null);
@@ -5068,10 +5150,8 @@
       var a = ((rg.a % 180) + 180) % 180;
       regleEl.querySelector('.regle-angle').textContent = Math.round(a > 90 ? 180 - a : a) + '°';
     }
-    function graduer() {  // graduations en mm à l'échelle de la page affichée
-      var el = pagesEl.children[0];
-      if (!el) return;
-      var mm = el.getBoundingClientRect().width / 210, h = '';
+    function graduer() {  // graduations en mm à l'échelle affichée
+      var mm = zoom * NOTE_L / 210, h = '';
       for (var k = 0; 10 + k * mm < RL - 10; k++) {
         if (mm < 3 && k % 5) continue;
         var x = 10 + k * mm, l = k % 10 ? (k % 5 ? 7 : 11) : 16;
@@ -5086,13 +5166,13 @@
       this.classList.toggle('actif', !regleEl.hidden);
       this.setAttribute('aria-pressed', !regleEl.hidden);
       if (regleEl.hidden) return;
-      if (!rg || rg.x < 0 || rg.y < 0 || rg.x > gauche.clientWidth || rg.y > gauche.clientHeight) rg = { x: gauche.clientWidth / 2, y: gauche.clientHeight / 2, a: (rg && rg.a) || 0 };
+      if (!rg || rg.x < 0 || rg.y < 0 || rg.x > zone.clientWidth || rg.y > zone.clientHeight) rg = { x: zone.clientWidth / 2, y: zone.clientHeight / 2, a: (rg && rg.a) || 0 };
       graduer(); placerRegle();
     };
     regleEl.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'pen') return;  // le stylet écrit (géré plus bas)
       e.preventDefault(); e.stopPropagation();
-      var tourne = e.target.closest('.regle-tourner'), b = gauche.getBoundingClientRect(), dx = e.clientX - b.left - rg.x, dy = e.clientY - b.top - rg.y;
+      var tourne = e.target.closest('.regle-tourner'), b = zone.getBoundingClientRect(), dx = e.clientX - b.left - rg.x, dy = e.clientY - b.top - rg.y;
       try { regleEl.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ }
       function bouger(ev) {
         var x = ev.clientX - b.left, y = ev.clientY - b.top;
@@ -5109,7 +5189,7 @@
     // Un trait commencé près d'un bord de la règle suit ce bord (chaque point est ramené sur la droite du bord).
     function bordRegle(x, y) {
       if (regleEl.hidden) return null;
-      var b = gauche.getBoundingClientRect(), cx = b.left + rg.x, cy = b.top + rg.y, a = rg.a * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
+      var b = zone.getBoundingClientRect(), cx = b.left + rg.x, cy = b.top + rg.y, a = rg.a * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
       var d = (x - cx) * nx + (y - cy) * ny, le = (x - cx) * ux + (y - cy) * uy;
       if (Math.abs(le) > RL / 2 + 10 || Math.abs(Math.abs(d) - RH / 2) > 26) return null;
       var cote = d < 0 ? -RH / 2 : RH / 2;
@@ -5117,76 +5197,74 @@
     }
 
     // --- écrire : stylet, souris ou doigt. Dès qu'un stylet est vu, le doigt fait défiler (la paume n'écrit pas). ---
-    var trait = null, gommage = null, glisse = null, stylet = false, dessinDemande = false;
-    function pageSous(x, y) {
-      var els = pagesEl.children;
-      for (var i = 0; i < els.length; i++) { var r = els[i].getBoundingClientRect(); if (y >= r.top && y <= r.bottom && x >= r.left && x <= r.right) return i; }
-      return -1;
-    }
-    function versPage(x, y, i) {
-      var r = pagesEl.children[i].getBoundingClientRect();
-      return [Math.round((x - r.left) / r.width * NOTE_L * 10) / 10, Math.round((y - r.top) / r.height * NOTE_H * 10) / 10];
-    }
-    function capturer(el, e) { try { el.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ } }
-    function annulerTrait() { var i = trait.i; trait = null; passe.pop(); redessiner(i); }
-    gauche.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('.note-outils, button, a, select, input, .note-pop')) return;
+    var gommage = null, glisse = null, stylet = false, dessinDemande = false;
+    function capturer(e) { try { zone.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ } }
+    function annulerTrait() { trait = null; passe.pop(); dessiner(); }
+    zone.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('button')) return;
+      var r = defile.getBoundingClientRect();
+      if (e.clientX - r.left > defile.clientWidth || e.clientY - r.top > defile.clientHeight) return;  // barres de défilement
       if (e.pointerType === 'pen') { stylet = true; glisse = null; }
       if (e.target.closest('.regle') && e.pointerType !== 'pen') return;
       var deuxDoigts = e.pointerType === 'touch' && trait && trait.type === 'touch';
       if (deuxDoigts) annulerTrait();  // 2e doigt posé : pas un trait, on fait défiler
       if (e.pointerType === 'touch' && (stylet || deuxDoigts)) {
-        if (!trait && !gommage) { glisse = { id: e.pointerId, x: e.clientX, y: e.clientY, haut: defile.scrollTop, gauche: defile.scrollLeft }; capturer(gauche, e); }
+        if (!trait && !gommage) { glisse = { id: e.pointerId, x: e.clientX, y: e.clientY, haut: defile.scrollTop, gauche: defile.scrollLeft }; capturer(e); }
         return;
       }
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 5) return;
       if (trait || gommage) {
         if (e.pointerType === 'pen' && trait && trait.type === 'touch') annulerTrait(); else return;
       }
-      var i = pageSous(e.clientX, e.clientY);
-      if (i < 0) return;
       e.preventDefault();
-      capturer(gauche, e);
+      capturer(e);
       instantane();
-      if (o.outil === 'gomme' || (e.buttons & 32) || e.button === 5) { gommage = { id: e.pointerId, i: i, touche: false }; gommer(e); return; }
+      if (o.outil === 'gomme' || (e.buttons & 32) || e.button === 5) { gommage = { id: e.pointerId, touche: false }; gommer(e); return; }
       var ou = o[o.outil];
-      trait = { id: e.pointerId, type: e.pointerType, i: i, t: { o: o.outil, c: ou.c, e: ou.e, p: [] }, regle: bordRegle(e.clientX, e.clientY), fait: 0 };
+      trait = { id: e.pointerId, type: e.pointerType, t: { o: o.outil, c: ou.c, e: ou.e, p: [] }, regle: bordRegle(e.clientX, e.clientY), fait: 0 };
       ajouterPoints(e);
     });
     function ajouterPoints(e) {
-      var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [], p = trait.t.p;
+      var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [], p = trait.t.p, grandit = false;
       if (!evs.length) evs = [e];
       evs.forEach(function (ev) {
         var x = ev.clientX, y = ev.clientY;
         if (trait.regle) { var q = trait.regle(x, y); x = q[0]; y = q[1]; }
-        var pt = versPage(x, y, trait.i), d = p[p.length - 1];
+        var pt = versFeuille(x, y), d = p[p.length - 1];
         if (d && Math.abs(d[0] - pt[0]) + Math.abs(d[1] - pt[1]) < .6) return;  // trop proche du précédent : inutile
         p.push([pt[0], pt[1], ev.pointerType === 'pen' && ev.pressure > 0 ? Math.round(ev.pressure * 100) / 100 : .5]);
+        // près du bas ou du bord droit : la feuille grandit
+        if (pt[1] > doc.h - 250) { doc.h = Math.ceil(pt[1] + 700); grandit = true; }
+        if (pt[0] > doc.l - 200) { doc.l = Math.ceil(pt[0] + 500); grandit = true; }
       });
+      if (grandit) majEspace();
       if (dessinDemande) return;
       dessinDemande = true;
       requestAnimationFrame(function () {
         dessinDemande = false;
         if (!trait) return;
-        var cv = pagesEl.children[trait.i].querySelector('canvas');
-        if (!cv.width) return;
-        if (trait.t.o === 'surligneur') redessiner(trait.i);
-        else tracerTrait(cv.getContext('2d'), trait.t, cv.width / NOTE_L, Math.max(1, trait.fait - 1));
+        if (trait.t.o === 'surligneur') dessiner();
+        else {
+          ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -defile.scrollLeft * dpr, -defile.scrollTop * dpr);
+          tracerTrait(ctx, trait.t, Math.max(1, trait.fait - 1));
+        }
         trait.fait = trait.t.p.length;
       });
     }
     function gommer(e) {
-      var pt = versPage(e.clientX, e.clientY, gommage.i), pg = doc.pages[gommage.i], r = o.gomme.e;
-      var reste = pg.traits.filter(function (t) {
+      var pt = versFeuille(e.clientX, e.clientY), r = o.gomme.e;
+      var reste = doc.traits.filter(function (t) {
+        var b = boite(t);
+        if (pt[0] < b[0] - r || pt[0] > b[2] + r || pt[1] < b[1] - r || pt[1] > b[3] + r) return true;
         var lim = r + largeurTrait(t, 1) / 2, p = t.p;
         for (var k = 0; k < p.length; k++) if (distSegment(pt, p[k], p[k + 1] || p[k]) <= lim) return false;
         return true;
       });
-      if (reste.length === pg.traits.length) return;
-      pg.traits = reste; gommage.touche = true;
-      redessiner(gommage.i); modifie();
+      if (reste.length === doc.traits.length) return;
+      doc.traits = reste; gommage.touche = true;
+      dessiner(); modifie();
     }
-    gauche.addEventListener('pointermove', function (e) {
+    zone.addEventListener('pointermove', function (e) {
       if (glisse && e.pointerId === glisse.id) { defile.scrollTop = glisse.haut - (e.clientY - glisse.y); defile.scrollLeft = glisse.gauche - (e.clientX - glisse.x); return; }
       if (gommage && e.pointerId === gommage.id) return gommer(e);
       if (trait && e.pointerId === trait.id) ajouterPoints(e);
@@ -5196,18 +5274,22 @@
       if (gommage && e.pointerId === gommage.id) { if (!gommage.touche) passe.pop(); gommage = null; return; }
       if (!trait || e.pointerId !== trait.id) return;
       if (e.type === 'pointercancel' && trait.type === 'touch') return annulerTrait();  // geste du système ou paume
-      var t = trait.t, i = trait.i;
+      var t = trait.t, droit = trait.regle;
       trait = null;
-      if (t.p.length) { doc.pages[i].traits.push(t); modifie(); } else passe.pop();
-      redessiner(i);
+      if (!t.p.length) { passe.pop(); return dessiner(); }
+      var f = formes && !droit && t.o === 'stylo' ? formeDe(t.p) : null;
+      if (f) { t.p = f; t.f = 1; }
+      doc.traits.push(t);
+      modifie();
+      dessiner();
     }
-    gauche.addEventListener('pointerup', finPointeur);
-    gauche.addEventListener('pointercancel', finPointeur);
+    zone.addEventListener('pointerup', finPointeur);
+    zone.addEventListener('pointercancel', finPointeur);
 
-    // --- documents à droite : 1 ou 2, l'un au-dessus de l'autre ---
-    function corpsVolet(n) { return droite.querySelector('.note-doc[data-n="' + n + '"]').lastElementChild; }
+    // --- documents à droite : rien au départ ; le bouton « cours » en ouvre un, puis un 2e en dessous ---
+    function voletN(n) { return droite.querySelector('.note-doc[data-n="' + n + '"]'); }
     function ouvrirDoc(n, cle, page) {
-      var v = droite.querySelector('.note-doc[data-n="' + n + '"]'), corps = v.lastElementChild, g = (cle || '').split(':');
+      var v = voletN(n), corps = v.lastElementChild, g = (cle || '').split(':');
       var d = cle ? (m[g[0]] || [])[+g[1]] : null, f = d && (d.fichier || d.original);
       if (cle && docs[n] === cle && page && corps.allerPage) { corps.allerPage(page); return; }
       if (cle && !d) cle = '';  // document disparu depuis
@@ -5219,47 +5301,56 @@
       else corps.innerHTML = '<p class="info">Choisis un cours, un exercice ou une correction à garder sous les yeux.</p>';
       majVolets();
     }
+    function fermerVolet(n) { docs[n] = null; voletN(n).lastElementChild.innerHTML = ''; }
     function majVolets() {
+      ecran.classList.toggle('sans-docs', docs[0] === null);
       droite.classList.toggle('un-seul', docs[1] === null);
-      droite.querySelector('[data-deux]').hidden = docs[1] !== null;
-      ecrire(cleDocs, docs);
+      document.getElementById('n-cours').hidden = docs[1] !== null;  // déjà 2 documents
     }
+    document.getElementById('n-cours').onclick = function () { ouvrirDoc(docs[0] === null ? 0 : 1, ''); };
     droite.addEventListener('change', function (e) { if (e.target.tagName === 'SELECT') ouvrirDoc(+e.target.closest('.note-doc').dataset.n, e.target.value); });
     droite.addEventListener('click', function (e) {
-      var b = e.target.closest('button'), v = b && b.closest('.note-doc');
+      var b = e.target.closest('[data-fermer]'), v = b && b.closest('.note-doc');
       if (!v) return;
-      if (b.hasAttribute('data-deux')) ouvrirDoc(1, '');
-      else if (b.hasAttribute('data-fermer')) {
-        if (+v.dataset.n === 1) { docs[1] = null; corpsVolet(1).innerHTML = ''; majVolets(); }
-        else if (docs[1] !== null) { var c = docs[1]; docs[1] = null; corpsVolet(1).innerHTML = ''; ouvrirDoc(0, c); }
-        else ouvrirDoc(0, '');
-      }
+      if (+v.dataset.n === 1) fermerVolet(1);
+      else if (docs[1] !== null) { var c = docs[1]; fermerVolet(1); ouvrirDoc(0, c); }
+      else fermerVolet(0);
+      majVolets();
     });
     refNote = function (a) {  // une référence ouvre le cours dans l'autre volet
       var v = a.closest('.note-doc'), n = v && +v.dataset.n === 0 ? 1 : 0;
       ouvrirDoc(n, (a.dataset.g || 'cours') + ':' + a.dataset.c, +a.dataset.p || 1);
     };
 
-    // --- export PDF : chaque page en image A4 (150 dpi), assemblées par le serveur dans Mes cours/<nom>.pdf ---
+    // --- export PDF : la partie écrite découpée en pages A4 (150 dpi), assemblées par le serveur dans Mes cours/<nom>.pdf ---
     document.getElementById('n-pdf').onclick = function () {
-      var b = this, cv = document.createElement('canvas');
-      b.disabled = true; b.textContent = 'PDF en cours…';
+      var b = this, cv = document.createElement('canvas'), largeur = NOTE_L, bas = 0;
+      doc.traits.forEach(function (t) { var bt = boite(t); largeur = Math.max(largeur, bt[2] + 20); bas = Math.max(bas, bt[3] + 20); });
+      var hp = largeur * NOTE_H / NOTE_L, n = Math.max(1, Math.ceil(bas / hp)), k = 1240 / largeur, images = [];
+      b.disabled = true; b.textContent = 'PDF…';
       cv.width = 1240; cv.height = 1754;
-      var ctx = cv.getContext('2d'), images = doc.pages.map(function (pg) { dessinerPage(ctx, pg, pg.fond || doc.fond, 1240 / NOTE_L); return cv.toDataURL('image/jpeg', 0.9); });
+      var c2 = cv.getContext('2d');
+      for (var i = 0; i < n; i++) {
+        c2.setTransform(k, 0, 0, k, 0, -i * hp * k);
+        dessinerZone(c2, doc, 0, i * hp, largeur, (i + 1) * hp);
+        images.push(cv.toDataURL('image/jpeg', 0.9));
+      }
       sale = true;
       enregistrer().then(function () { return posterJson('/api/note-pdf?' + base.split('?')[1], { pages: images }); })
         .then(function () {
           infoNote = { nom: nom, pdf: true };
-          bandeauClaude('<strong>PDF enregistré</strong><br>Dans Mes cours : ' + esc(nom) + '.pdf', 6000);
+          bandeauClaude('<strong>PDF enregistré</strong><br>Dans Mes cours : ' + esc(nom) + '.pdf (' + pluriel(n, 'page') + ')', 6000);
           return rechargerDonnees(true);
         })
         .catch(function (err) { alert('PDF pas enregistré : ' + err.message); })
-        .then(function () { b.disabled = false; b.textContent = 'Enregistrer en PDF'; });
+        .then(function () { b.disabled = false; b.textContent = 'PDF'; });
     };
 
     // --- clavier, et enregistrement en quittant la page ---
     function clavier(e) {
-      if (!vue.contains(pagesEl) || !(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
+      if (!vue.contains(zone)) return;
+      if (e.key === 'Escape' && document.body.classList.contains('note-plein') && !document.fullscreenElement) return plein(false);
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
       var k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); annuler(); }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); retablir(); }
@@ -5267,25 +5358,26 @@
     function cache() { if (document.hidden) enregistrer(); }
     function quitter() {
       var p = morceaux();
-      if (p[2] === 'note' && p[3] === nom && vue.contains(pagesEl)) return;
+      if (p[2] === 'note' && p[3] === nom && vue.contains(zone)) return;
       fermer();
     }
     function fermer() {
       finNote = null;
+      if (document.body.classList.contains('note-plein')) plein(false);
       window.removeEventListener('hashchange', quitter); window.removeEventListener('beforeunload', enregistrer);
       document.removeEventListener('keydown', clavier); document.removeEventListener('visibilitychange', cache);
-      io.disconnect(); ro.disconnect(); refNote = null;
+      document.removeEventListener('fullscreenchange', sortiePleinEcran);
+      ro.disconnect(); refNote = null;
       return enregistrer();
     }
     finNote = fermer;
     window.addEventListener('hashchange', quitter); window.addEventListener('beforeunload', enregistrer);
     document.addEventListener('keydown', clavier); document.addEventListener('visibilitychange', cache);
+    document.addEventListener('fullscreenchange', sortiePleinEcran);
 
     majOutils();
-    rendrePages();
-    ouvrirDoc(0, docs[0]);
-    if (docs[1] !== null) ouvrirDoc(1, docs[1]);
     majVolets();
+    taille();
   }
   function route() {
     popupPreparation();

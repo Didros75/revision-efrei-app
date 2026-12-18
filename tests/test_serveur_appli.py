@@ -80,10 +80,10 @@ class Tests(unittest.TestCase):
             mc.mkdir(parents=True)
             (mc / "TD 1.pdf").write_bytes(b"%PDF-mien")  # un PDF à lui, déjà là
 
-            def appel(route, nom, corps=None, m="Ingé 1/Maths/Crypto"):
+            def appel(route, nom, corps=None, m="Ingé 1/Maths/Crypto", extra=""):
                 b = json.dumps(corps).encode() if corps is not None else b""
                 h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST" if corps is not None else "GET", corps=b,
-                                  chemin=f"{route}?m={quote(m)}&nom={quote(nom)}")
+                                  chemin=f"{route}?m={quote(m)}&nom={quote(nom)}{extra}")
                 serveur_appli.traiter(h, route, racine)
                 rep = h.wfile.getvalue()
                 return h.code, json.loads(rep[rep.index(b"{"):]) if b"{" in rep else {}
@@ -91,11 +91,12 @@ class Tests(unittest.TestCase):
             for mauvais in ("../x", "a/b", "_cache", ".x", "a:b", ""):
                 self.assertEqual(appel("/api/note-nouvelle", mauvais, {"pages": []})[0], 400, mauvais)
             self.assertEqual(appel("/api/note-nouvelle", "TD 1", {"pages": []}, m="Ingé 1/../..")[0], 400)
-            c, r = appel("/api/note-nouvelle", "TD 1", {"pages": [{"traits": []}]})
+            c, r = appel("/api/note-nouvelle", "TD 1", {"traits": []})
             self.assertEqual((c, r["nom"]), (200, "TD 1 (2)"))  # jamais le nom de son PDF existant
             self.assertEqual(appel("/api/note-pdf", "TD 1", {"pages": []})[0], 404)  # pas de note « TD 1 » : son PDF n'est pas touché
-            self.assertEqual(appel("/api/note", "TD 1 (2)", {"pages": [{"traits": [{"p": [[1, 2, 0.5]]}]}]})[0], 200)
-            self.assertEqual(appel("/api/note", "TD 1 (2)")[1]["note"]["pages"][0]["traits"][0]["p"], [[1, 2, 0.5]])
+            self.assertEqual(appel("/api/note", "TD 1 (2)", {"traits": [{"p": [[1, 2, 0.5]]}]})[0], 200)
+            self.assertEqual(appel("/api/note", "TD 1 (2)", {"pages": []})[0], 400)
+            self.assertEqual(appel("/api/note", "TD 1 (2)")[1]["note"]["traits"][0]["p"], [[1, 2, 0.5]])
             img = io.BytesIO()
             Image.new("RGB", (124, 175), "white").save(img, "JPEG")
             url = "data:image/jpeg;base64," + base64.b64encode(img.getvalue()).decode()
@@ -103,8 +104,12 @@ class Tests(unittest.TestCase):
             self.assertTrue((mc / "TD 1 (2).pdf").read_bytes().startswith(b"%PDF"))
             self.assertEqual((mc / "TD 1.pdf").read_bytes(), b"%PDF-mien")
             self.assertEqual(appel("/api/note-pdf", "TD 1 (2)", {"pages": ["pas une image"]})[0], 400)
+            self.assertEqual(appel("/api/note-nouvelle", "Cours 3", {"traits": []}, extra="&chapNouveau=" + quote("Chapitre 3"))[1]["nom"], "Cours 3")
+            liens = json.loads((mc.parent / "_liens.json").read_text(encoding="utf-8"))
+            self.assertEqual(liens["chapitresPerso"], [{"id": "perso:chapitre-3", "titre": "Chapitre 3"}])
+            self.assertEqual(liens["documents"]["Mes cours/Cours 3.pdf"]["chapitre"], "perso:chapitre-3")
             v = serveur_appli.empreinte(racine)
-            appel("/api/note", "TD 1 (2)", {"pages": [{"traits": []}, {"traits": []}]})
+            appel("/api/note", "TD 1 (2)", {"traits": [{"p": []}]})
             self.assertEqual(serveur_appli.empreinte(racine), v)  # l'enregistrement en direct ne fait pas relire les cours
 
     def test_ajouter_et_corbeille(self):

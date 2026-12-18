@@ -721,8 +721,21 @@ def note(h, chemin: str, racine: Path):
             while any((mc / f"{nom}{x}").exists() for x in (".note.json", ".pdf", ".md", ".docx", ".pptx")) or ((mc / "_originaux").is_dir() and any((mc / "_originaux").glob(f"{nom}.*"))):
                 nom, n = f"{base} ({n})", n + 1
             corps = lire_json(h, 200_000)
-            mc.mkdir(exist_ok=True)
-            ecrire_sur(mc / f"{nom}.note.json", json.dumps(corps, ensure_ascii=False).encode("utf-8"))
+            chap, nouveau = (q.get("chap") or [""])[0][:300], (q.get("chapNouveau") or [""])[0].strip()[:120]
+            with _verrou:
+                liens = lire_liens(d) if chap or nouveau else {}
+                if liens is None:
+                    return 409, {"ok": False, "erreur": "_liens.json illisible : corrige-le ou supprime-le"}
+                mc.mkdir(exist_ok=True)
+                ecrire_sur(mc / f"{nom}.note.json", json.dumps(corps, ensure_ascii=False).encode("utf-8"))
+                if nouveau:  # même règle que le bouton + : un chapitre fait à la main
+                    chap = "perso:" + (re.sub(r"[^a-z0-9]+", "-", nouveau.lower()).strip("-")[:50] or "chapitre")
+                    perso = liens.setdefault("chapitresPerso", [])
+                    if not any(c.get("id") == chap for c in perso if isinstance(c, dict)):
+                        perso.append({"id": chap, "titre": nouveau})
+                if chap:  # le PDF de la note sera rangé dans ce chapitre
+                    liens.setdefault("documents", {})[f"Mes cours/{nom}.pdf"] = {"chapitre": chap, "exercices": []}
+                    ecrire_liens(d, liens)
             return 200, {"ok": True, "nom": nom}
         if not jf.is_file():
             return 404, {"ok": False, "erreur": "note introuvable"}
@@ -730,7 +743,7 @@ def note(h, chemin: str, racine: Path):
             return 200, {"ok": True, "note": json.loads(jf.read_text(encoding="utf-8"))}
         if chemin == "/api/note":
             corps = lire_json(h, 30_000_000)
-            assert isinstance(corps.get("pages"), list) and len(corps["pages"]) <= 500
+            assert isinstance(corps.get("traits"), list) and len(corps["traits"]) <= 500_000
             ecrire_sur(jf, json.dumps(corps, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             return 200, {"ok": True}
         if chemin == "/api/note-pdf":

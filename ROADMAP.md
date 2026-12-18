@@ -90,7 +90,8 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 
 ## 8 bis. Note manuscrite (branche `note-manuscrite`, pas encore dans main)
 - ✅ V1 : note à gauche, 1 ou 2 documents à droite ; stylo (pression), surligneur, gomme (et bout gomme du stylet), couleurs, épaisseurs, règle (déplacer, tourner, trait droit le long du bord), types de page (blanc, lignes, petits/grands carreaux, points, millimétré ; papier ; espacement ; marge), zoom, annuler/rétablir, enregistrement en direct (`Mes cours/<nom>.note.json`), « Enregistrer en PDF » (`Mes cours/<nom>.pdf`), « Modifier la note » depuis le PDF.
-- V2 : sélection au lasso, formes, tableaux, graphiques, images à annoter.
+- ✅ V1.1 : une seule feuille sans fin (grandit en bas et à droite ; anciennes notes en pages converties), rien à droite au départ (bouton pour ajouter 1 puis 2 cours), formes automatiques (droite, ovale, rectangle), plein écran, fenêtre « Nouvelle note » (nom, matière, chapitre ou nouveau chapitre) et icône cahier en haut.
+- V2 : sélection au lasso, tableaux, graphiques, images à annoter.
 - V3 : correction et explication par l'IA, transcription, recherche.
 - À vérifier par Melvin sur sa tablette : latence et pression du stylet, paume, règle au doigt.
 
