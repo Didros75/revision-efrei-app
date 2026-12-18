@@ -85,7 +85,7 @@ def empreinte(racine: Path, publie: bool = False) -> str:
             for e in entrees:
                 if e.is_dir(follow_symlinks=False):
                     # chat, site construit, fichiers à ranger : pas des cours, l'appli n'a pas à se relire
-                    if e.name not in ("_conversations", "_site", ".git") and not (e.name in site_revision.RESERVES and Path(e.path).parent == racine):
+                    if e.name not in ("_conversations", "_site", "_images-notes", ".git") and not (e.name in site_revision.RESERVES and Path(e.path).parent == racine):
                         pile.append(e.path)
                         # un dossier compte aussi : une matière qui vient d'être créée (vide) doit apparaître
                         somme = (somme + zlib.crc32(f"{e.path}|d".encode("utf-8", "replace"))) % 2**64
@@ -741,9 +741,12 @@ def note(h, chemin: str, racine: Path):
             return 404, {"ok": False, "erreur": "note introuvable"}
         if h.command == "GET":
             return 200, {"ok": True, "note": json.loads(jf.read_text(encoding="utf-8"))}
+        if chemin == "/api/note-coller":
+            lire_json(h)  # corps lu même s'il est vide : sinon Windows coupe la connexion avant la réponse
+            return coller_image(mc)
         if chemin == "/api/note":
             corps = lire_json(h, 30_000_000)
-            assert isinstance(corps.get("traits"), list) and len(corps["traits"]) <= 500_000
+            assert isinstance(corps.get("traits"), list) and len(corps["traits"]) <= 500_000 and isinstance(corps.get("images", []), list)
             ecrire_sur(jf, json.dumps(corps, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             return 200, {"ok": True}
         if chemin == "/api/note-pdf":
@@ -762,6 +765,33 @@ def note(h, chemin: str, racine: Path):
     except OSError as e:
         return 500, {"ok": False, "erreur": f"écriture impossible : {e}"}
     return 404, {"ok": False, "erreur": "route inconnue"}
+
+
+def coller_image(mc: Path):
+    """Image du presse-papiers de Windows (capture, ou fichier image copié) → Mes cours/_images-notes/<empreinte>.png."""
+    import hashlib
+    import io
+    from PIL import Image, ImageGrab
+    try:
+        im = ImageGrab.grabclipboard()
+        if isinstance(im, list):  # fichiers copiés dans l'explorateur
+            im = next((Image.open(f) for f in im if Path(f).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")), None)
+        if im is None:
+            return 409, {"ok": False, "erreur": "Pas d'image à coller : fais d'abord une capture (Windows + Maj + S)."}
+        im = im.convert("RGBA")
+        if im.getextrema()[3][1]:  # transparence : sur du blanc (une capture a parfois une couche vide : ignorée)
+            im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
+        im = im.convert("RGB")
+        im.thumbnail((3000, 3000))
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return 409, {"ok": False, "erreur": "Image du presse-papiers illisible : refais la capture."}
+    sortie = io.BytesIO()
+    im.save(sortie, "PNG")
+    nom = hashlib.sha1(sortie.getvalue()).hexdigest() + ".png"
+    # shortcut: une image retirée d'une note reste dans ce dossier (Annuler, note remise de la Corbeille), à nettoyer si le dossier devient gros
+    (mc / "_images-notes").mkdir(exist_ok=True)
+    ecrire_sur(mc / "_images-notes" / nom, sortie.getvalue())
+    return 200, {"ok": True, "img": nom, "l": im.width, "h": im.height}
 
 
 def lire_json(h, limite=100_000):
@@ -1668,7 +1698,14 @@ def traiter(h, chemin: str, racine: Path) -> bool:
         code, rep = {"/api/courbe": enregistrer_courbe, "/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
                      "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre, "/api/restaurer": restaurer}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/note", "/api/note-nouvelle", "/api/note-pdf"):
+    elif chemin == "/api/note-image":
+        q = parse_qs(urlparse(h.path).query)
+        d, f = dossier_matiere(racine, (q.get("m") or [""])[0]), (q.get("f") or [""])[0]
+        if d and re.fullmatch(r"[0-9a-f]{40}\.png", f):
+            fichier(h, d / "Mes cours" / "_images-notes", f)
+        else:
+            envoyer(h, 400, b"image refusee")
+    elif chemin in ("/api/note", "/api/note-nouvelle", "/api/note-pdf", "/api/note-coller"):
         code, rep = note(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":

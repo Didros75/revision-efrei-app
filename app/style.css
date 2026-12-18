@@ -1064,10 +1064,14 @@ a.notion-ress:hover { color: var(--accent-texte); }
 /* écran partagé : la hauteur est posée au pixel près (hauteurScinde) ; 100vh, agrandi par le zoom de l'appli, ferait défiler la page */
 :root body.en-scinde, body.en-scinde #appli { min-height: 0; }
 .note-zone { user-select: none; }
+.note-ctx { position: absolute; z-index: 20; min-width: 150px; padding: 5px; background: var(--papier); border: 1px solid var(--trait); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
+.note-ctx button { display: block; width: 100%; min-height: 42px; padding: 8px 14px; border: 0; border-radius: 7px; background: none; color: var(--encre); font: inherit; text-align: left; cursor: pointer; }
+.note-ctx button:hover { background: var(--feuille); }
 .note-defile::-webkit-scrollbar-thumb:not(:hover, :active) { background-color: rgba(95, 105, 125, .5); }
 .note-toile { position: absolute; left: 0; top: 0; pointer-events: none; }
 body.note-plein #haut { display: none; }
-:root body.note-plein main { padding: 0; }
+/* la feuille touche le bord gauche, aussi en style cahier */
+:root body.en-scinde main:has(> .note-ecran) { padding: 0; }
 body.note-plein #page { max-width: none; }
 :root body.note-plein::before { display: none !important; }
 .regle { position: absolute; left: 0; top: 0; z-index: 5; transform-origin: center; touch-action: none; cursor: move; border-radius: 6px;

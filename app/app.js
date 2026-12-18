@@ -4743,9 +4743,9 @@
   var NOTE_L = 794, NOTE_H = 1123;  // une page A4 en unités : largeur de départ, et découpage du PDF
   var NOTE_PALETTES = {
     stylo: [['#1d1d1f', 'Noir'], ['#1f5fd1', 'Bleu'], ['#d12f2f', 'Rouge'], ['#198a4a', 'Vert'], ['#e07b00', 'Orange'], ['#7b3fc4', 'Violet']],
-    surligneur: [['#ffe14d', 'Jaune'], ['#7ee08a', 'Vert'], ['#7cc8ff', 'Bleu'], ['#ff9ad5', 'Rose']], gomme: []
+    surligneur: [['#ffe14d', 'Jaune'], ['#7ee08a', 'Vert'], ['#7cc8ff', 'Bleu'], ['#ff9ad5', 'Rose']], gomme: [], selection: []
   };
-  var NOTE_TAILLES = { stylo: [1.2, 2, 3.5], surligneur: [10, 16, 24], gomme: [6, 14, 28] };
+  var NOTE_TAILLES = { stylo: [1.2, 2, 3.5], surligneur: [10, 16, 24], gomme: [6, 14, 28], selection: [] };
   var NOTE_FONDS = [['blanc', 'Blanc'], ['lignes', 'Lignes'], ['carreaux', 'Petits carreaux'], ['seyes', 'Grands carreaux'], ['points', 'Points'], ['millimetre', 'Millimétré']];
   var NOTE_PAPIERS = { blanc: '#ffffff', creme: '#fbf6e9', sombre: '#23272f' };
   var NOTE_ECARTS = { lignes: { petit: 24, moyen: 30, grand: 38 }, carreaux: { petit: 15, moyen: 18.9, grand: 25 }, points: { petit: 15, moyen: 18.9, grand: 25 } };
@@ -4753,6 +4753,7 @@
     stylo: '<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/><path d="M14 6l3 3"/>',
     surligneur: '<path d="M4 20h7"/><path d="M8 16l-2-2 9-9 4 4-9 9z"/><path d="M6 14l-2 4 4-2"/>',
     gomme: '<path d="M9 20h11"/><path d="M5 15l9-9 5 5-8 8H8z"/><path d="M9 11l5 5"/>',
+    selection: '<rect x="4" y="4" width="13" height="13" rx="2" stroke-dasharray="3 3"/><path d="M12 12l9 3.5-4 1.5-1.5 4z" fill="currentColor"/>',
     regle: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
     page: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>',
     annuler: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
@@ -4836,9 +4837,23 @@
     boites.set(t, b);
     return b;
   }
-  function dessinerZone(ctx, doc, x0, y0, x1, y1, enCours) {
+  function boiteDe(x) { return x.img ? [x.x, x.y, x.x + x.l, x.y + x.h] : boite(x); }  // un trait ou une image
+  // Images d'abord, traits par-dessus (on écrit sur une capture). image(nom) : l'image chargée. sel.d : ce qui est en train d'être déplacé.
+  function dessinerZone(ctx, doc, x0, y0, x1, y1, image, sel, enCours) {
     dessinerFond(ctx, doc.fond, x0, y0, x1, y1);
-    doc.traits.forEach(function (t) { var b = boite(t); if (b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1) tracerTrait(ctx, t); });
+    function poser(x, tracer) {
+      var b = boiteDe(x), d = sel && sel.d && sel.objets.has(x) ? sel.d : null;
+      if (d) { ctx.save(); ctx.translate(sel.b[0] + d.x, sel.b[1] + d.y); ctx.scale(d.k, d.k); ctx.translate(-sel.b[0], -sel.b[1]); tracer(); ctx.restore(); }
+      else if (b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1) tracer();
+    }
+    doc.images.forEach(function (im) {
+      poser(im, function () {
+        var i = image(im.img);
+        if (i.naturalWidth) ctx.drawImage(i, im.x, im.y, im.l, im.h);
+        else { ctx.fillStyle = 'rgba(128, 136, 150, .25)'; ctx.fillRect(im.x, im.y, im.l, im.h); }  // pas encore chargée, ou fichier disparu
+      });
+    });
+    doc.traits.forEach(function (t) { poser(t, function () { tracerTrait(ctx, t); }); });
     if (enCours) tracerTrait(ctx, enCours);
   }
   function distSegment(q, a, b) {
@@ -4855,37 +4870,64 @@
   // Stylo gardé appuyé sans bouger (comme OneNote) : un trait presque droit devient une droite,
   // un tracé fermé devient un rectangle ou un ovale (carré ou cercle si presque). null : on garde le trait tel quel.
   function formeDe(p) {
-    var n = p.length, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, L = 0, pr = 0, k;
+    var n = p.length, pr = 0, L = 0, k, r = r1;
     if (n < 4) return null;
-    for (k = 0; k < n; k++) {
-      x0 = Math.min(x0, p[k][0]); y0 = Math.min(y0, p[k][1]); x1 = Math.max(x1, p[k][0]); y1 = Math.max(y1, p[k][1]);
-      if (k) L += Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]);
-      pr += p[k][2];
-    }
+    p.forEach(function (q) { pr += q[2]; });
     pr = Math.round(pr / n * 100) / 100;
-    var r = r1, w = x1 - x0, h = y1 - y0, taille = Math.max(w, h), a = p[0], b = p[n - 1], D = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    // Rectangle qui contient le tracé, vu penché de l'angle th (0 : droit).
+    function cadreDe(pts, th) {
+      var c = Math.cos(th), s = Math.sin(th), b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      b.q = pts.map(function (q) {
+        var x = q[0] * c + q[1] * s, y = q[1] * c - q[0] * s;
+        b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y);
+        return [x, y];
+      });
+      b.w = b.x1 - b.x0; b.h = b.y1 - b.y0; b.cx = (b.x0 + b.x1) / 2; b.cy = (b.y0 + b.y1) / 2;
+      return b;
+    }
+    function ecartOvale(b) {  // écart moyen à l'ovale inscrit dans le cadre (0 : parfait)
+      return b.q.reduce(function (s, q) { return s + Math.abs(Math.hypot((q[0] - b.cx) / (b.w / 2), (q[1] - b.cy) / (b.h / 2)) - 1); }, 0) / b.q.length;
+    }
+    var b = cadreDe(p, 0), taille = Math.max(b.w, b.h), a = p[0], z = p[n - 1], D = Math.hypot(z[0] - a[0], z[1] - a[1]);
+    for (k = 1; k < n; k++) L += Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]);
     if (taille < 24) return null;  // une lettre, pas une forme
     if (D > 0.8 * taille && L < 1.15 * D) {  // droite
       var ecart = 0;
-      p.forEach(function (q) { ecart = Math.max(ecart, distSegment(q, a, b)); });
-      if (ecart > Math.max(3, 0.06 * D)) return null;
-      return droiteVers(a, b, pr);
+      p.forEach(function (q) { ecart = Math.max(ecart, distSegment(q, a, z)); });
+      return ecart > Math.max(3, 0.06 * D) ? null : droiteVers(a, z, pr);
     }
-    if (D > 0.3 * taille || L < 2.2 * taille || Math.min(w, h) < 8) return null;  // pas une forme fermée
-    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, eE = 0, eR = 0;
-    p.forEach(function (q) {
-      eE += Math.abs(Math.hypot((q[0] - cx) / (w / 2), (q[1] - cy) / (h / 2)) - 1);
-      eR += Math.min(Math.abs(q[0] - x0), Math.abs(q[0] - x1), Math.abs(q[1] - y0), Math.abs(q[1] - y1)) / Math.min(w, h);
-    });
-    eE /= n; eR /= n;
-    if (Math.abs(w - h) < 0.12 * taille) { w = h = (w + h) / 2; x0 = cx - w / 2; x1 = cx + w / 2; y0 = cy - h / 2; y1 = cy + h / 2; }  // carré, cercle
-    if (eR < 0.07 && eR < eE) return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(function (q) { return [r(q[0]), r(q[1]), pr]; });
-    if (eE < 0.14) {
-      var o = [];
-      for (k = 0; k <= 72; k++) o.push([r(cx + Math.cos(k * Math.PI / 36) * w / 2), r(cy + Math.sin(k * Math.PI / 36) * h / 2), pr]);
-      return o;
+    // Points régulièrement espacés : une main qui ralentit ne pèse pas plus.
+    var pts = [a], pas = L / 80, reste = pas;
+    for (k = 1; k < n; k++) {
+      var u = p[k - 1], d = Math.hypot(p[k][0] - u[0], p[k][1] - u[1]), fait = 0;
+      while (d - fait >= reste) { fait += reste; pts.push([u[0] + (p[k][0] - u[0]) * fait / d, u[1] + (p[k][1] - u[1]) * fait / d]); reste = pas; }
+      reste -= d - fait;
     }
-    return null;
+    // Là où le tracé se referme : les bouts qui dépassent ou se croisent sont coupés.
+    var N = pts.length, i0 = 0, j0 = N - 1, ferme = Infinity;
+    for (var i = 0; i < N * 0.25; i++) for (var j = N - 1; j > N * 0.75; j--) {
+      var e = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) + (i + N - 1 - j) * pas * 0.05;  // à distance égale, on coupe le moins possible
+      if (e < ferme) { ferme = e; i0 = i; j0 = j; }
+    }
+    pts = pts.slice(i0, j0 + 1);
+    b = cadreDe(pts, 0); taille = Math.max(b.w, b.h);
+    if (ferme > 0.55 * taille || L < 1.7 * taille || Math.min(b.w, b.h) < 8) return null;  // pas une forme fermée
+    var eE = ecartOvale(b), eR = b.q.reduce(function (s, q) { return s + Math.min(q[0] - b.x0, b.x1 - q[0], q[1] - b.y0, b.y1 - q[1]); }, 0) / pts.length / Math.min(b.w, b.h);
+    if (eR < 0.08 && eR < eE * 0.6) {
+      if (Math.abs(b.w - b.h) < 0.12 * taille) b.w = b.h = (b.w + b.h) / 2;  // carré
+      return [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(function (s) { return [r(b.cx + s[0] * b.w / 2), r(b.cy + s[1] * b.h / 2), pr]; });
+    }
+    var th = 0, eP = eE;  // ovale penché : seulement s'il colle nettement mieux que l'ovale droit
+    for (k = 5; k < 90; k += 5) { var bk = cadreDe(pts, k * Math.PI / 180), ek = ecartOvale(bk); if (ek < eP) { eP = ek; th = k * Math.PI / 180; } }
+    if (eP < eE * 0.6 && eE > 0.08) { b = cadreDe(pts, th); eE = eP; } else th = 0;
+    if (eE > 0.24) return null;
+    if (Math.abs(b.w - b.h) < 0.15 * Math.max(b.w, b.h)) b.w = b.h = (b.w + b.h) / 2;  // cercle
+    var o = [], co = Math.cos(th), si = Math.sin(th);
+    for (k = 0; k <= 72; k++) {
+      var x = b.cx + Math.cos(k * Math.PI / 36) * b.w / 2, y = b.cy + Math.sin(k * Math.PI / 36) * b.h / 2;
+      o.push([r(x * co - y * si), r(x * si + y * co), pr]);
+    }
+    return o;
   }
   // Une note des premières versions (en pages) : ses pages mises bout à bout sur une seule feuille.
   function noteSansPages(doc) {
@@ -4960,11 +5002,12 @@
     doc = noteSansPages(doc);
     doc.version = 2;
     doc.traits = Array.isArray(doc.traits) ? doc.traits.filter(function (t) { return t && Array.isArray(t.p); }) : [];
+    doc.images = Array.isArray(doc.images) ? doc.images.filter(function (x) { return x && /^[0-9a-f]{40}\.png$/.test(x.img); }) : [];
     doc.l = Math.max(NOTE_L, +doc.l || 0); doc.h = Math.max(NOTE_H, +doc.h || 0);
     doc.fond = doc.fond || lire('note-fond', null) || { type: 'lignes', couleur: 'blanc', ecart: 'moyen', marge: true };
     var o = lire('note-outils', null) || {};
     o.outil = NOTE_TAILLES[o.outil] ? o.outil : 'stylo';
-    o.stylo = o.stylo || { c: '#1d1d1f', e: 2 }; o.surligneur = o.surligneur || { c: '#ffe14d', e: 16 }; o.gomme = o.gomme || { e: 14 };
+    o.stylo = o.stylo || { c: '#1d1d1f', e: 2 }; o.surligneur = o.surligneur || { c: '#ffe14d', e: 16 }; o.gomme = o.gomme || { e: 14 }; o.selection = {};
     var docs = [null, null];  // documents à droite (« genre:n ») ; null : volet fermé
     var infoNote = (m.notes || []).filter(function (x) { return x.nom === nom; })[0];
     var GENRES_NOTE = [['cours', 'Cours du prof'], ['exercices', 'Exercices'], ['corrections', 'Corrections'], ['mesCours', 'Mes cours'], ['fiches', 'Fiches'], ['resumes', 'Résumés'], ['formules', 'Formules']];
@@ -4979,7 +5022,7 @@
     vue.innerHTML = '<div class="scinde note-ecran sans-docs">' +
       '<div class="note-gauche"><div class="note-outils" role="toolbar" aria-label="Outils de la note">' +
         '<button class="outil" id="n-quitter-plein" title="Quitter le plein écran (Échap)" aria-label="Quitter le plein écran" hidden>' + noteIc('retour') + '</button>' +
-        [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme (ou le bout gomme du stylet)']].map(function (x) {
+        [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme (ou le bout gomme du stylet)'], ['selection', 'Sélection : entoure des choses, puis tire-les pour les déplacer']].map(function (x) {
           return '<button class="outil" data-outil="' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + '">' + noteIc(x[0]) + '</button>';
         }).join('') +
         '<span class="note-sep"></span><span class="note-couleurs"></span><span class="note-tailles"></span><span class="note-sep"></span>' +
@@ -4991,7 +5034,7 @@
         '<span class="note-etat meta" id="n-etat" aria-live="polite">Enregistré</span>' +
         '<button class="bouton second petit" id="n-pdf" title="Enregistrer en PDF dans Mes cours">PDF</button>' +
       '</div><div class="note-zone"><canvas class="note-toile" aria-label="Feuille de la note"></canvas><div class="note-defile"><div class="note-espace"></div></div>' +
-      '<div class="regle" hidden><svg aria-hidden="true"></svg><span class="regle-angle">0°</span><button class="regle-tourner" title="Tire pour tourner la règle" aria-label="Tourner la règle"></button></div></div></div>' +
+      '<div class="regle" hidden><svg aria-hidden="true"></svg><span class="regle-angle">0°</span><button class="regle-tourner" title="Tire pour tourner la règle" aria-label="Tourner la règle"></button></div><div class="note-ctx" role="menu" hidden></div></div></div>' +
       '<div class="note-droite un-seul">' + volet(0) + '<div class="separateur sep-h" data-cle="note-part-droite" role="separator" aria-label="Changer la taille des deux documents (tirer)" title="Tire pour changer la taille"></div>' + volet(1) + '</div></div>';
     document.body.classList.add('en-scinde');
     window.scrollTo(0, 0);
@@ -5010,7 +5053,8 @@
     function dessiner() {
       ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -defile.scrollLeft * dpr, -defile.scrollTop * dpr);
       var x0 = defile.scrollLeft / zoom, y0 = defile.scrollTop / zoom;
-      dessinerZone(ctx, doc, x0, y0, x0 + defile.offsetWidth / zoom, y0 + defile.offsetHeight / zoom, trait ? trait.t : null);
+      dessinerZone(ctx, doc, x0, y0, x0 + defile.offsetWidth / zoom, y0 + defile.offsetHeight / zoom, image, sel, trait ? trait.t : null);
+      dessinerSelection();
     }
     function bientot() { if (!prevu) { prevu = true; requestAnimationFrame(function () { prevu = false; dessiner(); }); } }
     function taille() {
@@ -5032,11 +5076,11 @@
 
     // --- annuler / rétablir : copie de la liste des traits avant chaque changement ---
     var passe = [], futur = [];
-    function copie() { return { fond: doc.fond, l: doc.l, h: doc.h, traits: doc.traits.slice() }; }
+    function copie() { return { fond: doc.fond, l: doc.l, h: doc.h, traits: doc.traits.slice(), images: doc.images }; }  // images : liste remplacée à chaque changement, jamais modifiée
     function instantane() { passe.push(copie()); if (passe.length > 100) passe.shift(); futur = []; }
-    function remettre(c) { Object.assign(doc, c); majEspace(); dessiner(); modifie(); }
-    function annuler() { if (passe.length && !trait) { futur.push(copie()); remettre(passe.pop()); } }
-    function retablir() { if (futur.length && !trait) { passe.push(copie()); remettre(futur.pop()); } }
+    function remettre(c) { Object.assign(doc, c); choisir([]); majEspace(); dessiner(); modifie(); }
+    function annuler() { if (passe.length && !trait && !prise) { futur.push(copie()); remettre(passe.pop()); } }
+    function retablir() { if (futur.length && !trait && !prise) { passe.push(copie()); remettre(futur.pop()); } }
 
     // --- enregistrement en direct (1 s après le dernier trait) ---
     var minuterie = null, envoi = null, sale = false, perdue = false;
@@ -5078,7 +5122,8 @@
     barre.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.outil) { o.outil = b.dataset.outil; majOutils(); }
+      fermerMenu();
+      if (b.dataset.outil) { o.outil = b.dataset.outil; choisir([]); majOutils(); }
       else if (b.dataset.couleur) { o[o.outil].c = b.dataset.couleur; majOutils(); }
       else if (b.dataset.taille) { o[o.outil].e = +b.dataset.taille; majOutils(); }
     });
@@ -5209,7 +5254,7 @@
     // Formes comme OneNote : stylo (ou souris) gardé appuyé sans bouger → belle forme, qui suit le stylo tant qu'il est posé.
     function surveiller(x, y) {
       if (trait.regle || trait.t.o !== 'stylo') return;
-      if (trait.arret && Math.hypot(x - trait.arret.x, y - trait.arret.y) < 5 * ech) return;  // la main tremble : toujours à l'arrêt
+      if (trait.arret && Math.hypot(x - trait.arret.x, y - trait.arret.y) < 8 * ech) return;  // la main tremble : toujours à l'arrêt
       trait.arret = { x: x, y: y, n: trait.t.p.length };
       clearTimeout(trait.attente);
       trait.attente = setTimeout(enForme, 600);
@@ -5242,24 +5287,148 @@
       if (l) doc.l = Math.ceil(q[0] + 500);
       if (h || l) majEspace();
     }
+
+    // --- images collées et sélection : on choisit (appui sur une image, ou lasso), on déplace, on agrandit par le coin, on supprime ---
+    var sel = null, prise = null, lasso = null, appui = null, vuStylet = 0, chargees = {}, params = base.split('?')[1];
+    var menu = vue.querySelector('.note-ctx');
+    function image(f) {
+      if (!chargees[f]) { chargees[f] = new Image(); chargees[f].onload = bientot; chargees[f].src = '/api/note-image?' + params + '&f=' + f; }
+      return chargees[f];
+    }
+    function choisir(l) {
+      if (!l.length && !sel) return;
+      sel = l.length ? { objets: new Set(l), d: null, b: l.map(boiteDe).reduce(function (a, b) { return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; }) } : null;
+      bientot();
+    }
+    function dessinerSelection() {
+      ctx.lineWidth = 1.5 / zoom; ctx.strokeStyle = ctx.fillStyle = '#2b6fd6'; ctx.setLineDash([6 / zoom, 4 / zoom]);
+      if (lasso) { ctx.beginPath(); lasso.p.forEach(function (q) { ctx.lineTo(q[0], q[1]); }); ctx.stroke(); }
+      if (sel) {
+        var d = sel.d || { x: 0, y: 0, k: 1 }, x = sel.b[0] + d.x, y = sel.b[1] + d.y, l = (sel.b[2] - sel.b[0]) * d.k, h = (sel.b[3] - sel.b[1]) * d.k;
+        ctx.strokeRect(x, y, l, h);
+        ctx.setLineDash([]); ctx.beginPath(); ctx.arc(x + l, y + h, 7 / zoom, 0, 7); ctx.fill();  // poignée pour agrandir
+      }
+      ctx.setLineDash([]);
+    }
+    function objetSous(q, traitsAussi) {  // le plus haut sous le doigt : un trait (outil Sélection seulement), sinon une image
+      var k, l = doc.traits, r = 10 / zoom;
+      for (k = l.length - 1; traitsAussi && k >= 0; k--) {
+        var b = boite(l[k]), p = l[k].p;
+        if (q[0] < b[0] - r || q[0] > b[2] + r || q[1] < b[1] - r || q[1] > b[3] + r) continue;
+        for (var j = 0; j < p.length; j++) if (distSegment(q, p[j], p[j + 1] || p[j]) <= r + largeurTrait(l[k], .5) / 2) return l[k];
+      }
+      for (k = doc.images.length - 1; k >= 0; k--) { var i = doc.images[k]; if (q[0] >= i.x && q[0] <= i.x + i.l && q[1] >= i.y && q[1] <= i.y + i.h) return i; }
+      return null;
+    }
+    function dansLasso(q) {
+      var dedans = false, p = lasso.p;
+      for (var i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > q[1]) !== (p[j][1] > q[1]) && q[0] < (p[j][0] - p[i][0]) * (q[1] - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) dedans = !dedans;
+      return dedans;
+    }
+    function finLasso() {  // au moins la moitié du trait entourée ; une image : son centre
+      var l = doc.images.filter(function (i) { return dansLasso([i.x + i.l / 2, i.y + i.h / 2]); })
+        .concat(doc.traits.filter(function (t) { return t.p.filter(dansLasso).length >= t.p.length / 2; }));
+      lasso = null;
+      choisir(l); bientot();
+    }
+    function prendre(e, q) {  // appui sur la sélection : la poignée (agrandir) ou l'intérieur (déplacer)
+      var b = sel.b, g = (e.pointerType === 'touch' ? 26 : 14) / zoom, f = 6 / zoom, coin = Math.hypot(q[0] - b[2], q[1] - b[3]) < g;
+      if (!coin && (q[0] < b[0] - f || q[0] > b[2] + f || q[1] < b[1] - f || q[1] > b[3] + f)) return false;
+      prise = { id: e.pointerId, coin: coin, q: q, x: e.clientX, y: e.clientY };
+      return true;
+    }
+    function tirer(e) {
+      if (!sel.d && Math.hypot(e.clientX - prise.x, e.clientY - prise.y) < 4 * ech) return;  // simple appui
+      var q = versFeuille(e.clientX, e.clientY), b = sel.b, l = b[2] - b[0], h = b[3] - b[1];
+      sel.d = prise.coin ? { x: 0, y: 0, k: Math.max(0.05, Math.min(20, ((q[0] - b[0]) * l + (q[1] - b[1]) * h) / (l * l + h * h))) }
+        : { x: Math.max(-b[0], q[0] - prise.q[0]), y: Math.max(-b[1], q[1] - prise.q[1]), k: 1 };
+      bientot();
+    }
+    function lacher() {  // de nouveaux objets : ceux d'avant restent dans « Annuler »
+      var d = sel.d, b = sel.b, neufs = [];
+      function X(x) { return r1(b[0] + d.x + (x - b[0]) * d.k); }
+      function Y(y) { return r1(b[1] + d.y + (y - b[1]) * d.k); }
+      function refaire(x) {
+        if (!sel.objets.has(x)) return x;
+        var n = x.img ? { img: x.img, x: X(x.x), y: Y(x.y), l: x.l * d.k, h: x.h * d.k }
+          : Object.assign({}, x, { e: x.e * d.k, p: x.p.map(function (q) { return [X(q[0]), Y(q[1]), q[2]]; }) });
+        neufs.push(n);
+        return n;
+      }
+      instantane();
+      doc.images = doc.images.map(refaire); doc.traits = doc.traits.map(refaire);
+      choisir(neufs);
+      agrandir([sel.b[2], sel.b[3]]);
+      modifie();
+    }
+    function supprimerSelection() {
+      function garde(x) { return !sel.objets.has(x); }
+      instantane();
+      doc.images = doc.images.filter(garde); doc.traits = doc.traits.filter(garde);
+      choisir([]); modifie();
+    }
+    // Coller : le serveur lit le presse-papiers de Windows (la fenêtre de l'appli n'y a pas droit sans demander) et garde l'image dans Mes cours/_images-notes.
+    function coller(q) {
+      posterJson('/api/note-coller?' + params, {}).then(function (j) {
+        if (!vue.contains(zone)) return;
+        // à sa taille d'écran, sans dépasser 70 % de ce qu'on voit
+        var px = (window.devicePixelRatio || 1) * ech * zoom, k = Math.min(1 / px, 0.7 * defile.clientWidth / zoom / j.l, 0.7 * defile.clientHeight / zoom / j.h);
+        var im = { img: j.img, x: q[0], y: q[1], l: j.l * k, h: j.h * k };
+        instantane();
+        doc.images = doc.images.concat(im);
+        agrandir([im.x + im.l, im.y + im.h]);
+        choisir([im]); modifie();
+      }).catch(function (err) { bandeauClaude('<strong>Rien de collé</strong><br>' + esc(err.message), 6000); });
+    }
+    function fermerMenu() { var ouvert = !menu.hidden; menu.hidden = true; return ouvert; }
+    function ouvrirMenu(e, q) {
+      menu.innerHTML = '<button role="menuitem" data-a="coller">Coller</button>' + (sel ? '<button role="menuitem" data-a="supprimer">Supprimer</button>' : '');
+      menu.hidden = false;
+      var r = zone.getBoundingClientRect();
+      menu.style.left = Math.max(4, Math.min((e.clientX - r.left) / ech, zone.clientWidth - menu.offsetWidth - 4)) + 'px';
+      menu.style.top = Math.max(4, Math.min((e.clientY - r.top) / ech, zone.clientHeight - menu.offsetHeight - 4)) + 'px';
+      menu.onclick = function (ev) {
+        var a = (ev.target.dataset || {}).a;
+        if (!a) return;
+        fermerMenu();
+        if (a === 'coller') coller(q); else if (sel) supprimerSelection();
+      };
+    }
     zone.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button')) return;
       var r = defile.getBoundingClientRect();
       if ((e.clientX - r.left) / ech > defile.clientWidth || (e.clientY - r.top) / ech > defile.clientHeight) return;  // barres de défilement
-      if (e.pointerType === 'pen') { stylet = true; glisse = null; }
+      var q = versFeuille(e.clientX, e.clientY), doigt = e.pointerType === 'touch', outilSel = o.outil === 'selection';
+      var ferme = fermerMenu();
+      if (e.pointerType === 'pen') { stylet = true; glisse = null; vuStylet = Date.now(); }
       if (e.target.closest('.regle') && e.pointerType !== 'pen') return;
-      var deuxDoigts = e.pointerType === 'touch' && trait && trait.type === 'touch';
-      if (deuxDoigts) annulerTrait();  // 2e doigt posé : pas un trait, on fait défiler
+      if (prise) return;
+      if (!doigt && e.button === 2) {  // clic droit (ou bouton du stylet) : menu
+        if (trait || gommage || lasso) return;
+        var b = sel && sel.b;
+        if (!b || q[0] < b[0] || q[0] > b[2] || q[1] < b[1] || q[1] > b[3]) { var sous = objetSous(q, outilSel); choisir(sous ? [sous] : []); }
+        return ouvrirMenu(e, q);
+      }
+      // Appui simple (sans bouger) : regardé au lever. Pas la paume : rien si le stylet est là ou vient de partir.
+      appui = trait || gommage || lasso || glisse || (doigt && Date.now() - vuStylet < 700) ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), ferme: ferme || !!sel };
+      // Le stylet écrit toujours, même sur une image choisie (sauf avec l'outil Sélection). Doigt et souris la déplacent.
+      if (sel && !trait && !gommage && !lasso && !glisse && (e.pointerType !== 'pen' || outilSel)) {
+        if ((e.pointerType !== 'mouse' || e.button === 0) && prendre(e, q)) { e.preventDefault(); capturer(e); return; }
+      }
+      choisir([]);
+      var deuxDoigts = doigt && ((trait && trait.type === 'touch') || (lasso && lasso.type === 'touch'));
+      if (deuxDoigts) { if (trait) annulerTrait(); lasso = null; bientot(); }  // 2e doigt posé : pas un trait, on fait défiler
       if (e.pointerType === 'touch' && (stylet || deuxDoigts)) {
-        if (!trait && !gommage) { glisse = { id: e.pointerId, x: e.clientX, y: e.clientY, haut: defile.scrollTop, gauche: defile.scrollLeft }; capturer(e); }
+        if (!trait && !gommage && !lasso) { glisse = { id: e.pointerId, x: e.clientX, y: e.clientY, haut: defile.scrollTop, gauche: defile.scrollLeft }; capturer(e); }
         return;
       }
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 5) return;
-      if (trait || gommage) {
+      if (trait || gommage || lasso) {
         if (e.pointerType === 'pen' && trait && trait.type === 'touch') annulerTrait(); else return;
       }
       e.preventDefault();
       capturer(e);
+      if (outilSel && !(e.buttons & 32) && e.button !== 5) { lasso = { id: e.pointerId, type: e.pointerType, p: [q] }; return; }
       instantane();
       if (o.outil === 'gomme' || (e.buttons & 32) || e.button === 5) { gommage = { id: e.pointerId, touche: false }; gommer(e); return; }
       var ou = o[o.outil];
@@ -5306,11 +5475,36 @@
       dessiner(); modifie();
     }
     zone.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'pen') vuStylet = Date.now();
+      if (appui && e.pointerId === appui.id && Math.hypot(e.clientX - appui.x, e.clientY - appui.y) > 8 * ech) appui = null;
+      if (prise && e.pointerId === prise.id) return tirer(e);
+      if (lasso && e.pointerId === lasso.id) { lasso.p.push(versFeuille(e.clientX, e.clientY)); return bientot(); }
       if (glisse && e.pointerId === glisse.id) { defile.scrollTop = glisse.haut - (e.clientY - glisse.y) / ech; defile.scrollLeft = glisse.gauche - (e.clientX - glisse.x) / ech; return; }
       if (gommage && e.pointerId === gommage.id) return gommer(e);
       if (trait && e.pointerId === trait.id) ajouterPoints(e);
     });
     function finPointeur(e) {
+      var a = appui && e.pointerId === appui.id && e.type === 'pointerup' && Date.now() - appui.t < 500 ? appui : null, q = versFeuille(e.clientX, e.clientY);
+      if (appui && e.pointerId === appui.id) appui = null;
+      if (prise && e.pointerId === prise.id) {
+        prise = null;
+        if (e.type === 'pointercancel') { sel.d = null; bientot(); }
+        else if (sel.d) lacher();
+        else if (a && e.pointerType === 'touch') ouvrirMenu(e, q);  // 2e appui sur ce qui est choisi : Coller, Supprimer
+        return;
+      }
+      if (a && !(gommage && gommage.touche)) {
+        var sous = objetSous(q, o.outil === 'selection'), doigt = e.pointerType === 'touch';
+        if (doigt || lasso || (trait && (a.ferme || (sous && e.pointerType === 'mouse')))) {  // pas un point d'écriture
+          if (trait) annulerTrait();
+          if (gommage) { passe.pop(); gommage = null; }
+          glisse = lasso = null;
+          choisir(sous ? [sous] : []); bientot();
+          if (doigt && !sous && !a.ferme) ouvrirMenu(e, q);  // (un appui qui ferme un menu ou une sélection ne rouvre rien)
+          return;
+        }
+      }
+      if (lasso && e.pointerId === lasso.id) { if (e.type === 'pointercancel') { lasso = null; bientot(); } else finLasso(); return; }
       if (glisse && e.pointerId === glisse.id) { glisse = null; return; }
       if (gommage && e.pointerId === gommage.id) { if (!gommage.touche) passe.pop(); gommage = null; return; }
       if (!trait || e.pointerId !== trait.id) return;
@@ -5365,18 +5559,20 @@
     // --- export PDF : la partie écrite découpée en pages A4 (150 dpi), assemblées par le serveur dans Mes cours/<nom>.pdf ---
     document.getElementById('n-pdf').onclick = function () {
       var b = this, cv = document.createElement('canvas'), largeur = NOTE_L, bas = 0;
-      doc.traits.forEach(function (t) { var bt = boite(t); largeur = Math.max(largeur, bt[2] + 20); bas = Math.max(bas, bt[3] + 20); });
+      doc.images.concat(doc.traits).forEach(function (t) { var bt = boiteDe(t); largeur = Math.max(largeur, bt[2] + 20); bas = Math.max(bas, bt[3] + 20); });
       var hp = largeur * NOTE_H / NOTE_L, n = Math.max(1, Math.ceil(bas / hp)), k = 1240 / largeur, images = [];
       b.disabled = true; b.textContent = 'PDF…';
       cv.width = 1240; cv.height = 1754;
       var c2 = cv.getContext('2d');
-      for (var i = 0; i < n; i++) {
-        c2.setTransform(k, 0, 0, k, 0, -i * hp * k);
-        dessinerZone(c2, doc, 0, i * hp, largeur, (i + 1) * hp);
-        images.push(cv.toDataURL('image/jpeg', 0.9));
-      }
       sale = true;
-      enregistrer().then(function () { return posterJson('/api/note-pdf?' + base.split('?')[1], { pages: images }); })
+      Promise.all(doc.images.map(function (x) { return image(x.img).decode().catch(function () {}); })).then(function () {  // toutes les images chargées
+        for (var i = 0; i < n; i++) {
+          c2.setTransform(k, 0, 0, k, 0, -i * hp * k);
+          dessinerZone(c2, doc, 0, i * hp, largeur, (i + 1) * hp, image);
+          images.push(cv.toDataURL('image/jpeg', 0.9));
+        }
+        return enregistrer();
+      }).then(function () { return posterJson('/api/note-pdf?' + base.split('?')[1], { pages: images }); })
         .then(function () {
           infoNote = { nom: nom, pdf: true };
           bandeauClaude('<strong>PDF enregistré</strong><br>Dans Mes cours : ' + esc(nom) + '.pdf (' + pluriel(n, 'page') + ')', 6000);
@@ -5389,11 +5585,15 @@
     // --- clavier, et enregistrement en quittant la page ---
     function clavier(e) {
       if (!vue.contains(zone)) return;
+      if (e.key === 'Escape' && (fermerMenu() || sel)) return choisir([]);
       if (e.key === 'Escape' && document.body.classList.contains('note-plein') && !document.fullscreenElement) return plein(false);
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
+      if (e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
+      if (e.key === 'Delete' && sel && !prise) return supprimerSelection();
+      if (!(e.ctrlKey || e.metaKey)) return;
       var k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); annuler(); }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); retablir(); }
+      else if (k === 'v') { e.preventDefault(); coller([(defile.scrollLeft + defile.clientWidth * .15) / zoom, (defile.scrollTop + defile.clientHeight * .15) / zoom]); }
     }
     function cache() { if (document.hidden) enregistrer(); }
     function quitter() {

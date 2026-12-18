@@ -111,6 +111,18 @@ class Tests(unittest.TestCase):
             v = serveur_appli.empreinte(racine)
             appel("/api/note", "TD 1 (2)", {"traits": [{"p": []}]})
             self.assertEqual(serveur_appli.empreinte(racine), v)  # l'enregistrement en direct ne fait pas relire les cours
+            # coller une capture : lue dans le presse-papiers (remplacé ici), gardée dans Mes cours/_images-notes
+            from unittest.mock import patch
+            capture = Image.new("RGBA", (40, 20), (200, 10, 10, 0))  # couche de transparence vide, comme certaines captures
+            with patch("PIL.ImageGrab.grabclipboard", return_value=capture):
+                c, r = appel("/api/note-coller", "TD 1 (2)", {})
+            self.assertEqual((c, r["l"], r["h"]), (200, 40, 20))
+            self.assertEqual(Image.open(mc / "_images-notes" / r["img"]).getpixel((0, 0)), (200, 10, 10))
+            with patch("PIL.ImageGrab.grabclipboard", return_value=None):
+                self.assertEqual(appel("/api/note-coller", "TD 1 (2)", {})[0], 409)
+            self.assertEqual(appel("/api/note-image", "TD 1 (2)", extra="&f=" + r["img"])[0], 200)
+            self.assertEqual(appel("/api/note-image", "TD 1 (2)", extra="&f=../TD 1.pdf".replace(" ", "%20"))[0], 400)
+            self.assertEqual(serveur_appli.empreinte(racine), v)
 
     def test_ajouter_et_corbeille(self):
         import json, tempfile
