@@ -377,6 +377,8 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                 "chapitre": (res["liens"].get(rel) or {}).get("chapitre", ""), "exercices": (res["liens"].get(rel) or {}).get("exercices", []),
                 "cles": cles_note(f.stem) if md.exists() and not public else [],
             })
+    # Notes manuscrites faites dans l'appli (Mes cours/<nom>.note.json) : modifiables sur PC seulement.
+    res["notes"] = [] if public or not mc.is_dir() else [{"nom": f.name[:-10], "pdf": (mc / (f.name[:-10] + ".pdf")).exists()} for f in sorted(mc.glob("*.note.json"))]
     for f in sorted(mc.glob("*")) if mc.is_dir() else []:
         if f.is_file() and f.suffix.lower() in DOCS and f.stem not in transcrits and not f.name.startswith(("~$", ".")):
             rel = f.relative_to(dossier).as_posix()

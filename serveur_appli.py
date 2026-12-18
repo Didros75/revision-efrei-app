@@ -96,7 +96,9 @@ def empreinte(racine: Path, publie: bool = False) -> str:
                     except OSError:  # fichier disparu ou tenu par OneDrive pendant le parcours
                         continue
                     n += 1
-                    somme = (somme + zlib.crc32(f"{e.path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", "replace"))) % 2**64
+                    # une note manuscrite s'enregistre toutes les 2 s : seuls sa création et sa suppression comptent
+                    cle = e.path if e.name.endswith(".note.json") else f"{e.path}|{st.st_size}|{st.st_mtime_ns}"
+                    somme = (somme + zlib.crc32(cle.encode("utf-8", "replace"))) % 2**64
     return f"{n}-{somme}"
 
 
@@ -679,6 +681,74 @@ def traduire_texte(h):
         return 200, {"ok": True, "texte": traduction.traduire(texte, vers)}
     except gemini_appli.ErreurGemini as e:
         return 502, {"ok": False, "erreur": str(e)}
+
+
+# ---------- notes manuscrites : Mes cours/<nom>.note.json (modifiable, enregistré en direct) et Mes cours/<nom>.pdf (« Enregistrer en PDF ») ----------
+def nom_note(nom: str) -> str | None:
+    nom = (nom or "").strip()
+    if not nom or len(nom) > 120 or nom.startswith(("_", ".")) or nom.endswith(".") or ".." in nom or re.search(r'[\\/:*?"<>|\x00-\x1f]', nom):
+        return None
+    return nom
+
+
+def ecrire_sur(f: Path, data: bytes):
+    """Écrit d'un coup (fichier .tmp puis remplacement) ; OneDrive bloque parfois le fichier : on réessaie."""
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_bytes(data)
+    for i in range(6):
+        try:
+            os.replace(tmp, f)
+            return
+        except PermissionError:
+            if i == 5:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.5)
+
+
+def note(h, chemin: str, racine: Path):
+    q = parse_qs(urlparse(h.path).query)
+    d = dossier_matiere(racine, (q.get("m") or [""])[0])
+    nom = nom_note((q.get("nom") or [""])[0])
+    if not d or not nom:
+        return 400, {"ok": False, "erreur": "matière ou nom refusé"}
+    mc = d / "Mes cours"
+    jf = mc / f"{nom}.note.json"
+    try:
+        if chemin == "/api/note-nouvelle":
+            # Jamais le nom d'un document qui existe déjà : « Enregistrer en PDF » ne doit écraser que le PDF de cette note.
+            base, n = nom, 2
+            while any((mc / f"{nom}{x}").exists() for x in (".note.json", ".pdf", ".md", ".docx", ".pptx")) or ((mc / "_originaux").is_dir() and any((mc / "_originaux").glob(f"{nom}.*"))):
+                nom, n = f"{base} ({n})", n + 1
+            corps = lire_json(h, 200_000)
+            mc.mkdir(exist_ok=True)
+            ecrire_sur(mc / f"{nom}.note.json", json.dumps(corps, ensure_ascii=False).encode("utf-8"))
+            return 200, {"ok": True, "nom": nom}
+        if not jf.is_file():
+            return 404, {"ok": False, "erreur": "note introuvable"}
+        if h.command == "GET":
+            return 200, {"ok": True, "note": json.loads(jf.read_text(encoding="utf-8"))}
+        if chemin == "/api/note":
+            corps = lire_json(h, 30_000_000)
+            assert isinstance(corps.get("pages"), list) and len(corps["pages"]) <= 500
+            ecrire_sur(jf, json.dumps(corps, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            return 200, {"ok": True}
+        if chemin == "/api/note-pdf":
+            import base64
+            import io
+            from PIL import Image
+            pages = lire_json(h, 120_000_000).get("pages")
+            assert isinstance(pages, list) and 0 < len(pages) <= 500
+            images = [Image.open(io.BytesIO(base64.b64decode(p.split(",", 1)[1], validate=True))).convert("RGB") for p in pages]
+            sortie = io.BytesIO()
+            images[0].save(sortie, "PDF", save_all=True, append_images=images[1:], resolution=150)  # 1240 px de large à 150 dpi = A4
+            ecrire_sur(mc / f"{nom}.pdf", sortie.getvalue())
+            return 200, {"ok": True, "chemin": f"Mes cours/{nom}.pdf"}
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, AssertionError) as e:
+        return 400, {"ok": False, "erreur": f"note mal formée ({type(e).__name__})"}
+    except OSError as e:
+        return 500, {"ok": False, "erreur": f"écriture impossible : {e}"}
+    return 404, {"ok": False, "erreur": "route inconnue"}
 
 
 def lire_json(h, limite=100_000):
@@ -1584,6 +1654,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/renommer", "/api/modules", "/api/semestre", "/api/courbe", "/api/restaurer") and h.command == "POST":
         code, rep = {"/api/courbe": enregistrer_courbe, "/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
                      "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre, "/api/restaurer": restaurer}[chemin](h, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin in ("/api/note", "/api/note-nouvelle", "/api/note-pdf"):
+        code, rep = note(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":
         code, rep = evenements(h, racine)

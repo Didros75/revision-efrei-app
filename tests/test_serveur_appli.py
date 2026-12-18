@@ -70,6 +70,43 @@ class Tests(unittest.TestCase):
             self.assertEqual(poster("Ingé 1/Maths/Crypto", ok), 409)
             self.assertEqual((d / "_liens.json").read_text(encoding="utf-8"), "{abîmé")  # jamais écrasé
 
+    def test_note_manuscrite(self):
+        import base64, json, tempfile
+        from urllib.parse import quote
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            mc = racine / "Ingé 1" / "Maths" / "Crypto" / "Mes cours"
+            mc.mkdir(parents=True)
+            (mc / "TD 1.pdf").write_bytes(b"%PDF-mien")  # un PDF à lui, déjà là
+
+            def appel(route, nom, corps=None, m="Ingé 1/Maths/Crypto"):
+                b = json.dumps(corps).encode() if corps is not None else b""
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST" if corps is not None else "GET", corps=b,
+                                  chemin=f"{route}?m={quote(m)}&nom={quote(nom)}")
+                serveur_appli.traiter(h, route, racine)
+                rep = h.wfile.getvalue()
+                return h.code, json.loads(rep[rep.index(b"{"):]) if b"{" in rep else {}
+
+            for mauvais in ("../x", "a/b", "_cache", ".x", "a:b", ""):
+                self.assertEqual(appel("/api/note-nouvelle", mauvais, {"pages": []})[0], 400, mauvais)
+            self.assertEqual(appel("/api/note-nouvelle", "TD 1", {"pages": []}, m="Ingé 1/../..")[0], 400)
+            c, r = appel("/api/note-nouvelle", "TD 1", {"pages": [{"traits": []}]})
+            self.assertEqual((c, r["nom"]), (200, "TD 1 (2)"))  # jamais le nom de son PDF existant
+            self.assertEqual(appel("/api/note-pdf", "TD 1", {"pages": []})[0], 404)  # pas de note « TD 1 » : son PDF n'est pas touché
+            self.assertEqual(appel("/api/note", "TD 1 (2)", {"pages": [{"traits": [{"p": [[1, 2, 0.5]]}]}]})[0], 200)
+            self.assertEqual(appel("/api/note", "TD 1 (2)")[1]["note"]["pages"][0]["traits"][0]["p"], [[1, 2, 0.5]])
+            img = io.BytesIO()
+            Image.new("RGB", (124, 175), "white").save(img, "JPEG")
+            url = "data:image/jpeg;base64," + base64.b64encode(img.getvalue()).decode()
+            self.assertEqual(appel("/api/note-pdf", "TD 1 (2)", {"pages": [url, url]})[0], 200)
+            self.assertTrue((mc / "TD 1 (2).pdf").read_bytes().startswith(b"%PDF"))
+            self.assertEqual((mc / "TD 1.pdf").read_bytes(), b"%PDF-mien")
+            self.assertEqual(appel("/api/note-pdf", "TD 1 (2)", {"pages": ["pas une image"]})[0], 400)
+            v = serveur_appli.empreinte(racine)
+            appel("/api/note", "TD 1 (2)", {"pages": [{"traits": []}, {"traits": []}]})
+            self.assertEqual(serveur_appli.empreinte(racine), v)  # l'enregistrement en direct ne fait pas relire les cours
+
     def test_ajouter_et_corbeille(self):
         import json, tempfile
         from urllib.parse import quote
