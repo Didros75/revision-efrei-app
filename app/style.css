@@ -1013,3 +1013,8 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .bento-outils button:disabled { opacity: .35; cursor: default; }
 .bento.edition .dash-carte { outline: 2px dashed var(--accent); outline-offset: -4px; }
 @media (max-width: 899px) { .bento { grid-template-columns: 1fr; grid-auto-rows: auto; } .b-cal, .b-trouves { grid-row: auto; grid-column: auto; } .b-trouves .trouves { grid-template-columns: 1fr; } .bento .dash-carte { overflow: visible; } }
+
+.popup-prep { bottom: 64px; width: 320px; }
+.popup-prep .boutons { margin-top: 8px; }
+.non-prepare { display: inline-flex; vertical-align: middle; margin-left: 6px; color: #d9822b; }
+.non-prepare .ic { width: 15px; height: 15px; }

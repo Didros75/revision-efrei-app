@@ -139,6 +139,11 @@ def texte_extrait(fichier: Path) -> str:
         return ""
 
 
+def est_prepare(fichier: Path) -> bool:
+    """Le texte du document a été extrait pour l'IA (_extraits/<doc>/chapitres.json, fait par importer.py, sans IA)."""
+    return (fichier.parent / "_extraits" / nom_extrait(fichier.stem) / "chapitres.json").exists()
+
+
 def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", public: bool = False) -> dict:
     m_slug = slug(dossier.name)
     res = {"nom": dossier.name, "id": m_slug, "annee": annee, "domaine": domaine, "chemin": f"{annee}/{domaine}/{dossier.name}", "cours": [], "chapitres": [], "mesCours": [], "liens": {}, "fiches": [], "cartes": [], "resumes": [], "exercices": [], "copies": [], "qcm": [], "echeances": [], "planning": [], "corrections": [], "formules": [], "ressources": []}
@@ -239,6 +244,7 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                     "titre": f.stem.strip().rstrip(". "), "nom": f.name, "dossier": d_nom,
                     "chemin": f.relative_to(dossier).as_posix(),
                     "fichier": en_pdf(f, sortie / "files" / m_slug / "cours", sortie),
+                    "prepare": est_prepare(f),
                 })
                 # Chapitres de ce support (mêmes clés que le mod : « dossier|document|n »).
                 try:
@@ -284,7 +290,7 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
         if p.relative_to(dossier).as_posix() in cache:
             continue
         lien = en_pdf(p, sortie / "files" / m_slug / "exercices", sortie)
-        res["exercices"].append({"titre": p.stem.strip().rstrip(". "), "chemin": p.relative_to(dossier).as_posix(), "fichier": lien, "md": texte_extrait(p)})
+        res["exercices"].append({"titre": p.stem.strip().rstrip(". "), "chemin": p.relative_to(dossier).as_posix(), "fichier": lien, "md": texte_extrait(p), "prepare": est_prepare(p)})
     # Corrections (dossier Corrections) : chacune peut corriger une ou plusieurs feuilles (_liens.json → documents → corrige).
     docs = liens.get("documents") if isinstance(liens.get("documents"), dict) else {}
     for p in sorted((dossier / "Corrections").glob("*")) if (dossier / "Corrections").is_dir() else []:

@@ -1128,6 +1128,7 @@
     cartes: '<path d="M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M9 9h6M9 13h4"/>',
     calendrier: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/>',
     reprendre: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    alerte: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>',
     onenote: '<path d="M4 5h11l5 5v9a2 2 0 0 1-2 2H4z"/><path d="M8 15V9l4 6V9"/>',
     dossier: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     telechargement: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
@@ -3350,7 +3351,7 @@
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : d.genere ? 'Exercices générés (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'formules' ? 'Fiche de formules' : it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
-    return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
+    return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + (APPLI_PC && d.prepare === false ? ' <span class="non-prepare" title="Pas encore préparé pour l’IA" aria-label="Pas encore préparé pour l’IA">' + icone('alerte') + '</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
       voirArchives ? [] : fichiersDoc(it.g, d), d.titre, d.chemin);
   }
   function pageChapitre(m, i, section) {
@@ -4683,7 +4684,43 @@
     zoomer(z);
   });
   document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
+  // Cours et exercices ajoutés à la main (explorateur…) : pas encore de texte pour l'IA. Un petit message propose de les préparer (script, sans IA, 0 token).
+  function nonPrepares() {
+    var n = 0;
+    D.matieres.forEach(function (m) { ['cours', 'exercices'].forEach(function (g) { (m[g] || []).forEach(function (d) {
+      if (d.prepare === false && /\.(pdf|docx|pptx)$/i.test(d.chemin || '')) n++;
+    }); }); });
+    return n;
+  }
+  function popupPreparation() {
+    var z = document.getElementById('popup-prep'), n = APPLI_PC ? nonPrepares() : 0;
+    if (!n || sessionStorage.getItem('mystudies-prep-plus-tard')) { if (z && !z.dataset.encours) z.remove(); return; }
+    if (z) return;
+    z = document.createElement('div');
+    z.id = 'popup-prep'; z.className = 'bandeau flottant popup-prep';
+    z.innerHTML = '<strong>' + pluriel(n, 'document') + ' à préparer pour l’IA</strong><br><span class="meta">Le texte n’est pas encore extrait : l’IA ne peut pas le lire. Ça se fait sur ton PC, sans IA.</span>' +
+      '<div class="boutons"><button class="bouton" id="prep-go">Préparer</button><button class="bouton second" id="prep-non">Plus tard</button></div>';
+    document.body.appendChild(z);
+    document.getElementById('prep-non').onclick = function () { sessionStorage.setItem('mystudies-prep-plus-tard', '1'); z.remove(); };
+    document.getElementById('prep-go').onclick = function () {
+      z.dataset.encours = '1';
+      z.innerHTML = '<strong>Préparation…</strong><br><span class="meta" id="prep-etat">démarrage</span>';
+      posterJson('/api/preparer-tout', {}).then(function () {
+        (function tour() {
+          fetch('/api/preparer-etat').then(function (r) { return r.json(); }).then(function (j) {
+            var e = document.getElementById('prep-etat');
+            if (e) e.textContent = j.fait + ' / ' + j.total;
+            if (j.etat === 'en-cours') return setTimeout(tour, 1500);
+            z.remove();
+            bandeauClaude('<strong>Documents préparés</strong>', 6000);
+            rechargerDonnees();
+          }).catch(function () { setTimeout(tour, 3000); });
+        })();
+      }).catch(function (err) { z.dataset.encours = ''; z.innerHTML = '<strong>Pas lancé</strong><br><span class="meta">' + esc(err.message) + '</span>'; setTimeout(function () { z.remove(); }, 6000); });
+    };
+  }
   function route() {
+    popupPreparation();
     var p = morceaux();
     vue.classList.remove('mc-page');
     cadre(p);

@@ -561,6 +561,43 @@ def corriger(d: Path, m: str, feuille: str):
     return 200, {"ok": True, "tache": claude_appli.lancer("correction", consigne, claude_appli.contexte_cours(m, d, [], {}), d, None, fin)}
 
 
+# ---------- préparer pour l'IA : texte extrait par le script importer.py (pypdf, python-pptx, docx : sans IA, 0 token) ----------
+_preparation = {"etat": "", "fait": 0, "total": 0}
+
+
+def a_preparer(racine: Path) -> list[Path]:
+    """Cours et feuilles d'exercices (PDF, Word, PowerPoint) dont le texte n'est pas encore extrait."""
+    l = []
+    for m in (_etat["donnees"] or {}).get("matieres", []):
+        for g in ("cours", "exercices"):
+            for d in m.get(g, []):
+                f = (racine / m["chemin"] / d["chemin"]) if d.get("chemin") else None
+                if d.get("prepare") is False and f and f.suffix.lower() in (".pdf", ".docx", ".pptx") and f.is_file():
+                    l.append(f)
+    return l
+
+
+def preparer_tout(racine: Path):
+    if _preparation["etat"] == "en-cours":
+        return 409, {"ok": False, "erreur": "préparation déjà en cours"}
+    fichiers = a_preparer(racine)
+    _preparation.update(etat="en-cours", fait=0, total=len(fichiers))
+
+    def tache():
+        try:
+            for f in fichiers:
+                try:
+                    subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                _preparation["fait"] += 1
+        finally:
+            _preparation["etat"] = "fini"
+
+    threading.Thread(target=tache, daemon=True).start()
+    return 200, {"ok": True, "total": len(fichiers)}
+
+
 def formules_chapitre(d: Path, m: str, chap: str, titre: str, pour: list[str]):
     """Fiche de formules d'un chapitre entier (plusieurs supports possibles) : liée à ses documents de cours."""
     textes = [t for t in (claude_appli.texte_du_chapitre(d, p) for p in parties_du_chapitre(m, chap)) if t]
@@ -1388,10 +1425,14 @@ def gestion(h, chemin: str, racine: Path):
                            capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         v, _, date = r.stdout.strip().partition("|")
         return 200, {"version": v, "date": date}
+    if chemin == "/api/preparer-etat":
+        return 200, {**_preparation, "restants": len(a_preparer(racine))}
     if chemin == "/api/dossier":
         return dossier_cours(h, racine)
     if h.command != "POST":
         return 405, {"ok": False}
+    if chemin == "/api/preparer-tout":
+        return preparer_tout(racine)
     if chemin == "/api/publier":
         if _publication["etat"] == "en-cours":
             return 409, {"ok": False, "erreur": "publication déjà en cours"}
@@ -1522,7 +1563,7 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin == "/api/transcriptions":
         code, rep = suivi(h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/site", "/api/appli", "/api/dossier", "/api/publier", "/api/mise-a-jour", "/api/desinstaller", "/api/prive"):
+    elif chemin in ("/api/site", "/api/appli", "/api/preparer-tout", "/api/preparer-etat", "/api/dossier", "/api/publier", "/api/mise-a-jour", "/api/desinstaller", "/api/prive"):
         code, rep = gestion(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/traduire" and h.command == "POST":
