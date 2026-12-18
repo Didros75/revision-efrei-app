@@ -1072,7 +1072,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 body.note-plein #haut { display: none; }
 /* la feuille touche le bord gauche, aussi en style cahier */
 :root body.en-scinde main:has(> .note-ecran) { padding: 0; }
-body.note-plein #page { max-width: none; }
+#page:has(.note-ecran) { max-width: none; }
 :root body.note-plein::before { display: none !important; }
 .regle { position: absolute; left: 0; top: 0; z-index: 5; transform-origin: center; touch-action: none; cursor: move; border-radius: 6px;
          background: rgba(235, 240, 248, .72); border: 1px solid rgba(60, 80, 110, .55); box-shadow: 0 4px 14px rgba(0, 0, 0, .25); backdrop-filter: blur(1px); }
