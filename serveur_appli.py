@@ -990,7 +990,10 @@ def changer_semestre(h, racine: Path):
         liens = lire_liens(d)
         if liens is None:
             return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été changé"}
-        ecrire_liens(d, {**liens, "semestre": sem})
+        try:
+            ecrire_liens(d, {**liens, "semestre": sem})
+        except OSError as e:
+            return 500, {"ok": False, "erreur": f"écriture impossible ({e.strerror or e}) : un autre programme tient le fichier"}
     return 200, {"ok": True}
 
 
