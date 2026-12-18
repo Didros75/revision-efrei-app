@@ -4698,7 +4698,7 @@
     if (z) return;
     z = document.createElement('div');
     z.id = 'popup-prep'; z.className = 'bandeau flottant popup-prep';
-    z.innerHTML = '<strong>' + pluriel(n, 'document') + ' à préparer pour l’IA</strong><br><span class="meta">Le texte n’est pas encore extrait : l’IA ne peut pas le lire. Ça se fait sur ton PC, sans IA.</span>' +
+    z.innerHTML = '<strong>Rendre ' + (n > 1 ? 'les ' + n + ' cours ajoutés' : 'le cours ajouté') + ' manuellement lisible' + (n > 1 ? 's' : '') + ' par l’IA</strong>' +
       '<div class="boutons"><button class="bouton" id="prep-go">Préparer</button><button class="bouton second" id="prep-non">Plus tard</button></div>';
     document.body.appendChild(z);
     document.getElementById('prep-non').onclick = function () { sessionStorage.setItem('mystudies-prep-plus-tard', '1'); z.remove(); };

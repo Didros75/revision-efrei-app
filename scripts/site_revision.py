@@ -396,15 +396,37 @@ def convertir(sortie: Path):
     if not A_CONVERTIR:
         return
     import subprocess
+    import time
     liste = sortie / "_a_convertir.txt"
-    liste.write_text(chr(10).join(f"{s}|{d}" for s, d in A_CONVERTIR), encoding="utf-8")
-    try:
-        subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("vers_pdf.ps1")), str(liste)],
-                       capture_output=True, timeout=900)
-    except subprocess.TimeoutExpired:
-        pass  # Office bloqué : les documents non convertis sont marqués .echec ci-dessous
-    finally:
-        liste.unlink(missing_ok=True)
+    suivi = Path(str(liste) + ".cours")
+    restants = list(A_CONVERTIR)
+    debut = time.time()
+    # Un document qui bloque Office (fenêtre cachée, fichier OneDrive pas téléchargé…) ne doit pas bloquer tous les autres :
+    # sans nouveau document converti pendant 90 s, on coupe Office, on marque celui-là en échec et on continue avec le reste.
+    while restants and time.time() - debut < 1800:
+        liste.write_text(chr(10).join(f"{s}|{d}" for s, d in restants), encoding="utf-8")
+        suivi.unlink(missing_ok=True)
+        p = subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("vers_pdf.ps1")), str(liste)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        dernier = time.time()
+        vu = None
+        while p.poll() is None and time.time() - debut < 1800:
+            time.sleep(2)
+            m = suivi.stat().st_mtime if suivi.exists() else None
+            if m != vu:
+                vu, dernier = m, time.time()
+            if time.time() - dernier > 90:
+                break
+        if p.poll() is None:  # bloqué : on coupe Office (seulement ses instances sans fenêtre, celles de la conversion)
+            bloque = suivi.read_text(encoding="utf-8-sig").strip() if suivi.exists() else ""
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                            "Get-Process POWERPNT,WINWORD -ErrorAction SilentlyContinue | Where-Object { -not $_.MainWindowTitle } | Stop-Process -Force"], capture_output=True)
+            restants = [(s, d) for s, d in restants if not d.exists() and str(s) != bloque]
+            continue
+        break
+    liste.unlink(missing_ok=True)
+    suivi.unlink(missing_ok=True)
     for _, cible in A_CONVERTIR:
         if not cible.exists():
             cible.with_suffix(".echec").touch()

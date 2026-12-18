@@ -8,6 +8,7 @@ try {
   foreach ($ligne in Get-Content -LiteralPath $Liste -Encoding UTF8) {
     if (-not $ligne.Contains('|')) { continue }
     $src, $final = $ligne.Split('|', 2)
+    Set-Content -LiteralPath ($Liste + '.cours') -Value $src -Encoding UTF8  # le programme voit ainsi quel document bloque
     # Office refuse parfois d'écrire dans certains dossiers (ex. AppData\Local\...) : on exporte dans TEMP puis on déplace.
     $dest = Join-Path $env:TEMP ([guid]::NewGuid().ToString() + '.pdf')
     try {
