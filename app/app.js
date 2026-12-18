@@ -4764,6 +4764,7 @@
   };
   function noteIc(n) { return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + NOTE_IC[n] + '</svg>'; }
   var refNote = null;  // clic sur une référence « [cours, p. N] » dans un document ouvert à côté de la note
+  var noteCopie = null;  // sélection copiée dans une note (collable dans une autre) : { objets, x, y, m: matière, seq: état du presse-papiers de Windows }
   var finNote = null;  // ferme l'éditeur ouvert (écouteurs, dernier enregistrement) : renvoie une promesse
 
   // Fond (lignes, carreaux…) de la zone x0..x1 × y0..y1, en unités (le contexte est déjà mis à l'échelle).
@@ -5344,14 +5345,18 @@
         : { x: Math.max(-b[0], q[0] - prise.q[0]), y: Math.max(-b[1], q[1] - prise.q[1]), k: 1 };
       bientot();
     }
+    // Le même objet ailleurs : X et Y donnent la nouvelle place de chaque point, k la taille.
+    function refait(x, X, Y, k) {
+      return x.img ? { img: x.img, x: X(x.x), y: Y(x.y), l: x.l * k, h: x.h * k }
+        : Object.assign({}, x, { e: x.e * k, p: x.p.map(function (q) { return [X(q[0]), Y(q[1]), q[2]]; }) });
+    }
     function lacher() {  // de nouveaux objets : ceux d'avant restent dans « Annuler »
       var d = sel.d, b = sel.b, neufs = [];
       function X(x) { return r1(b[0] + d.x + (x - b[0]) * d.k); }
       function Y(y) { return r1(b[1] + d.y + (y - b[1]) * d.k); }
       function refaire(x) {
         if (!sel.objets.has(x)) return x;
-        var n = x.img ? { img: x.img, x: X(x.x), y: Y(x.y), l: x.l * d.k, h: x.h * d.k }
-          : Object.assign({}, x, { e: x.e * d.k, p: x.p.map(function (q) { return [X(q[0]), Y(q[1]), q[2]]; }) });
+        var n = refait(x, X, Y, d.k);
         neufs.push(n);
         return n;
       }
@@ -5367,10 +5372,29 @@
       doc.images = doc.images.filter(garde); doc.traits = doc.traits.filter(garde);
       choisir([]); modifie();
     }
-    // Coller : le serveur lit le presse-papiers de Windows (la fenêtre de l'appli n'y a pas droit sans demander) et garde l'image dans Mes cours/_images-notes.
+    function copier() {  // dans l'ordre de la feuille : les objets gardent leur superposition
+      var c = noteCopie = { objets: doc.images.concat(doc.traits).filter(function (x) { return sel.objets.has(x); }), x: sel.b[0], y: sel.b[1], m: m.chemin, seq: null };
+      c.pret = posterJson('/api/note-coller?' + params, { copier: true }).then(function (j) { c.seq = j.seq; }).catch(function () {});
+    }
+    function collerSelection(c, q) {
+      function X(x) { return r1(x - c.x + q[0]); }
+      function Y(y) { return r1(y - c.y + q[1]); }
+      var neufs = c.objets.map(function (x) { return refait(x, X, Y, 1); });
+      instantane();
+      doc.images = doc.images.concat(neufs.filter(function (x) { return x.img; }));
+      doc.traits = doc.traits.concat(neufs.filter(function (x) { return !x.img; }));
+      choisir(neufs);
+      agrandir([sel.b[2], sel.b[3]]);
+      modifie();
+    }
+    // Coller : la sélection copiée, sauf si une capture a été faite depuis (le serveur compare). Le serveur lit le presse-papiers de Windows (la fenêtre de l'appli n'y a pas droit sans demander) et garde l'image dans Mes cours/_images-notes.
     function coller(q) {
-      posterJson('/api/note-coller?' + params, {}).then(function (j) {
+      var c = noteCopie;
+      (c ? c.pret : Promise.resolve()).then(function () {
+        return posterJson('/api/note-coller?' + params, c ? { seq: c.seq, de: c.m, images: c.objets.filter(function (x) { return x.img; }).map(function (x) { return x.img; }) } : {});
+      }).then(function (j) {
         if (!vue.contains(zone)) return;
+        if (j.selection) return collerSelection(c, q);
         // à sa taille d'écran, sans dépasser 70 % de ce qu'on voit
         var px = (window.devicePixelRatio || 1) * ech * zoom, k = Math.min(1 / px, 0.7 * defile.clientWidth / zoom / j.l, 0.7 * defile.clientHeight / zoom / j.h);
         var im = { img: j.img, x: q[0], y: q[1], l: j.l * k, h: j.h * k };
@@ -5382,7 +5406,7 @@
     }
     function fermerMenu() { var ouvert = !menu.hidden; menu.hidden = true; return ouvert; }
     function ouvrirMenu(e, q) {
-      menu.innerHTML = '<button role="menuitem" data-a="coller">Coller</button>' + (sel ? '<button role="menuitem" data-a="supprimer">Supprimer</button>' : '');
+      menu.innerHTML = '<button role="menuitem" data-a="coller">Coller</button>' + (sel ? '<button role="menuitem" data-a="copier">Copier</button><button role="menuitem" data-a="supprimer">Supprimer</button>' : '');
       menu.hidden = false;
       var r = zone.getBoundingClientRect();
       menu.style.left = Math.max(4, Math.min((e.clientX - r.left) / ech, zone.clientWidth - menu.offsetWidth - 4)) + 'px';
@@ -5391,7 +5415,7 @@
         var a = (ev.target.dataset || {}).a;
         if (!a) return;
         fermerMenu();
-        if (a === 'coller') coller(q); else if (sel) supprimerSelection();
+        if (a === 'coller') coller(q); else if (sel) (a === 'copier' ? copier : supprimerSelection)();
       };
     }
     zone.addEventListener('pointerdown', function (e) {
@@ -5490,7 +5514,7 @@
         prise = null;
         if (e.type === 'pointercancel') { sel.d = null; bientot(); }
         else if (sel.d) lacher();
-        else if (a && e.pointerType === 'touch') ouvrirMenu(e, q);  // 2e appui sur ce qui est choisi : Coller, Supprimer
+        else if (a && e.pointerType !== 'mouse') ouvrirMenu(e, q);  // 2e appui sur ce qui est choisi : Coller, Copier, Supprimer
         return;
       }
       if (a && !(gommage && gommage.touche)) {
@@ -5593,6 +5617,7 @@
       var k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); annuler(); }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); retablir(); }
+      else if (k === 'c' && sel && !String(window.getSelection())) { e.preventDefault(); copier(); }
       else if (k === 'v') { e.preventDefault(); coller([(defile.scrollLeft + defile.clientWidth * .15) / zoom, (defile.scrollTop + defile.clientHeight * .15) / zoom]); }
     }
     function cache() { if (document.hidden) enregistrer(); }

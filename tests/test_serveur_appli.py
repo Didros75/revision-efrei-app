@@ -118,6 +118,17 @@ class Tests(unittest.TestCase):
                 c, r = appel("/api/note-coller", "TD 1 (2)", {})
             self.assertEqual((c, r["l"], r["h"]), (200, 40, 20))
             self.assertEqual(Image.open(mc / "_images-notes" / r["img"]).getpixel((0, 0)), (200, 10, 10))
+            # sélection copiée : collée tant que rien d'autre n'a été copié ; ses images suivent dans une autre matière
+            (racine / "Ingé 1" / "Maths" / "Algo" / "Mes cours").mkdir(parents=True)
+            (racine / "Ingé 1" / "Maths" / "Algo" / "Mes cours" / "N.note.json").write_text('{"traits": []}')
+            with patch("PIL.ImageGrab.grabclipboard", return_value=capture), patch("serveur_appli.version_presse_papiers", return_value=7) as seq:
+                self.assertEqual(appel("/api/note-coller", "TD 1 (2)", {"copier": True})[1]["seq"], 7)
+                demande = {"seq": 7, "de": "Ingé 1/Maths/Crypto", "images": [r["img"], "../x.png"]}
+                self.assertTrue(appel("/api/note-coller", "N", demande, m="Ingé 1/Maths/Algo")[1].get("selection"))
+                self.assertTrue((racine / "Ingé 1" / "Maths" / "Algo" / "Mes cours" / "_images-notes" / r["img"]).is_file())
+                seq.return_value = 8  # une capture depuis
+                self.assertEqual(appel("/api/note-coller", "N", demande, m="Ingé 1/Maths/Algo")[1].get("img"), r["img"])
+            v = serveur_appli.empreinte(racine)
             with patch("PIL.ImageGrab.grabclipboard", return_value=None):
                 self.assertEqual(appel("/api/note-coller", "TD 1 (2)", {})[0], 409)
             self.assertEqual(appel("/api/note-image", "TD 1 (2)", extra="&f=" + r["img"])[0], 200)

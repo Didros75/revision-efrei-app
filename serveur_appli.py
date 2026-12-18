@@ -742,7 +742,17 @@ def note(h, chemin: str, racine: Path):
         if h.command == "GET":
             return 200, {"ok": True, "note": json.loads(jf.read_text(encoding="utf-8"))}
         if chemin == "/api/note-coller":
-            lire_json(h)  # corps lu même s'il est vide : sinon Windows coupe la connexion avant la réponse
+            corps, seq = lire_json(h), version_presse_papiers()
+            if corps.get("copier"):  # une sélection de la note vient d'être copiée (gardée par l'appli)
+                return 200, {"ok": True, "seq": seq}
+            if corps.get("seq") == seq:  # rien de copié ailleurs depuis : c'est elle qu'on colle
+                de = dossier_matiere(racine, str(corps.get("de") or ""))
+                for f in corps.get("images") or []:  # collée dans une autre matière : ses images suivent
+                    src, dest = (de or d) / "Mes cours" / "_images-notes" / f, mc / "_images-notes" / f
+                    if re.fullmatch(r"[0-9a-f]{40}\.png", f) and src.is_file() and not dest.exists():
+                        dest.parent.mkdir(exist_ok=True)
+                        ecrire_sur(dest, src.read_bytes())
+                return 200, {"ok": True, "selection": True}
             return coller_image(mc)
         if chemin == "/api/note":
             corps = lire_json(h, 30_000_000)
@@ -765,6 +775,12 @@ def note(h, chemin: str, racine: Path):
     except OSError as e:
         return 500, {"ok": False, "erreur": f"écriture impossible : {e}"}
     return 404, {"ok": False, "erreur": "route inconnue"}
+
+
+def version_presse_papiers() -> int:
+    """Numéro de Windows qui change à chaque copie, dans n'importe quel programme."""
+    import ctypes
+    return ctypes.windll.user32.GetClipboardSequenceNumber()
 
 
 def coller_image(mc: Path):
