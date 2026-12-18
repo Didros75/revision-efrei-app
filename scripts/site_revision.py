@@ -139,9 +139,14 @@ def texte_extrait(fichier: Path) -> str:
         return ""
 
 
-def est_prepare(fichier: Path) -> bool:
-    """Le texte du document a été extrait pour l'IA (_extraits/<doc>/chapitres.json, fait par importer.py, sans IA)."""
-    return (fichier.parent / "_extraits" / nom_extrait(fichier.stem) / "chapitres.json").exists()
+def est_prepare(fichier: Path):
+    """True : le texte du document a été extrait pour l'IA (_extraits/<doc>/chapitres.json, fait par importer.py, sans IA).
+    "echec" : l'extraction a été tentée et a échoué (échec.txt : la raison) ; False : pas encore tentée."""
+    d = fichier.parent / "_extraits" / nom_extrait(fichier.stem)
+    if (d / "chapitres.json").exists():
+        return True
+    e = d / "echec.txt"
+    return "echec" if e.exists() and e.stat().st_mtime >= fichier.stat().st_mtime else False
 
 
 def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", public: bool = False) -> dict:

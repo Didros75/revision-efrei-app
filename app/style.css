@@ -1014,7 +1014,9 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .bento.edition .dash-carte { outline: 2px dashed var(--accent); outline-offset: -4px; }
 @media (max-width: 899px) { .bento { grid-template-columns: 1fr; grid-auto-rows: auto; } .b-cal, .b-trouves { grid-row: auto; grid-column: auto; } .b-trouves .trouves { grid-template-columns: 1fr; } .bento .dash-carte { overflow: visible; } }
 
-.popup-prep { bottom: 64px; width: 320px; }
+#pile-messages { position: fixed; right: 16px; bottom: 60px; z-index: 20; display: flex; flex-direction: column-reverse; gap: 10px; width: 340px; max-width: calc(100vw - 32px); pointer-events: none; }
+#pile-messages > * { pointer-events: auto; }
+#pile-messages .bandeau.flottant { position: static; max-width: none; }
 .popup-prep .boutons { margin-top: 8px; }
 .non-prepare { display: inline-flex; vertical-align: middle; margin-left: 6px; color: #d9822b; }
 .non-prepare .ic { width: 15px; height: 15px; }

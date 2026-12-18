@@ -586,10 +586,19 @@ def preparer_tout(racine: Path):
     def tache():
         try:
             for f in fichiers:
+                raison = ""
                 try:
-                    subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
-                except (OSError, subprocess.TimeoutExpired):
-                    pass
+                    r = subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                       timeout=600, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    rep = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
+                    if not rep.get("ok"):
+                        raison = str(rep.get("avertissement") or rep.get("erreur") or "extraction impossible")
+                except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+                    raison = f"{type(e).__name__}"
+                if raison and not site_revision.est_prepare(f):  # on s'en souvient : sinon le même message reviendrait à chaque fois
+                    dossier = f.parent / "_extraits" / site_revision.nom_extrait(f.stem)
+                    dossier.mkdir(parents=True, exist_ok=True)
+                    (dossier / "echec.txt").write_text(raison, encoding="utf-8")
                 _preparation["fait"] += 1
         finally:
             _preparation["etat"] = "fini"

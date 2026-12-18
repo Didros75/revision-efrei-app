@@ -375,9 +375,15 @@
     try { document.execCommand('copy'); } catch (e) { /* rien */ }
     t.remove();
   }
+  // Les petits messages en bas à droite s'empilent (jamais l'un devant l'autre).
+  function pileMessages() {
+    var p = document.getElementById('pile-messages');
+    if (!p) { p = document.createElement('div'); p.id = 'pile-messages'; document.body.appendChild(p); }
+    return p;
+  }
   function bandeauClaude(html, duree) {
     var b = document.getElementById('bandeau-claude');
-    if (!b) { b = document.createElement('div'); b.id = 'bandeau-claude'; b.className = 'bandeau flottant'; document.body.appendChild(b); }
+    if (!b) { b = document.createElement('div'); b.id = 'bandeau-claude'; b.className = 'bandeau flottant'; pileMessages().appendChild(b); }
     b.innerHTML = html;
     clearTimeout(b.minuterie);
     b.minuterie = setTimeout(function () { b.remove(); }, duree);
@@ -3351,7 +3357,7 @@
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : d.genere ? 'Exercices générés (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'formules' ? 'Fiche de formules' : it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
-    return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + (APPLI_PC && d.prepare === false ? ' <span class="non-prepare" title="Pas encore préparé pour l’IA" aria-label="Pas encore préparé pour l’IA">' + icone('alerte') + '</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
+    return avecSuppr('<a class="tuile" href="' + h + '"><div class="etiquette">' + esc(et) + (estPrive(m, d.chemin) ? ' <span class="pastille">privé</span>' : '') + (APPLI_PC && d.prepare !== undefined && d.prepare !== true ? ' <span class="non-prepare" title="' + (d.prepare === 'echec' ? 'Texte illisible : l’IA ne pourra pas lire ce document' : 'Pas encore préparé pour l’IA') + '" aria-label="Pas encore préparé pour l’IA">' + icone('alerte') + '</span>' : '') + '</div><h2>' + esc(d.titre) + '</h2></a>',
       voirArchives ? [] : fichiersDoc(it.g, d), d.titre, d.chemin);
   }
   function pageChapitre(m, i, section) {
@@ -4700,7 +4706,7 @@
     z.id = 'popup-prep'; z.className = 'bandeau flottant popup-prep';
     z.innerHTML = '<strong>Rendre ' + (n > 1 ? 'les ' + n + ' cours ajoutés' : 'le cours ajouté') + ' manuellement lisible' + (n > 1 ? 's' : '') + ' par l’IA</strong>' +
       '<div class="boutons"><button class="bouton" id="prep-go">Préparer</button><button class="bouton second" id="prep-non">Plus tard</button></div>';
-    document.body.appendChild(z);
+    pileMessages().appendChild(z);
     document.getElementById('prep-non').onclick = function () { sessionStorage.setItem('mystudies-prep-plus-tard', '1'); z.remove(); };
     document.getElementById('prep-go').onclick = function () {
       z.dataset.encours = '1';

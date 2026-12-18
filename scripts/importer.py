@@ -149,7 +149,8 @@ def extraire_pptx(f: Path):
             if forme.shape_type == 13:  # image
                 lignes.append("(image sur la diapo)")
         if diapo.has_notes_slide:
-            notes = diapo.notes_slide.notes_text_frame.text.strip()
+            cadre = diapo.notes_slide.notes_text_frame  # None si la diapo a des notes sans zone de texte
+            notes = cadre.text.strip() if cadre is not None else ""
             if notes:
                 lignes.append(f"\nNotes de l'orateur : {notes}")
         corps = "\n".join(lignes) or "(diapo sans texte : à lire en image)"
