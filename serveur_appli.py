@@ -211,7 +211,14 @@ def lire_liens(d: Path) -> dict | None:
 def ecrire_liens(d: Path, liens: dict):
     tmp = d / "_liens.json.tmp"
     tmp.write_text(json.dumps(liens, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, d / "_liens.json")  # jamais de fichier à moitié écrit
+    for essai in range(6):  # OneDrive ou l'antivirus tiennent parfois le fichier une seconde
+        try:
+            os.replace(tmp, d / "_liens.json")  # jamais de fichier à moitié écrit
+            return
+        except PermissionError:
+            if essai == 5:
+                raise
+            time.sleep(0.4)
 
 
 def ajouter(h, racine: Path):
