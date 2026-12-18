@@ -4975,7 +4975,7 @@
       b.disabled = true;
       posterJson('/api/note-nouvelle?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(t) +
         (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '&chap=' + encodeURIComponent(selC.value)), { version: 2, traits: [], fond: lire('note-fond', null) || undefined })
-        .then(function (j) { fenetreAjout.close(); aller('#/m/' + m.id + '/note/' + encodeURIComponent(j.nom)); })
+        .then(function (j) { fenetreAjout.close(); aller('#/m/' + m.id + '/note/' + encodeURIComponent(j.nom)); rechargerDonnees(true).catch(function () {}); })  // l'IA a besoin du chapitre choisi
         .catch(function (err) { b.disabled = false; document.getElementById('nn-erreur').textContent = 'Note pas créée : ' + err.message; });
     };
   }
@@ -4991,7 +4991,7 @@
   var ACTIONS_IA = [['expliquer', 'Expliquer ce passage', 'Explication'], ['corriger', 'Corriger ce passage', 'Correction'], ['schema', 'Faire un schéma', 'Schéma'],
     ['indice', 'Donner un indice', 'Indice'], ['resoudre', 'Résoudre étape par étape', 'Résolution'], ['exercice', 'Proposer un exercice semblable', 'Exercice'], ['propre', 'Mettre au propre', 'Au propre']];
   var noteOuverte = null;  // { base, poser } : la note à l'écran
-  var derniereFermeture = null;  // dernier enregistrement d'une note fermée
+  var derniereFermeture = null;  // dernier enregistrement d'une note fermée (les réponses arrivées après s'ajoutent à la suite, une par une)
   // Où poser la réponse : sous la zone b ; si c'est pris, à droite ; sinon plus bas, dès qu'il y a la place.
   function placeLibre(doc, b, l, h) {
     var objets = doc.images.concat(doc.traits);
@@ -5082,7 +5082,7 @@
     }).then(function (c) {
       return posterJson('/api/note-image?' + params, { image: c.png }).then(function (j) {
         if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(j.img, c.l, c.h, b);
-        return Promise.resolve(derniereFermeture).then(function () { return fetch(base); }).then(function (r) { return r.json(); }).then(function (n) {
+        return derniereFermeture = Promise.resolve(derniereFermeture).catch(function () {}).then(function () { return fetch(base); }).then(function (r) { return r.json(); }).then(function (n) {
           if (!n.ok) throw new Error(n.erreur);
           if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(j.img, c.l, c.h, b);  // rouverte entre-temps
           var doc = noteSansPages(n.note);
@@ -5534,7 +5534,7 @@
       });
     }
     function lancerIA(action, titre, question) {
-      var b = sel.b, lien = (m.liens || {})['Mes cours/' + nom + '.pdf'] || {}, chap = chapitresDe(m).filter(function (c) { return lien.chapitre && c.id === lien.chapitre; })[0];
+      var b = sel.b, mj = matiere(m.id) || m, lien = (mj.liens || {})['Mes cours/' + nom + '.pdf'] || {}, chap = chapitresDe(mj).filter(function (c) { return lien.chapitre && (c.id === lien.chapitre || c.parties.some(function (p) { return p.id === lien.chapitre; })); })[0];
       zoneEnImage().then(function (img) {
         attentes.push(b); bientot();
         return demanderIA(m, base, titre, { action: action, question: question || '', image: img, chapitres: chap ? chap.cles : [] }, b);
@@ -5608,7 +5608,7 @@
         return ouvrirMenu(e, q);
       }
       // Appui simple (sans bouger) : regardé au lever. Pas la paume : rien si le stylet est là ou vient de partir.
-      appui = trait || gommage || lasso || glisse || (doigt && !sel && Date.now() - vuStylet < 700) ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), ferme: ferme || !!sel };
+      appui = trait || gommage || lasso || glisse || (doigt && Date.now() - vuStylet < 700) ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), ferme: ferme || !!sel };
       // Le stylet écrit toujours, même sur une image choisie (sauf avec l'outil Sélection). Doigt et souris la déplacent.
       if (sel && !trait && !gommage && !lasso && !glisse && (e.pointerType !== 'pen' || outilSel)) {
         if ((e.pointerType !== 'mouse' || e.button === 0) && prendre(e, q)) { e.preventDefault(); capturer(e); return; }
