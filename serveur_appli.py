@@ -91,7 +91,10 @@ def empreinte(racine: Path, publie: bool = False) -> str:
                         somme = (somme + zlib.crc32(f"{e.path}|d".encode("utf-8", "replace"))) % 2**64
                 elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_scores.json") and not (
                         publie and (e.name in PROGRESSION or (Path(e.path).parent == racine and e.name not in RACINE_PUBLIEE))):
-                    st = e.stat(follow_symlinks=False)
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:  # fichier disparu ou tenu par OneDrive pendant le parcours
+                        continue
                     n += 1
                     somme = (somme + zlib.crc32(f"{e.path}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8", "replace"))) % 2**64
     return f"{n}-{somme}"
@@ -1309,6 +1312,14 @@ def lire_config_site(racine: Path) -> dict:
 
 
 def _publier_site(racine: Path):
+    """Publie ; quoi qu'il arrive, l'état sort de « en-cours » (sinon « Publication en cours » restait affiché et « Mettre à jour » refusé)."""
+    try:
+        _publier_site_1(racine)
+    except Exception as e:  # noqa: BLE001
+        _publication.update(etat="erreur", message=f"{type(e).__name__}: {e}"[:300])
+
+
+def _publier_site_1(racine: Path):
     conf = lire_config_site(racine)
     publiee = empreinte(racine, publie=True)  # avant : un changement pendant la publication sera publié au tour suivant
     depot = conf.get("depot") or "Revision-Efrei"
