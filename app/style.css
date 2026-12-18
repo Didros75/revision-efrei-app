@@ -34,6 +34,13 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; background: var(--papier); color: var(--encre); }
 body { font: 15px/1.5 var(--ui); -webkit-text-size-adjust: 100%; padding-bottom: env(safe-area-inset-bottom); }
+/* Barres de défilement fines et arrondies, sans flèches (au doigt, le téléphone garde les siennes). */
+@media (any-pointer: fine) {
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { min-height: 40px; min-width: 40px; border: 3px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--doux) 45%, transparent) content-box; }
+  ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--accent); }
+}
 a { color: var(--accent-texte); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -1054,8 +1061,15 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .note-zone { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .note-defile { position: absolute; inset: 0; overflow: auto; touch-action: none; cursor: crosshair; }
 .note-espace { pointer-events: none; }
+/* écran partagé : la hauteur est posée au pixel près (hauteurScinde) ; 100vh, agrandi par le zoom de l'appli, ferait défiler la page */
+:root body.en-scinde, body.en-scinde #appli { min-height: 0; }
+.note-zone { user-select: none; }
+.note-defile::-webkit-scrollbar-thumb:not(:hover, :active) { background-color: rgba(95, 105, 125, .5); }
 .note-toile { position: absolute; left: 0; top: 0; pointer-events: none; }
 body.note-plein #haut { display: none; }
+:root body.note-plein main { padding: 0; }
+body.note-plein #page { max-width: none; }
+:root body.note-plein::before { display: none !important; }
 .regle { position: absolute; left: 0; top: 0; z-index: 5; transform-origin: center; touch-action: none; cursor: move; border-radius: 6px;
          background: rgba(235, 240, 248, .72); border: 1px solid rgba(60, 80, 110, .55); box-shadow: 0 4px 14px rgba(0, 0, 0, .25); backdrop-filter: blur(1px); }
 .regle svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: #2a3445; stroke-width: 1; font: 11px var(--ui, sans-serif); }

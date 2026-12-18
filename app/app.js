@@ -241,10 +241,13 @@
     return null;
   }
   // Écran partagé : la fiche d'un côté, le cours de l'autre (côte à côte sur ordinateur, l'un sous l'autre sur téléphone).
+  // Zoom de l'appli vu par un élément : taille à l'écran (souris, getBoundingClientRect) / taille CSS.
+  function echelleDe(el) { return el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1; }
   function hauteurScinde() {
     var sc = vue.querySelector('.scinde');
     if (!sc) return;
-    sc.style.height = (window.innerHeight - document.getElementById('haut').offsetHeight) + 'px';
+    // innerHeight ignore le zoom de l'appli (Ctrl + molette), la hauteur posée ici en tient compte : on divise.
+    sc.style.height = (window.innerHeight / echelleDe(sc) - document.getElementById('haut').offsetHeight) + 'px';
     if (!sc.querySelector(':scope > .separateur')) {
       var part = lire('revisions-part-' + (etroit() ? 'v' : 'h'), '');
       if (part) sc.style.setProperty('--part', part);
@@ -4682,6 +4685,7 @@
   function zoomer(z) {
     z = Math.min(2, Math.max(0.6, Math.round(z * 10) / 10));
     document.documentElement.style.zoom = z === 1 ? '' : z;
+    hauteurScinde();
     ecrire(CLE_ZOOM, z);
   }
   zoomer(lire(CLE_ZOOM, 1));
@@ -4750,7 +4754,6 @@
     surligneur: '<path d="M4 20h7"/><path d="M8 16l-2-2 9-9 4 4-9 9z"/><path d="M6 14l-2 4 4-2"/>',
     gomme: '<path d="M9 20h11"/><path d="M5 15l9-9 5 5-8 8H8z"/><path d="M9 11l5 5"/>',
     regle: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
-    formes: '<circle cx="8" cy="8" r="4.5"/><rect x="12.5" y="12.5" width="8" height="8" rx="1"/><path d="M3 21l6-6"/>',
     page: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>',
     annuler: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
     retablir: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
@@ -4842,7 +4845,14 @@
     var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l)) : 0;
     return Math.hypot(q[0] - a[0] - u * dx, q[1] - a[1] - u * dy);
   }
-  // Formes automatiques : un trait presque droit devient une droite (calée à l'horizontale, la verticale ou 45° si proche),
+  function r1(v) { return Math.round(v * 10) / 10; }
+  // Droite de a vers b, calée à l'horizontale, la verticale ou 45° si elle en est à moins de 5°. a ne bouge pas.
+  function droiteVers(a, b, pr) {
+    var ang = Math.atan2(b[1] - a[1], b[0] - a[0]), cal = Math.round(ang / (Math.PI / 4)) * Math.PI / 4;
+    if (Math.abs(ang - cal) < 0.09) { var D = Math.hypot(b[0] - a[0], b[1] - a[1]); b = [a[0] + Math.cos(cal) * D, a[1] + Math.sin(cal) * D]; }
+    return [[r1(a[0]), r1(a[1]), pr], [r1(b[0]), r1(b[1]), pr]];
+  }
+  // Stylo gardé appuyé sans bouger (comme OneNote) : un trait presque droit devient une droite,
   // un tracé fermé devient un rectangle ou un ovale (carré ou cercle si presque). null : on garde le trait tel quel.
   function formeDe(p) {
     var n = p.length, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, L = 0, pr = 0, k;
@@ -4853,19 +4863,13 @@
       pr += p[k][2];
     }
     pr = Math.round(pr / n * 100) / 100;
-    function r(v) { return Math.round(v * 10) / 10; }
-    var w = x1 - x0, h = y1 - y0, taille = Math.max(w, h), a = p[0], b = p[n - 1], D = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (taille < 12) return null;
+    var r = r1, w = x1 - x0, h = y1 - y0, taille = Math.max(w, h), a = p[0], b = p[n - 1], D = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (taille < 24) return null;  // une lettre, pas une forme
     if (D > 0.8 * taille && L < 1.15 * D) {  // droite
       var ecart = 0;
       p.forEach(function (q) { ecart = Math.max(ecart, distSegment(q, a, b)); });
       if (ecart > Math.max(3, 0.06 * D)) return null;
-      var ang = Math.atan2(b[1] - a[1], b[0] - a[0]), cal = Math.round(ang / (Math.PI / 4)) * Math.PI / 4;
-      if (Math.abs(ang - cal) < 0.09) {  // à moins de 5° : bien droite
-        var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, ux = Math.cos(cal) * D / 2, uy = Math.sin(cal) * D / 2;
-        a = [mx - ux, my - uy]; b = [mx + ux, my + uy];
-      }
-      return [[r(a[0]), r(a[1]), pr], [r(b[0]), r(b[1]), pr]];
+      return droiteVers(a, b, pr);
     }
     if (D > 0.3 * taille || L < 2.2 * taille || Math.min(w, h) < 8) return null;  // pas une forme fermée
     var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, eE = 0, eR = 0;
@@ -4895,13 +4899,17 @@
 
   // Nouvelle note : nom, matière (celle où l'on est), chapitre (ou un nouveau). Depuis Mes cours ou l'icône cahier en haut.
   function dialogueNouvelleNote(m0, chap0) {
-    var corps = document.getElementById('ajout-corps'), mats = D.matieres.slice(), dt = new Date();
-    if (!mats.length) return alert('Crée d’abord une matière.');
-    m0 = m0 || mats[0];
+    var corps = document.getElementById('ajout-corps'), dt = new Date(), mats;
+    if (!D.matieres.length) return alert('Crée d’abord une matière.');
+    // Seulement les matières de l'année actuelle : celle de la matière ouverte, sinon la plus avancée.
+    var annee = m0 ? m0.annee : D.matieres.map(function (x) { return x.annee; }).sort(function (a, b) { return rangAnnee(b) - rangAnnee(a); })[0];
+    mats = D.matieres.filter(function (x) { return x.annee === annee; });
+    m0 = m0 || matiere(lire(CLE_DERNIERE, ''));
+    if (mats.indexOf(m0) < 0) m0 = mats[0];
     document.querySelector('#fenetre-ajout h2').textContent = 'Nouvelle note manuscrite';
     corps.innerHTML = '<div class="formulaire">' +
       '<label class="champ">Nom<input id="nn-nom" maxlength="100" value="Note du ' + dt.getDate() + '-' + (dt.getMonth() + 1) + '-' + dt.getFullYear() + '"></label>' +
-      '<label class="champ">Matière<select id="nn-mat">' + mats.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === m0.id ? ' selected' : '') + '>' + esc(x.nom) + (x.annee ? ' (' + esc(x.annee) + ')' : '') + '</option>'; }).join('') + '</select></label>' +
+      '<label class="champ">Matière<select id="nn-mat">' + mats.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === m0.id ? ' selected' : '') + '>' + esc(x.nom) + '</option>'; }).join('') + '</select></label>' +
       '<div class="champ">Chapitre<div class="nn-chap"><select id="nn-chap" aria-label="Chapitre"></select><button type="button" class="bouton second" id="nn-plus" title="Nouveau chapitre" aria-label="Nouveau chapitre">+</button></div>' +
       '<input id="nn-nouveau" maxlength="100" placeholder="Nom du nouveau chapitre" aria-label="Nom du nouveau chapitre" hidden></div>' +
       '<p class="erreur" id="nn-erreur"></p><div class="boutons"><button class="bouton" id="nn-ok">Créer et écrire</button></div></div>';
@@ -4933,7 +4941,7 @@
   if (bEcrire) bEcrire.onclick = function () {
     var p = morceaux(), m = p[0] === 'm' ? matiere(p[1]) : null, chap = '';
     if (m && p[2] === 'chap') { var c = chapitresDe(m)[+p[3]]; chap = c ? c.id : ''; }
-    dialogueNouvelleNote(m || matiere(lire(CLE_DERNIERE, '')), chap);
+    dialogueNouvelleNote(m, chap);
   };
 
   function pageNote(m, nom) {
@@ -4957,7 +4965,7 @@
     var o = lire('note-outils', null) || {};
     o.outil = NOTE_TAILLES[o.outil] ? o.outil : 'stylo';
     o.stylo = o.stylo || { c: '#1d1d1f', e: 2 }; o.surligneur = o.surligneur || { c: '#ffe14d', e: 16 }; o.gomme = o.gomme || { e: 14 };
-    var formes = lire('note-formes', false), docs = [null, null];  // documents à droite (« genre:n ») ; null : volet fermé
+    var docs = [null, null];  // documents à droite (« genre:n ») ; null : volet fermé
     var infoNote = (m.notes || []).filter(function (x) { return x.nom === nom; })[0];
     var GENRES_NOTE = [['cours', 'Cours du prof'], ['exercices', 'Exercices'], ['corrections', 'Corrections'], ['mesCours', 'Mes cours'], ['fiches', 'Fiches'], ['resumes', 'Résumés'], ['formules', 'Formules']];
     var options = '<option value="">Choisir un document…</option>' + GENRES_NOTE.filter(function (g) { return (m[g[0]] || []).length; }).map(function (g) {
@@ -4976,14 +4984,13 @@
         }).join('') +
         '<span class="note-sep"></span><span class="note-couleurs"></span><span class="note-tailles"></span><span class="note-sep"></span>' +
         bouton('n-regle', noteIc('regle'), 'Règle (tire-la au doigt ou à la souris, rond au bout : tourner)') +
-        bouton('n-formes', noteIc('formes'), 'Formes automatiques : un trait presque droit devient droit, un rond un ovale, un carré un rectangle') +
         '<details class="note-menu"><summary class="outil" title="Type de page" aria-label="Type de page">' + noteIc('page') + '</summary><div class="note-pop" id="n-page"></div></details>' +
         bouton('n-annuler', noteIc('annuler'), 'Annuler (Ctrl+Z)') + bouton('n-retablir', noteIc('retablir'), 'Rétablir (Ctrl+Y)') +
         '<span class="note-sep"></span>' + bouton('n-moins', '−', 'Dézoomer') + bouton('n-plus', '+', 'Zoomer') +
         bouton('n-cours', noteIc('cours'), 'Ajouter un cours ou un exercice à côté') + bouton('n-plein', noteIc('plein'), 'Plein écran') +
         '<span class="note-etat meta" id="n-etat" aria-live="polite">Enregistré</span>' +
         '<button class="bouton second petit" id="n-pdf" title="Enregistrer en PDF dans Mes cours">PDF</button>' +
-      '</div><div class="note-zone"><div class="note-defile"><div class="note-espace"></div></div><canvas class="note-toile" aria-label="Feuille de la note"></canvas>' +
+      '</div><div class="note-zone"><canvas class="note-toile" aria-label="Feuille de la note"></canvas><div class="note-defile"><div class="note-espace"></div></div>' +
       '<div class="regle" hidden><svg aria-hidden="true"></svg><span class="regle-angle">0°</span><button class="regle-tourner" title="Tire pour tourner la règle" aria-label="Tourner la règle"></button></div></div></div>' +
       '<div class="note-droite un-seul">' + volet(0) + '<div class="separateur sep-h" data-cle="note-part-droite" role="separator" aria-label="Changer la taille des deux documents (tirer)" title="Tire pour changer la taille"></div>' + volet(1) + '</div></div>';
     document.body.classList.add('en-scinde');
@@ -4995,7 +5002,7 @@
     if (partDroite) droite.style.setProperty('--part', partDroite);
 
     // --- la feuille : un canevas de la taille de l'écran, redessiné au défilement (seulement ce qui se voit) ---
-    var zoom = lire('note-zoom', 1), dpr = Math.min(window.devicePixelRatio || 1, 2), trait = null, prevu = false;
+    var zoom = lire('note-zoom', 1), ech = 1, dpr = 1, trait = null, prevu = false;  // ech : zoom de l'appli (voir echelleDe)
     function majEspace() {
       espace.style.width = Math.max(doc.l * zoom, defile.clientWidth) + 'px';
       espace.style.height = Math.max(doc.h * zoom, defile.clientHeight) + 'px';
@@ -5003,12 +5010,13 @@
     function dessiner() {
       ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -defile.scrollLeft * dpr, -defile.scrollTop * dpr);
       var x0 = defile.scrollLeft / zoom, y0 = defile.scrollTop / zoom;
-      dessinerZone(ctx, doc, x0, y0, x0 + defile.clientWidth / zoom, y0 + defile.clientHeight / zoom, trait ? trait.t : null);
+      dessinerZone(ctx, doc, x0, y0, x0 + defile.offsetWidth / zoom, y0 + defile.offsetHeight / zoom, trait ? trait.t : null);
     }
     function bientot() { if (!prevu) { prevu = true; requestAnimationFrame(function () { prevu = false; dessiner(); }); } }
     function taille() {
-      var w = defile.clientWidth, h = defile.clientHeight;
+      var w = defile.offsetWidth, h = defile.offsetHeight;  // barres de défilement comprises : elles flottent sur la feuille
       if (!w || !h) return;
+      ech = echelleDe(defile); dpr = Math.min((window.devicePixelRatio || 1) * ech, 3);
       toile.style.width = w + 'px'; toile.style.height = h + 'px';
       toile.width = Math.round(w * dpr); toile.height = Math.round(h * dpr);
       majEspace(); dessiner();
@@ -5019,7 +5027,7 @@
     defile.addEventListener('scroll', bientot, { passive: true });
     function versFeuille(x, y) {
       var r = defile.getBoundingClientRect();
-      return [Math.round((x - r.left + defile.scrollLeft) / zoom * 10) / 10, Math.round((y - r.top + defile.scrollTop) / zoom * 10) / 10];
+      return [r1(((x - r.left) / ech + defile.scrollLeft) / zoom), r1(((y - r.top) / ech + defile.scrollTop) / zoom)];
     }
 
     // --- annuler / rétablir : copie de la liste des traits avant chaque changement ---
@@ -5064,8 +5072,6 @@
         var nomT = ['Fin', 'Moyen', 'Épais'][k];
         return '<button class="outil taille' + (t === ou.e ? ' actif' : '') + '" data-taille="' + t + '" title="' + nomT + '" aria-label="' + nomT + '" aria-pressed="' + (t === ou.e) + '"><span style="width:' + (4 + 4 * k) + 'px;height:' + (4 + 4 * k) + 'px"></span></button>';
       }).join('');
-      var bf = document.getElementById('n-formes');
-      bf.classList.toggle('actif', formes); bf.setAttribute('aria-pressed', formes);
       ecrire('note-outils', o);
     }
     var barre = vue.querySelector('.note-outils');
@@ -5077,7 +5083,6 @@
       else if (b.dataset.taille) { o[o.outil].e = +b.dataset.taille; majOutils(); }
     });
     barre.addEventListener('change', function (e) { if (e.target.type === 'color') { o[o.outil].c = e.target.value; majOutils(); } });
-    document.getElementById('n-formes').onclick = function () { formes = !formes; ecrire('note-formes', formes); majOutils(); };
 
     // --- type de page : fond, couleur du papier, espacement, marge ---
     var pop = document.getElementById('n-page');
@@ -5102,7 +5107,7 @@
       if (!pop.parentElement.open) return;
       menuPage();
       var r = pop.parentElement.getBoundingClientRect(), gr = zone.getBoundingClientRect();  // reste dans la note (sinon coupé sur le côté)
-      pop.style.left = Math.max(gr.left + 8 - r.left, Math.min(0, gr.right - 8 - r.left - pop.offsetWidth)) + 'px';
+      pop.style.left = Math.max((gr.left - r.left) / ech + 8, Math.min(0, (gr.right - r.left) / ech - 8 - pop.offsetWidth)) + 'px';
     });
     pop.addEventListener('click', function (e) {
       var b = e.target.closest('button');
@@ -5172,10 +5177,10 @@
     regleEl.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'pen') return;  // le stylet écrit (géré plus bas)
       e.preventDefault(); e.stopPropagation();
-      var tourne = e.target.closest('.regle-tourner'), b = zone.getBoundingClientRect(), dx = e.clientX - b.left - rg.x, dy = e.clientY - b.top - rg.y;
+      var tourne = e.target.closest('.regle-tourner'), b = zone.getBoundingClientRect(), dx = (e.clientX - b.left) / ech - rg.x, dy = (e.clientY - b.top) / ech - rg.y;
       try { regleEl.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ }
       function bouger(ev) {
-        var x = ev.clientX - b.left, y = ev.clientY - b.top;
+        var x = (ev.clientX - b.left) / ech, y = (ev.clientY - b.top) / ech;
         if (tourne) { var a = Math.atan2(y - rg.y, x - rg.x) * 180 / Math.PI, k = Math.round(a / 15) * 15; rg.a = Math.abs(a - k) < 2.5 ? k : Math.round(a); }
         else { rg.x = x - dx; rg.y = y - dy; }
         placerRegle();
@@ -5189,21 +5194,58 @@
     // Un trait commencé près d'un bord de la règle suit ce bord (chaque point est ramené sur la droite du bord).
     function bordRegle(x, y) {
       if (regleEl.hidden) return null;
-      var b = zone.getBoundingClientRect(), cx = b.left + rg.x, cy = b.top + rg.y, a = rg.a * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
+      var b = zone.getBoundingClientRect(), cx = b.left + rg.x * ech, cy = b.top + rg.y * ech, demiL = RL / 2 * ech, demiH = RH / 2 * ech, a = rg.a * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
       var d = (x - cx) * nx + (y - cy) * ny, le = (x - cx) * ux + (y - cy) * uy;
-      if (Math.abs(le) > RL / 2 + 10 || Math.abs(Math.abs(d) - RH / 2) > 26) return null;
-      var cote = d < 0 ? -RH / 2 : RH / 2;
+      if (Math.abs(le) > demiL + 10 || Math.abs(Math.abs(d) - demiH) > 26 * ech) return null;
+      var cote = d < 0 ? -demiH : demiH;
       return function (px, py) { var l = (px - cx) * ux + (py - cy) * uy; return [cx + ux * l + nx * cote, cy + uy * l + ny * cote]; };
     }
 
     // --- écrire : stylet, souris ou doigt. Dès qu'un stylet est vu, le doigt fait défiler (la paume n'écrit pas). ---
     var gommage = null, glisse = null, stylet = false, dessinDemande = false;
     function capturer(e) { try { zone.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ } }
-    function annulerTrait() { trait = null; passe.pop(); dessiner(); }
+    function annulerTrait() { clearTimeout(trait.attente); trait = null; passe.pop(); dessiner(); }
+    zone.addEventListener('contextmenu', function (e) { e.preventDefault(); });  // l'appui long sert aux formes, pas au menu de Windows
+    // Formes comme OneNote : stylo (ou souris) gardé appuyé sans bouger → belle forme, qui suit le stylo tant qu'il est posé.
+    function surveiller(x, y) {
+      if (trait.regle || trait.t.o !== 'stylo') return;
+      if (trait.arret && Math.hypot(x - trait.arret.x, y - trait.arret.y) < 5 * ech) return;  // la main tremble : toujours à l'arrêt
+      trait.arret = { x: x, y: y, n: trait.t.p.length };
+      clearTimeout(trait.attente);
+      trait.attente = setTimeout(enForme, 600);
+    }
+    function enForme() {
+      if (!trait) return;
+      var f = formeDe(trait.t.p.slice(0, trait.arret.n));  // sans les points tremblés pendant l'arrêt
+      if (!f) return;
+      var c = [0, 1].map(function (k) { var v = f.map(function (q) { return q[k]; }), mi = Math.min.apply(null, v), ma = Math.max.apply(null, v); return { c: (mi + ma) / 2, d: (ma - mi) / 2 }; });
+      var q0 = versFeuille(trait.arret.x, trait.arret.y);
+      trait.forme = { p: f, x: c[0], y: c[1], r0: Math.max(5, Math.hypot(q0[0] - c[0].c, q0[1] - c[1].c)) };
+      trait.t.p = f; trait.t.f = 1;
+      dessiner();
+    }
+    function etirer(q) {  // droite : le bout suit le stylo. Forme fermée : elle grandit ou rétrécit autour de son centre
+      var f = trait.forme, p = f.p;
+      if (p.length === 2) trait.t.p = droiteVers(p[0], q, p[0][2]);
+      else {
+        var k = Math.hypot(q[0] - f.x.c, q[1] - f.y.c) / f.r0;
+        k = Math.max(0.1, Math.min(k, f.x.c / f.x.d, f.y.c / f.y.d));  // ne sort pas par la gauche ni par le haut
+        trait.t.p = p.map(function (s) { return [r1(f.x.c + (s[0] - f.x.c) * k), r1(f.y.c + (s[1] - f.y.c) * k), s[2]]; });
+      }
+      trait.t.p.forEach(function (s) { agrandir(s); });
+      bientot();
+    }
+    // Près du bas ou du bord droit : la feuille grandit.
+    function agrandir(q) {
+      var h = q[1] > doc.h - 250, l = q[0] > doc.l - 200;
+      if (h) doc.h = Math.ceil(q[1] + 700);
+      if (l) doc.l = Math.ceil(q[0] + 500);
+      if (h || l) majEspace();
+    }
     zone.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button')) return;
       var r = defile.getBoundingClientRect();
-      if (e.clientX - r.left > defile.clientWidth || e.clientY - r.top > defile.clientHeight) return;  // barres de défilement
+      if ((e.clientX - r.left) / ech > defile.clientWidth || (e.clientY - r.top) / ech > defile.clientHeight) return;  // barres de défilement
       if (e.pointerType === 'pen') { stylet = true; glisse = null; }
       if (e.target.closest('.regle') && e.pointerType !== 'pen') return;
       var deuxDoigts = e.pointerType === 'touch' && trait && trait.type === 'touch';
@@ -5225,7 +5267,8 @@
       ajouterPoints(e);
     });
     function ajouterPoints(e) {
-      var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [], p = trait.t.p, grandit = false;
+      if (trait.forme) return etirer(versFeuille(e.clientX, e.clientY));
+      var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [], p = trait.t.p;
       if (!evs.length) evs = [e];
       evs.forEach(function (ev) {
         var x = ev.clientX, y = ev.clientY;
@@ -5233,16 +5276,14 @@
         var pt = versFeuille(x, y), d = p[p.length - 1];
         if (d && Math.abs(d[0] - pt[0]) + Math.abs(d[1] - pt[1]) < .6) return;  // trop proche du précédent : inutile
         p.push([pt[0], pt[1], ev.pointerType === 'pen' && ev.pressure > 0 ? Math.round(ev.pressure * 100) / 100 : .5]);
-        // près du bas ou du bord droit : la feuille grandit
-        if (pt[1] > doc.h - 250) { doc.h = Math.ceil(pt[1] + 700); grandit = true; }
-        if (pt[0] > doc.l - 200) { doc.l = Math.ceil(pt[0] + 500); grandit = true; }
+        agrandir(pt);
       });
-      if (grandit) majEspace();
+      surveiller(e.clientX, e.clientY);
       if (dessinDemande) return;
       dessinDemande = true;
       requestAnimationFrame(function () {
         dessinDemande = false;
-        if (!trait) return;
+        if (!trait || trait.forme) return;
         if (trait.t.o === 'surligneur') dessiner();
         else {
           ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -defile.scrollLeft * dpr, -defile.scrollTop * dpr);
@@ -5265,7 +5306,7 @@
       dessiner(); modifie();
     }
     zone.addEventListener('pointermove', function (e) {
-      if (glisse && e.pointerId === glisse.id) { defile.scrollTop = glisse.haut - (e.clientY - glisse.y); defile.scrollLeft = glisse.gauche - (e.clientX - glisse.x); return; }
+      if (glisse && e.pointerId === glisse.id) { defile.scrollTop = glisse.haut - (e.clientY - glisse.y) / ech; defile.scrollLeft = glisse.gauche - (e.clientX - glisse.x) / ech; return; }
       if (gommage && e.pointerId === gommage.id) return gommer(e);
       if (trait && e.pointerId === trait.id) ajouterPoints(e);
     });
@@ -5274,11 +5315,10 @@
       if (gommage && e.pointerId === gommage.id) { if (!gommage.touche) passe.pop(); gommage = null; return; }
       if (!trait || e.pointerId !== trait.id) return;
       if (e.type === 'pointercancel' && trait.type === 'touch') return annulerTrait();  // geste du système ou paume
-      var t = trait.t, droit = trait.regle;
+      clearTimeout(trait.attente);
+      var t = trait.t;
       trait = null;
       if (!t.p.length) { passe.pop(); return dessiner(); }
-      var f = formes && !droit && t.o === 'stylo' ? formeDe(t.p) : null;
-      if (f) { t.p = f; t.f = 1; }
       doc.traits.push(t);
       modifie();
       dessiner();
@@ -5367,6 +5407,7 @@
       window.removeEventListener('hashchange', quitter); window.removeEventListener('beforeunload', enregistrer);
       document.removeEventListener('keydown', clavier); document.removeEventListener('visibilitychange', cache);
       document.removeEventListener('fullscreenchange', sortiePleinEcran);
+      if (trait) clearTimeout(trait.attente);
       ro.disconnect(); refNote = null;
       return enregistrer();
     }
