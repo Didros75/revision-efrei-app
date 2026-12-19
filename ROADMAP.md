@@ -93,7 +93,8 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ V1.1 : une seule feuille sans fin (grandit en bas et à droite ; anciennes notes en pages converties), rien à droite au départ (bouton pour ajouter 1 puis 2 cours), formes comme OneNote (stylo gardé appuyé 0,6 s : droite, ovale ou rectangle, qu'on agrandit tant qu'il est posé), plein écran, fenêtre « Nouvelle note » (nom, matière, chapitre ou nouveau chapitre) et icône cahier en haut.
 - ✅ V1.2 : captures collées (appui simple au doigt ou clic droit → Coller, Ctrl+V), rangées dans `Mes cours/_images-notes` ; sélection (appui sur une image, ou lasso) : déplacer, agrandir par le coin, copier (aussi vers une autre note), supprimer. Ovales reconnus plus largement.
 - ✅ V1.3 : « Demander à l'IA » sur une sélection : expliquer, corriger, schéma, indice, résoudre, exercice semblable, mettre au propre, question libre. La réponse est posée sous la zone, sinon à droite, sinon plus bas (une image, comme une capture).
-- V2 : tableaux, graphiques, images à annoter.
+- ✅ V1.4 : tableaux (grille 8 × 8 au départ ; + et − à droite et en bas, tirer une colonne, une ligne ou le coin, insérer ou supprimer au milieu, 1re ligne colorée ; l'écriture suit sa case) et graphiques (bornes, pas avec 50 graduations au plus, π, quadrillage, même échelle, équations y = f(x), x² + y² = 9, x = 2, points A(1 ; 2)). Rangés dans `images` de la note (`tab`, `plan`).
+- V2 : texte au clavier dans les cases.
 - V3 : transcription, recherche.
 - À vérifier par Melvin sur sa tablette : latence et pression du stylet, paume, règle au doigt.
 

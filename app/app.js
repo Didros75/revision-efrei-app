@@ -4754,6 +4754,8 @@
     surligneur: '<path d="M4 20h7"/><path d="M8 16l-2-2 9-9 4 4-9 9z"/><path d="M6 14l-2 4 4-2"/>',
     gomme: '<path d="M9 20h11"/><path d="M5 15l9-9 5 5-8 8H8z"/><path d="M9 11l5 5"/>',
     selection: '<rect x="4" y="4" width="13" height="13" rx="2" stroke-dasharray="3 3"/><path d="M12 12l9 3.5-4 1.5-1.5 4z" fill="currentColor"/>',
+    tableau: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 4v16"/>',
+    graphique: '<path d="M4 3v17h17"/><path d="M7 16c3-1 4-9 7-9 2 0 2 4 6 4"/>',
     regle: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
     page: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>',
     annuler: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
@@ -4838,7 +4840,251 @@
     boites.set(t, b);
     return b;
   }
-  function boiteDe(x) { return x.img ? [x.x, x.y, x.x + x.l, x.y + x.h] : boite(x); }  // un trait ou une image
+  function boiteDe(x) { return x.p ? boite(x) : [x.x, x.y, x.x + x.l, x.y + x.h]; }  // un trait, ou une image, un tableau, un graphique
+  // ---------- blocs d'une note : tableaux { tab: { c: largeurs, l: hauteurs, t: ligne de titre } } et graphiques { plan: … }. Rangés avec les images (doc.images) ;
+  // jamais modifiés, toujours remplacés par un neuf : « Annuler » et le cache des courbes s'appuient dessus. ----------
+  // <calculs-note> (testé par tests/test_note_js.py)
+  function cumul(l, n) { for (var s = 0, k = 0; k < n; k++) s += l[k]; return s; }
+  function rang(l, v) { for (var k = 0; k < l.length - 1 && v >= l[k]; k++) v -= l[k]; return k; }  // la case où tombe v
+  function leTableau(x, y, c, l, t) { return { tab: { c: c, l: l, t: t }, x: x, y: y, l: r1(cumul(c, c.length)), h: r1(cumul(l, l.length)) }; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  // L'écriture suit sa case : un trait du tableau av, à sa place dans le tableau ap. mc, ml : nouveau rang de chaque colonne, ligne (-1 : enlevée). null : le trait part avec sa case.
+  function encreTableau(av, ap, t, b, mc, ml) {
+    var i = rang(av.tab.c, (b[0] + b[2]) / 2 - av.x), j = rang(av.tab.l, (b[1] + b[3]) / 2 - av.y), ni = mc ? mc(i) : i, nj = ml ? ml(j) : j;
+    if (ni < 0 || nj < 0) return null;
+    var dx = ap.x + cumul(ap.tab.c, ni) - av.x - cumul(av.tab.c, i), dy = ap.y + cumul(ap.tab.l, nj) - av.y - cumul(av.tab.l, j);
+    return dx || dy ? Object.assign({}, t, { p: t.p.map(function (q) { return [r1(q[0] + dx), r1(q[1] + dy), q[2]]; }) }) : t;
+  }
+  // Ce qu'on écrit à la main → ce que comprend compiler() : 0,5  x²  √2  π  2×x  |x|  xy
+  function exprPropre(t) {
+    return String(t).toLowerCase().replace(/\s+/g, '').replace(/(\d),(\d)/g, '$1.$2').replace(/²/g, '^2').replace(/³/g, '^3').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-')
+      .replace(/π/g, 'pi').replace(/√(\d+(?:\.\d+)?|x)/g, 'sqrt($1)').replace(/√/g, 'sqrt').replace(/\|([^|]+)\|/g, 'abs($1)').replace(/xy/g, 'x*y').replace(/x(?=(?:sin|cos|tan|ln|log|exp|sqrt|abs)\(|e\^)/g, 'x*');
+  }
+  function nombreNote(t) {  // borne ou pas : « 10 », « 0,5 », « 2π »
+    var e = exprPropre(t);
+    if (/x(?!p)/.test(e)) throw new Error('un nombre est attendu');
+    var v = compiler(e)(0);
+    if (!isFinite(v)) throw new Error('un nombre est attendu');
+    return v;
+  }
+  // « y = 2x + 1 », « f(x) = x² », « x² » → { f } ; « x² + y² = 4 », « x = 2 » → { imp } (nul sur la courbe) ; « A(1 ; 2) » → { pt, nom }
+  function lireEquation(t) {
+    var m = /^\s*([A-Za-z]\w?)?\s*\(([^()]*)\)\s*$/.exec(t), s = m && (m[2].indexOf(';') >= 0 ? ';' : ',');
+    if (m && m[2].split(s).length === 2) return { pt: m[2].split(s).map(nombreNote), nom: m[1] || '' };
+    var brut = exprPropre(t), e = brut.replace(/^(y|[a-z]\(x\))=/, ''), c = brut.split('='), P = { y: 0 };
+    if (!/[=y]/.test(e)) return { f: compiler(e) };
+    if (c.length !== 2) throw new Error('il faut un seul « = »');
+    var a = compiler(c[0], P), b = compiler(c[1], P);
+    return { imp: function (x, y) { P.y = y; return a(x) - b(x); } };
+  }
+  var CASE_MIN = 16;  // largeur ou hauteur minimale d'une case
+  var MAX_GRAD = 50;  // graduations par axe
+  function pasJoli(v) { var d = Math.pow(10, Math.floor(Math.log10(v))), m = v / d; return +((m <= 1.0001 ? 1 : m <= 2.0001 ? 2 : m <= 5.0001 ? 5 : 10) * d).toPrecision(6); }
+  // [début, fin, pas] écrits → [x0, x1, pas, en π] ; pas vide : choisi tout seul
+  function lireAxe(nom, de, a, pas) {
+    var v;
+    try { v = [nombreNote(de), nombreNote(a)]; v.push(String(pas).trim() ? nombreNote(pas) : pasJoli((v[1] - v[0]) / 10 || 1)); }
+    catch (e) { throw new Error('Axe ' + nom + ' : un nombre est illisible.'); }
+    if (!(v[1] > v[0])) throw new Error('Axe ' + nom + ' : la fin doit être plus grande que le début.');
+    if (!(v[2] > 0)) throw new Error('Axe ' + nom + ' : le pas doit être plus grand que 0.');
+    if ((v[1] - v[0]) / v[2] > MAX_GRAD + 1e-9) {
+      var err = new Error('Axe ' + nom + ' : trop de graduations (' + Math.floor((v[1] - v[0]) / v[2]).toLocaleString('fr-FR') + ', maximum ' + MAX_GRAD + ').');
+      err.pas = pasJoli((v[1] - v[0]) / MAX_GRAD);
+      throw err;
+    }
+    return v.concat(/π|pi/i.test('' + de + a + pas) ? 1 : 0);
+  }
+  function graduation(v, pi) {  // 0,5 ; −3 ; 3π/2
+    if (Math.abs(v) < 1e-12) return '0';
+    if (pi) for (var k = 0, D = [1, 2, 3, 4, 6, 8, 12]; k < D.length; k++) {
+      var n = v / Math.PI * D[k];
+      if (Math.abs(n - Math.round(n)) < 1e-6) { n = Math.round(n); return (n === 1 ? '' : n === -1 ? '−' : String(n).replace('-', '−')) + 'π' + (D[k] > 1 ? '/' + D[k] : ''); }
+    }
+    return String(+v.toPrecision(10)).replace('-', '−').replace('.', ',');
+  }
+  // Courbe F(x, y) = 0 : petits segments là où F change de signe (grille nx × ny). [[x, y, x, y], …]
+  function segmentsCourbe(F, ax, ay, nx, ny) {
+    var l = [], avant = null, dx = (ax[1] - ax[0]) / nx, dy = (ay[1] - ay[0]) / ny;
+    function coupe(x1, y1, a, x2, y2, b) {
+      if (!isFinite(a) || !isFinite(b) || a > 0 === b > 0) return null;
+      var u = a / (a - b), x = x1 + (x2 - x1) * u, y = y1 + (y2 - y1) * u;
+      a = Math.abs(a); b = Math.abs(b);
+      return Math.abs(F(x, y)) <= Math.min(a, b) + 1e-9 * Math.max(a, b) ? [x, y] : null;  // changement de signe par l'infini (1/x) : pas la courbe
+    }
+    for (var j = 0; j <= ny; j++) {
+      var ligne = [], y = ay[0] + j * dy;
+      for (var i = 0; i <= nx; i++) ligne.push(F(ax[0] + i * dx, y));
+      if (avant) for (i = 0; i < nx; i++) {
+        var x = ax[0] + i * dx, p = [coupe(x, y - dy, avant[i], x + dx, y - dy, avant[i + 1]), coupe(x + dx, y - dy, avant[i + 1], x + dx, y, ligne[i + 1]), coupe(x + dx, y, ligne[i + 1], x, y, ligne[i]), coupe(x, y, ligne[i], x, y - dy, avant[i])].filter(Boolean);
+        for (var k = 0; k + 1 < p.length; k += 2) l.push(p[k].concat(p[k + 1]));
+      }
+      avant = ligne;
+    }
+    return l;
+  }
+  // Relu dans le fichier de la note : une image, un tableau ou un graphique complet (sinon il est laissé de côté, la note s'ouvre quand même).
+  function objetValide(x) {
+    function nb(l) { return Array.isArray(l) && l.length > 0 && l.every(function (v) { return typeof v === 'number' && isFinite(v); }); }
+    function axe(a) { return nb(a) && a.length === 4 && a[1] > a[0] && a[2] > 0 && (a[1] - a[0]) / a[2] <= MAX_GRAD + 1; }
+    if (!x || !nb([x.x, x.y, x.l, x.h])) return false;
+    if (x.tab) return nb(x.tab.c) && nb(x.tab.l);
+    if (x.plan) return axe(x.plan.x) && axe(x.plan.y) && Array.isArray(x.plan.eq) && x.plan.eq.every(function (q) { return q && typeof q.t === 'string'; });
+    return /^[0-9a-f]{40}\.png$/.test(x.img);
+  }
+  // </calculs-note>
+  function dessinerTableau(ctx, x, papier) {
+    var t = x.tab, sombre = papier === 'sombre', k, v;
+    ctx.fillStyle = NOTE_PAPIERS[papier] || '#ffffff'; ctx.fillRect(x.x, x.y, x.l, x.h);
+    if (t.t) { ctx.fillStyle = sombre ? '#34415a' : '#dfe9f8'; ctx.fillRect(x.x, x.y, x.l, t.l[0]); }
+    ctx.strokeStyle = sombre ? '#93a0b8' : '#5d6b82'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (k = 0; k <= t.c.length; k++) { v = x.x + cumul(t.c, k); ctx.moveTo(v, x.y); ctx.lineTo(v, x.y + x.h); }
+    for (k = 0; k <= t.l.length; k++) { v = x.y + cumul(t.l, k); ctx.moveTo(x.x, v); ctx.lineTo(x.x + x.l, v); }
+    ctx.stroke();
+  }
+  // Graphique : plan = { x: [début, fin, pas, en π], y: […], g: quadrillage, n: nombres, o: même échelle, e: équations écrites, eq: [{ t: texte, c: couleur }] }
+  function bordPlan(p) { return p.n ? 26 : 14; }
+  function hauteurPlan(p, l) { var m = 2 * bordPlan(p); return Math.round((l - m) * (p.y[1] - p.y[0]) / (p.x[1] - p.x[0]) + m); }
+  var courbes = new WeakMap();  // calculées une fois par graphique
+  function courbesDe(x) {
+    var r = courbes.get(x), p = x.plan, M = bordPlan(p), L = x.l - 2 * M, H = x.h - 2 * M, ax = p.x, ay = p.y;
+    if (r) return r;
+    function X(v) { return M + (v - ax[0]) / (ax[1] - ax[0]) * L; }
+    function Y(v) { var e = (ay[1] - ay[0]) * 5; return M + (ay[1] - Math.max(ay[0] - e, Math.min(ay[1] + e, v))) / (ay[1] - ay[0]) * H; }
+    r = p.eq.map(function (q) {
+      var c = { c: q.c, t: q.t.trim(), trace: new Path2D() }, e, n, k, avant = null;
+      try { e = lireEquation(q.t); } catch (x2) { return c; }
+      if (e.pt) { c.pt = [X(e.pt[0]), M + (ay[1] - e.pt[1]) / (ay[1] - ay[0]) * H]; c.nom = e.nom; c.hors = e.pt[0] < ax[0] || e.pt[0] > ax[1] || e.pt[1] < ay[0] || e.pt[1] > ay[1]; return c; }
+      if (e.imp) {
+        segmentsCourbe(e.imp, ax, ay, Math.min(240, Math.ceil(L / 3)), Math.min(240, Math.ceil(H / 3))).forEach(function (s) { c.trace.moveTo(X(s[0]), Y(s[1])); c.trace.lineTo(X(s[2]), Y(s[3])); });
+        return c;
+      }
+      for (n = Math.min(2000, Math.ceil(L * 2)), k = 0; k <= n; k++) {
+        var vx = ax[0] + (ax[1] - ax[0]) * k / n, vy = e.f(vx);
+        if (!isFinite(vy)) { avant = null; continue; }
+        var saut = avant !== null && (avant > ay[1] && vy < ay[0] || avant < ay[0] && vy > ay[1]);
+        if (saut) { var mi = e.f(vx - (ax[1] - ax[0]) / n / 2); saut = !(mi > Math.min(avant, vy) && mi < Math.max(avant, vy)); }  // asymptote (tan) : on lève le crayon
+        c.trace[avant === null || saut ? 'moveTo' : 'lineTo'](X(vx), Y(vy));
+        avant = vy;
+      }
+      return c;
+    });
+    courbes.set(x, r);
+    return r;
+  }
+  function dessinerPlan(ctx, x, papier) {
+    var p = x.plan, M = bordPlan(p), L = x.l - 2 * M, H = x.h - 2 * M, ax = p.x, ay = p.y, sombre = papier === 'sombre', encre = sombre ? '#e8ebf0' : '#1d1d1f', fond = NOTE_PAPIERS[papier] || '#ffffff';
+    function X(v) { return M + (v - ax[0]) / (ax[1] - ax[0]) * L; }
+    function Y(v) { return M + (ay[1] - v) / (ay[1] - ay[0]) * H; }
+    function valeurs(a) { for (var l = [], k = Math.ceil(a[0] / a[2] - 1e-9); k * a[2] <= a[1] + a[2] * 1e-9; k++) l.push(k * a[2]); return l; }
+    var vx = valeurs(ax), vy = valeurs(ay), x0 = X(Math.max(ax[0], Math.min(ax[1], 0))), y0 = Y(Math.max(ay[0], Math.min(ay[1], 0)));  // 0 hors des bornes : l'axe passe au bord
+    ctx.save();
+    ctx.translate(x.x, x.y);
+    ctx.fillStyle = fond; ctx.fillRect(0, 0, x.l, x.h);
+    ctx.lineCap = 'butt';
+    if (p.g) {
+      ctx.strokeStyle = sombre ? '#3d4657' : '#d3deee'; ctx.lineWidth = .8; ctx.beginPath();
+      vx.forEach(function (v) { ctx.moveTo(X(v), M); ctx.lineTo(X(v), M + H); });
+      vy.forEach(function (v) { ctx.moveTo(M, Y(v)); ctx.lineTo(M + L, Y(v)); });
+      ctx.stroke();
+    }
+    ctx.strokeStyle = ctx.fillStyle = encre; ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.moveTo(M, y0); ctx.lineTo(M + L + 9, y0); ctx.moveTo(x0, M + H); ctx.lineTo(x0, M - 9);
+    vx.forEach(function (v) { ctx.moveTo(X(v), y0 - 3); ctx.lineTo(X(v), y0 + 3); });
+    vy.forEach(function (v) { ctx.moveTo(x0 - 3, Y(v)); ctx.lineTo(x0 + 3, Y(v)); });
+    ctx.stroke(); ctx.beginPath();
+    ctx.moveTo(M + L + 13, y0); ctx.lineTo(M + L + 6, y0 - 4); ctx.lineTo(M + L + 6, y0 + 4); ctx.moveTo(x0, M - 13); ctx.lineTo(x0 - 4, M - 6); ctx.lineTo(x0 + 4, M - 6); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.rect(M, M, L, H); ctx.clip();
+    ctx.lineWidth = 2; ctx.lineJoin = ctx.lineCap = 'round';
+    var cs = courbesDe(x);
+    cs.forEach(function (c) { if (!c.pt) { ctx.strokeStyle = c.c; ctx.stroke(c.trace); } });
+    ctx.restore();
+    ctx.font = '12px "Segoe UI", system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    function texte(t, tx, ty, al, c) {  // un liseré couleur papier : lisible par-dessus les courbes
+      ctx.textAlign = al; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = fond; ctx.strokeText(t, tx, ty);
+      ctx.fillStyle = c || encre; ctx.fillText(t, tx, ty);
+    }
+    if (p.n) {
+      var noms = vx.map(function (v) { return graduation(v, ax[3]); }), large = Math.max.apply(null, noms.map(function (t) { return ctx.measureText(t).width; }).concat(1)) + 8;
+      var sautX = Math.ceil(large / (ax[2] / (ax[1] - ax[0]) * L)), sautY = Math.ceil(15 / (ay[2] / (ay[1] - ay[0]) * H)), croix = ax[0] <= 0 && ax[1] >= 0 && ay[0] <= 0 && ay[1] >= 0;  // un nombre sur n quand c'est serré, 0 toujours gardé
+      vx.forEach(function (v, k) { if (Math.round(v / ax[2]) % sautX === 0 && !(croix && Math.abs(v) < ax[2] / 2)) texte(noms[k], X(v), y0 + 12, 'center'); });
+      vy.forEach(function (v) { if (Math.round(v / ay[2]) % sautY === 0 && !(croix && Math.abs(v) < ay[2] / 2)) texte(graduation(v, ay[3]), x0 < 40 ? x0 + (x0 - 6 < ctx.measureText(graduation(v, ay[3])).width ? 6 : -6) : x0 - 6, Y(v), x0 < 40 && x0 - 6 < ctx.measureText(graduation(v, ay[3])).width ? 'left' : 'right'); });
+      if (croix) texte('0', x0 - 5, y0 + 12, 'right');
+    }
+    texte('x', M + L + 8, y0 - 12, 'center'); texte('y', x0 + 13, M - 7, 'center');
+    cs.forEach(function (c) {
+      if (!c.pt || c.hors) return;
+      ctx.fillStyle = c.c; ctx.beginPath(); ctx.arc(c.pt[0], c.pt[1], 4, 0, 7); ctx.fill();
+      if (c.nom) texte(c.nom, c.pt[0] + 8, c.pt[1] - 10, 'left', c.c);
+    });
+    if (p.e) cs.filter(function (c) { return !c.pt && c.t; }).forEach(function (c, k) {
+      var t = /=/.test(c.t) ? c.t : 'y = ' + c.t, w = ctx.measureText(t).width;
+      ctx.globalAlpha = .85; ctx.fillStyle = fond; ctx.fillRect(M + L - w - 8, M + 1 + k * 17, w + 8, 17); ctx.globalAlpha = 1;
+      texte(t, M + L - 4, M + 9 + k * 17, 'right', c.c);
+    });
+    ctx.restore();
+  }
+  // Fenêtre « Graphique » : bornes, pas, équations, avec un aperçu. fin(plan) à la validation. p : le graphique à modifier, ou null.
+  function dialogueGraphique(p, papier, fin) {
+    var corps = document.getElementById('ajout-corps'), neuf = !p, bon = null;
+    p = p || { x: [-5, 5, 1, 0], y: [-5, 5, 1, 0], g: true, n: true, o: false, e: true, eq: [] };
+    var MODELES = [['0 à 1', ['0', '1', '0,1', '0', '1', '0,1']], ['0 à 10', ['0', '10', '1', '0', '10', '1']], ['−5 à 5', ['−5', '5', '1', '−5', '5', '1']], ['−10 à 10', ['−10', '10', '1', '−10', '10', '1']], ['Trigo (π)', ['−2π', '2π', 'π/2', '−2', '2', '0,5']]];
+    function axe(a, v) {
+      return '<div class="gr-axe"><strong>' + a + '</strong>' + [['de', 'Début'], ['à', 'Fin'], ['pas', 'Pas']].map(function (c, k) {
+        return '<label>' + c[0] + ' <input id="gr-' + a + k + '" maxlength="20" value="' + esc(graduation(v[k], v[3])) + '" aria-label="' + c[1] + ' de l’axe ' + a + '"' + (k === 2 ? ' placeholder="auto"' : '') + '></label>';
+      }).join('') + '</div>';
+    }
+    function ligne(q) {
+      return '<div class="gr-eq"><input type="color" value="' + esc(q.c) + '" aria-label="Couleur de la courbe"><input class="gr-t" maxlength="120" value="' + esc(q.t) + '" placeholder="y = 2x + 1" aria-label="Équation"><button type="button" class="icone" title="Enlever" aria-label="Enlever cette équation">✕</button><span class="erreur"></span></div>';
+    }
+    function couleur(k) { return COUL_COURBES[k % COUL_COURBES.length]; }
+    function case_(id, nom, oui) { return '<label class="case"><input type="checkbox" id="gr-' + id + '"' + (oui ? ' checked' : '') + '> ' + nom + '</label>'; }
+    document.querySelector('#fenetre-ajout h2').textContent = neuf ? 'Nouveau graphique' : 'Modifier le graphique';
+    corps.innerHTML = '<div class="formulaire gr"><div><div class="note-choix">' + MODELES.map(function (x, k) { return '<button type="button" data-modele="' + k + '">' + x[0] + '</button>'; }).join('') + '</div>' +
+      axe('x', p.x) + axe('y', p.y) + '<p class="erreur" id="gr-erreur" aria-live="polite"></p>' +
+      '<div class="gr-cases">' + case_('g', 'Quadrillage', p.g) + case_('n', 'Nombres sur les axes', p.n) + case_('o', 'Même échelle sur x et y', p.o) + case_('e', 'Écrire les équations', p.e) + '</div>' +
+      '<div class="etiquette">Équations et points</div><div id="gr-eqs">' + p.eq.concat(neuf ? [{ t: '', c: couleur(0) }] : []).map(ligne).join('') + '</div>' +
+      '<button type="button" class="bouton second petit" id="gr-plus">+ Ajouter une équation</button><p class="info">Exemples : y = x² − 1 · sin(x) · x = 2 · x² + y² = 9 · A(1 ; 2)</p></div>' +
+      '<div class="gr-droite"><canvas id="gr-apercu" aria-label="Aperçu du graphique"></canvas><div class="boutons"><button class="bouton" id="gr-ok">' + (neuf ? 'Mettre dans la note' : 'Enregistrer') + '</button></div></div></div>';
+    var eqs = document.getElementById('gr-eqs'), err = document.getElementById('gr-erreur'), ok = document.getElementById('gr-ok');
+    function v(id) { return document.getElementById('gr-' + id); }
+    function relire() {
+      var q = { g: v('g').checked, n: v('n').checked, o: v('o').checked, e: v('e').checked, eq: [] }, juste = true;
+      err.textContent = '';
+      eqs.querySelectorAll('.gr-eq').forEach(function (d) {
+        var t = d.querySelector('.gr-t').value.trim(), m = '';
+        if (t) try { lireEquation(t); q.eq.push({ t: t, c: d.querySelector('[type=color]').value }); } catch (e) { m = 'Équation pas comprise : ' + e.message; juste = false; }
+        d.querySelector('.erreur').textContent = m;
+      });
+      ['x', 'y'].forEach(function (a) {
+        try { q[a] = lireAxe(a, v(a + 0).value, v(a + 1).value, v(a + 2).value); }
+        catch (e) {
+          juste = false; err.textContent = e.message + ' ';
+          if (e.pas) { var b = document.createElement('button'); b.type = 'button'; b.className = 'bouton second petit'; b.textContent = 'Mettre un pas de ' + graduation(e.pas); b.onclick = function () { v(a + 2).value = graduation(e.pas); relire(); }; err.appendChild(b); }
+        }
+      });
+      var cv = v('apercu'), h = 260;
+      if (q.x && q.y) {
+        if (q.o) { h = hauteurPlan(q, 400); if (h < 70 || h > 1600) { juste = false; h = 260; err.textContent = 'Même échelle impossible avec ces bornes : un axe est beaucoup plus long que l’autre.'; } }
+        var k = window.devicePixelRatio || 1, c = cv.getContext('2d');
+        cv.width = 400 * k; cv.height = h * k; cv.style.aspectRatio = '400 / ' + h;
+        c.setTransform(k, 0, 0, k, 0, 0);
+        dessinerPlan(c, { plan: q, x: 0, y: 0, l: 400, h: h }, papier);
+      }
+      bon = juste ? q : null; ok.disabled = !juste;
+    }
+    corps.firstChild.oninput = relire;
+    corps.firstChild.onclick = function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.modele) { MODELES[b.dataset.modele][1].forEach(function (t, k) { v((k < 3 ? 'x' : 'y') + k % 3).value = t; }); relire(); }
+      else if (b.id === 'gr-plus') { eqs.insertAdjacentHTML('beforeend', ligne({ t: '', c: couleur(eqs.children.length) })); eqs.lastElementChild.querySelector('.gr-t').focus(); }
+      else if (b.parentNode.className === 'gr-eq') { b.parentNode.remove(); relire(); }
+      else if (b === ok && bon) { fenetreAjout.close(); fin(bon); }
+    };
+    corps.firstChild.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); if (e.target.className === 'gr-t' && e.target.value.trim()) v('plus').click(); } };
+    relire();
+    fenetreAjout.showModal();
+  }
   // Images d'abord, traits par-dessus (on écrit sur une capture). image(nom) : l'image chargée. sel.d : ce qui est en train d'être déplacé.
   function dessinerZone(ctx, doc, x0, y0, x1, y1, image, sel, enCours) {
     dessinerFond(ctx, doc.fond, x0, y0, x1, y1);
@@ -4849,6 +5095,8 @@
     }
     doc.images.forEach(function (im) {
       poser(im, function () {
+        if (im.tab) return dessinerTableau(ctx, im, (doc.fond || {}).couleur);
+        if (im.plan) return dessinerPlan(ctx, im, (doc.fond || {}).couleur);
         var i = image(im.img);
         if (i.naturalWidth) ctx.drawImage(i, im.x, im.y, im.l, im.h);
         else { ctx.fillStyle = 'rgba(128, 136, 150, .25)'; ctx.fillRect(im.x, im.y, im.l, im.h); }  // pas encore chargée, ou fichier disparu
@@ -4861,7 +5109,6 @@
     var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l)) : 0;
     return Math.hypot(q[0] - a[0] - u * dx, q[1] - a[1] - u * dy);
   }
-  function r1(v) { return Math.round(v * 10) / 10; }
   // Droite de a vers b, calée à l'horizontale, la verticale ou 45° si elle en est à moins de 5°. a ne bouge pas.
   function droiteVers(a, b, pr) {
     var ang = Math.atan2(b[1] - a[1], b[0] - a[0]), cal = Math.round(ang / (Math.PI / 4)) * Math.PI / 4;
@@ -4999,7 +5246,7 @@
       return !objets.some(function (o) {
         var c = boiteDe(o);
         if (c[2] <= x || c[0] >= x + l || c[3] <= y || c[1] >= y + h) return false;
-        return o.img || o.f || o.p.some(function (q) { return q[0] > x && q[0] < x + l && q[1] > y && q[1] < y + h; });
+        return !o.p || o.f || o.p.some(function (q) { return q[0] > x && q[0] < x + l && q[1] > y && q[1] < y + h; });
       });
     }
     var x = Math.max(8, b[0]), y = b[3] + 16;
@@ -5112,7 +5359,7 @@
     doc = noteSansPages(doc);
     doc.version = 2;
     doc.traits = Array.isArray(doc.traits) ? doc.traits.filter(function (t) { return t && Array.isArray(t.p); }) : [];
-    doc.images = Array.isArray(doc.images) ? doc.images.filter(function (x) { return x && /^[0-9a-f]{40}\.png$/.test(x.img); }) : [];
+    doc.images = Array.isArray(doc.images) ? doc.images.filter(objetValide) : [];
     doc.l = Math.max(NOTE_L, +doc.l || 0); doc.h = Math.max(NOTE_H, +doc.h || 0);
     doc.fond = doc.fond || lire('note-fond', null) || { type: 'lignes', couleur: 'blanc', ecart: 'moyen', marge: true };
     var o = lire('note-outils', null) || {};
@@ -5138,13 +5385,17 @@
         '<span class="note-sep"></span><span class="note-couleurs"></span><span class="note-tailles"></span><span class="note-sep"></span>' +
         bouton('n-regle', noteIc('regle'), 'Règle (tire-la au doigt ou à la souris, rond au bout : tourner)') +
         '<details class="note-menu"><summary class="outil" title="Type de page" aria-label="Type de page">' + noteIc('page') + '</summary><div class="note-pop" id="n-page"></div></details>' +
+        '<details class="note-menu"><summary class="outil" title="Ajouter un tableau" aria-label="Ajouter un tableau">' + noteIc('tableau') + '</summary><div class="note-pop note-grille" id="n-tableau"></div></details>' +
+        bouton('n-graphique', noteIc('graphique'), 'Ajouter un graphique') +
         bouton('n-annuler', noteIc('annuler'), 'Annuler (Ctrl+Z)') + bouton('n-retablir', noteIc('retablir'), 'Rétablir (Ctrl+Y)') +
         '<span class="note-sep"></span>' + bouton('n-moins', '−', 'Dézoomer') + bouton('n-plus', '+', 'Zoomer') +
         bouton('n-cours', noteIc('cours'), 'Ajouter un cours ou un exercice à côté') + bouton('n-plein', noteIc('plein'), 'Plein écran') +
         '<span class="note-etat meta" id="n-etat" aria-live="polite">Enregistré</span>' +
         '<button class="bouton second petit" id="n-pdf" title="Enregistrer en PDF dans Mes cours">PDF</button>' +
       '</div><div class="note-zone"><canvas class="note-toile" aria-label="Feuille de la note"></canvas><div class="note-defile"><div class="note-espace"></div></div>' +
-      '<div class="regle" hidden><svg aria-hidden="true"></svg><span class="regle-angle">0°</span><button class="regle-tourner" title="Tire pour tourner la règle" aria-label="Tourner la règle"></button></div><div class="note-ctx" role="menu" hidden></div></div></div>' +
+      '<div class="regle" hidden><svg aria-hidden="true"></svg><span class="regle-angle">0°</span><button class="regle-tourner" title="Tire pour tourner la règle" aria-label="Tourner la règle"></button></div><div class="note-bords droite" hidden><button data-bord="c" data-sens="1" title="Ajouter une colonne" aria-label="Ajouter une colonne">+</button><button data-bord="c" data-sens="-1" title="Retirer la dernière colonne" aria-label="Retirer la dernière colonne">−</button></div>' +
+      '<div class="note-bords bas" hidden><button data-bord="l" data-sens="1" title="Ajouter une ligne" aria-label="Ajouter une ligne">+</button><button data-bord="l" data-sens="-1" title="Retirer la dernière ligne" aria-label="Retirer la dernière ligne">−</button></div>' +
+      '<div class="note-bords plan" hidden><button data-bord="plan">Modifier le graphique</button></div><div class="note-ctx" role="menu" hidden></div></div></div>' +
       '<div class="note-droite un-seul">' + volet(0) + '<div class="separateur sep-h" data-cle="note-part-droite" role="separator" aria-label="Changer la taille des deux documents (tirer)" title="Tire pour changer la taille"></div>' + volet(1) + '</div></div>';
     document.body.classList.add('en-scinde');
     window.scrollTo(0, 0);
@@ -5258,12 +5509,17 @@
       ecrire('note-fond', doc.fond);
       dessiner(); modifie(); menuPage();
     }
-    pop.parentElement.addEventListener('toggle', function () {
-      if (!pop.parentElement.open) return;
-      menuPage();
-      var r = pop.parentElement.getBoundingClientRect(), gr = zone.getBoundingClientRect();  // reste dans la note (sinon coupé sur le côté)
-      pop.style.left = Math.max((gr.left - r.left) / ech + 8, Math.min(0, (gr.right - r.left) / ech - 8 - pop.offsetWidth)) + 'px';
-    });
+    function menuDeroulant(pop, remplir) {
+      var d = pop.parentElement;
+      d.addEventListener('toggle', function () {
+        if (!d.open) return;
+        vue.querySelectorAll('.note-menu[open]').forEach(function (x) { if (x !== d) x.open = false; });
+        remplir();
+        var r = d.getBoundingClientRect(), gr = zone.getBoundingClientRect();  // reste dans la note (sinon coupé sur le côté)
+        pop.style.left = Math.max((gr.left - r.left) / ech + 8, Math.min(0, (gr.right - r.left) / ech - 8 - pop.offsetWidth)) + 'px';
+      });
+    }
+    menuDeroulant(pop, menuPage);
     pop.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b || b.dataset.corbeille) return;
@@ -5405,8 +5661,15 @@
       if (!chargees[f]) { chargees[f] = new Image(); chargees[f].onload = bientot; chargees[f].src = '/api/note-image?' + params + '&f=' + f; }
       return chargees[f];
     }
+    function dedans(t, x) {  // trait écrit dans ce bloc
+      var b = boite(t), cx = (b[0] + b[2]) / 2 - x.x, cy = (b[1] + b[3]) / 2 - x.y;
+      return cx >= 0 && cy >= 0 && cx <= x.l && cy <= x.h && b[2] - b[0] <= x.l + 20 && b[3] - b[1] <= x.h + 20;
+    }
     function choisir(l) {
       if (!l.length && !sel) return;
+      // Un seul tableau ou graphique (avec au plus ce qui est écrit dedans) : ses boutons et ses poignées ; l'écriture qu'il contient le suit.
+      var blocs = l.filter(function (x) { return x.tab || x.plan; }), bloc = blocs.length === 1 && l.every(function (x) { return x === blocs[0] || (x.p && dedans(x, blocs[0])); }) ? blocs[0] : null;
+      if (bloc) { sel = { objets: new Set([bloc].concat(doc.traits.filter(function (t) { return dedans(t, bloc); }))), d: null, b: boiteDe(bloc), bloc: bloc }; return bientot(); }
       sel = l.length ? { objets: new Set(l), d: null, b: l.map(boiteDe).reduce(function (a, b) { return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; }) } : null;
       bientot();
     }
@@ -5424,7 +5687,13 @@
         var d = sel.d || { x: 0, y: 0, k: 1 }, x = sel.b[0] + d.x, y = sel.b[1] + d.y, l = (sel.b[2] - sel.b[0]) * d.k, h = (sel.b[3] - sel.b[1]) * d.k;
         ctx.strokeRect(x, y, l, h);
         ctx.setLineDash([]); ctx.beginPath(); ctx.arc(x + l, y + h, 7 / zoom, 0, 7); ctx.fill();  // poignée pour agrandir
+        if (sel.bloc && sel.bloc.tab && !sel.d) {  // une prise par colonne (en haut) et par ligne (à gauche)
+          var T = sel.bloc.tab, g = 4 / zoom, k;
+          for (k = 1; k <= T.c.length; k++) ctx.fillRect(x + cumul(T.c, k) - g, y - g, 2 * g, 2 * g);
+          for (k = 1; k <= T.l.length; k++) ctx.fillRect(x - g, y + cumul(T.l, k) - g, 2 * g, 2 * g);
+        }
       }
+      placerBords();
       ctx.setLineDash([]);
     }
     function objetSous(q, traitsAussi) {  // le plus haut sous le doigt : un trait (outil Sélection seulement), sinon une image
@@ -5452,18 +5721,152 @@
       var b = sel.b, g = (e.pointerType === 'touch' ? 26 : 14) / zoom, f = 6 / zoom, coin = Math.hypot(q[0] - b[2], q[1] - b[3]) < g;
       if (!coin && (q[0] < b[0] - f || q[0] > b[2] + f || q[1] < b[1] - f || q[1] > b[3] + f)) return false;
       prise = { id: e.pointerId, coin: coin, q: q, x: e.clientX, y: e.clientY };
+      if (sel.bloc) prise.quoi = coin ? 'coin' : (prise.trait = traitSous(q, e.pointerType)) && 'trait';
       return true;
     }
+    // Trait du tableau choisi sous le pointeur : { c: rang } (bord droit d'une colonne) ou { l: rang } (bas d'une ligne).
+    function traitSous(q, type) {
+      var x = sel.bloc, r = (type === 'mouse' ? 5 : 11) / zoom, k;
+      if (!x || !x.tab || q[0] < x.x - r || q[0] > x.x + x.l + r || q[1] < x.y - r || q[1] > x.y + x.h + r) return null;
+      for (k = x.tab.c.length; k > 0; k--) if (Math.abs(q[0] - x.x - cumul(x.tab.c, k)) < r) return { c: k - 1 };
+      for (k = x.tab.l.length; k > 0; k--) if (Math.abs(q[1] - x.y - cumul(x.tab.l, k)) < r) return { l: k - 1 };
+      return null;
+    }
+    // Le bloc choisi remplacé par un neuf ; f : ce que devient chaque trait écrit dedans (null : enlevé). av : l'état de départ.
+    function remplacer(av, neuf, f) {
+      doc.images = av.images.map(function (x) { return x === av.bloc ? neuf : x; });
+      doc.traits = av.traits.map(function (t) { return av.objets.has(t) ? f(t) : t; }).filter(Boolean);
+      choisir([neuf]);
+      agrandir([neuf.x + neuf.l, neuf.y + neuf.h]);
+      bientot();
+    }
+    function depart() { return { images: doc.images, traits: doc.traits, bloc: sel.bloc, objets: sel.objets }; }
+    function refaireTableau(av, c, l, titre, mc, ml) {
+      var neuf = leTableau(av.bloc.x, av.bloc.y, c, l, titre);
+      remplacer(av, neuf, function (t) { return encreTableau(av.bloc, neuf, t, boite(t), mc, ml); });
+    }
+    function etirerBloc(q) {  // coin : tout le bloc, en largeur et en hauteur ; trait : une colonne ou une ligne
+      if (!prise.av) { instantane(); prise.av = depart(); }
+      var av = prise.av, x = av.bloc, dx = q[0] - prise.q[0], dy = q[1] - prise.q[1], T = x.tab, t = prise.trait;
+      if (x.plan) {
+        var l = Math.max(120, x.l + dx), h = Math.max(90, x.h + dy);
+        if (x.plan.o) h = hauteurPlan(x.plan, l = Math.max(120, x.l + Math.max(dx, dy * x.l / x.h)));
+        return remplacer(av, { plan: x.plan, x: x.x, y: x.y, l: r1(l), h: r1(h) }, function (s) {
+          return Object.assign({}, s, { p: s.p.map(function (p) { return [r1(x.x + (p[0] - x.x) * l / x.l), r1(x.y + (p[1] - x.y) * h / x.h), p[2]]; }) });
+        });
+      }
+      function tire(liste, k, d) { return liste.map(function (v, i) { return i === k ? r1(Math.max(CASE_MIN, v + d)) : v; }); }
+      function tout(liste, total, d) { return liste.map(function (v) { return r1(Math.max(CASE_MIN, v * Math.max(0, total + d) / total)); }); }
+      refaireTableau(av, t ? ('c' in t ? tire(T.c, t.c, dx) : T.c) : tout(T.c, x.l, dx), t ? ('l' in t ? tire(T.l, t.l, dy) : T.l) : tout(T.l, x.h, dy), T.t);
+    }
+    // Ligne (quoi « l ») ou colonne (« c ») ajoutée au rang k (sens 1) ou enlevée (sens -1), avec ce qui y est écrit.
+    function changerCases(quoi, k, sens) {
+      var av = depart(), T = av.bloc.tab, liste = T[quoi].slice();
+      if (sens > 0 ? liste.length >= (quoi === 'c' ? 30 : 100) : liste.length < 2) return;
+      if (sens > 0) liste.splice(k, 0, liste[Math.min(k, liste.length - 1)]); else liste.splice(k, 1);
+      function rangs(i) { return sens > 0 ? (i >= k ? i + 1 : i) : i === k ? -1 : i > k ? i - 1 : i; }
+      instantane();
+      refaireTableau(av, quoi === 'c' ? liste : T.c, quoi === 'l' ? liste : T.l, T.t, quoi === 'c' ? rangs : null, quoi === 'l' ? rangs : null);
+      modifie();
+    }
+    // Boutons + et − autour du tableau choisi, « Modifier » sous le graphique choisi.
+    function placerBords() {
+      var x = sel && !sel.d && sel.bloc, gx = -defile.scrollLeft, gy = -defile.scrollTop, lz = defile.clientWidth, hz = defile.clientHeight;
+      function mettre(cls, oui, px, py, l, h) {
+        var d = vue.querySelector('.note-bords.' + cls);
+        d.hidden = !oui;
+        if (oui) { d.style.left = Math.max(4, Math.min(px, lz - l - 4)) + 'px'; d.style.top = Math.max(4, Math.min(py, hz - h - 4)) + 'px'; }
+      }
+      if (x && (x.x * zoom + gx > lz || (x.x + x.l) * zoom + gx < 0 || x.y * zoom + gy > hz || (x.y + x.h) * zoom + gy < 0)) x = null;  // défilé hors de l'écran
+      mettre('droite', x && x.tab, x && (x.x + x.l) * zoom + gx + 16, x && (x.y + x.h / 2) * zoom + gy - 40, 38, 80);
+      mettre('bas', x && x.tab, x && (x.x + x.l / 2) * zoom + gx - 40, x && (x.y + x.h) * zoom + gy + 16, 80, 38);
+      mettre('plan', x && x.plan, x && x.x * zoom + gx, x && (x.y + x.h) * zoom + gy + 14, 190, 40);
+    }
+    vue.querySelectorAll('.note-bords').forEach(function (d) {
+      d.onclick = function (e) {
+        var b = e.target.closest('button'), q = b && b.dataset.bord, s = b && +b.dataset.sens;
+        if (!q || !sel || !sel.bloc || prise) return;
+        fermerMenu();
+        if (q === 'plan') modifierPlan(); else changerCases(q, sel.bloc.tab[q].length - (s > 0 ? 0 : 1), s);
+      };
+    });
+    function poserBloc(x) {  // au milieu de ce qu'on voit, ou plus bas si la place est prise
+      var vl = defile.clientWidth / zoom, vh = defile.clientHeight / zoom, gx = defile.scrollLeft / zoom, gy = defile.scrollTop / zoom;
+      var px = Math.max(8, gx + (vl - x.l) / 2), py = gy + Math.max(20, (vh - x.h) / 3), p = placeLibre(doc, [px, py, px, py - 16], x.l, x.h);
+      x.x = r1(p[0]); x.y = r1(p[1]);
+      instantane();
+      doc.images = doc.images.concat(x);
+      agrandir([x.x + x.l, x.y + x.h + 60]);
+      if (x.y + x.h + 60 > gy + vh) defile.scrollTop = (x.y - 40) * zoom;
+      if (x.x > gx + vl - 60) defile.scrollLeft = (x.x - 40) * zoom;
+      choisir([x]); modifie();
+    }
+    function modifierPlan() {
+      var av = depart(), x = av.bloc;
+      dialogueGraphique(x.plan, doc.fond.couleur, function (p) {
+        if (doc.images.indexOf(x) < 0) return;
+        av.images = doc.images; av.traits = doc.traits;
+        instantane();
+        remplacer(av, { plan: p, x: x.x, y: x.y, l: x.l, h: p.o ? hauteurPlan(p, x.l) : x.h }, function (t) { return t; });
+        modifie();
+      });
+    }
+    document.getElementById('n-graphique').onclick = function () {
+      dialogueGraphique(null, doc.fond.couleur, function (p) {
+        var l = Math.max(200, Math.min(460, defile.clientWidth / zoom - 40));
+        poserBloc({ plan: p, l: l, h: p.o ? hauteurPlan(p, l) : Math.round(l * .75) });
+      });
+    };
+    // Nouveau tableau : on montre sa taille dans une petite grille (comme dans Word).
+    var grille = document.getElementById('n-tableau'), GC = 8, GL = 8;
+    menuDeroulant(grille, function () {
+      var h = '';
+      for (var k = 0; k < GL * GC; k++) h += '<button data-k="' + k + '" aria-label="' + pluriel(k % GC + 1, 'colonne') + ', ' + pluriel(Math.floor(k / GC) + 1, 'ligne') + '"></button>';
+      grille.innerHTML = '<div class="etiquette" aria-live="polite">Colonnes × lignes</div><div class="cases">' + h + '</div>';
+    });
+    function survolGrille(e) {
+      var b = e.target.closest('[data-k]');
+      if (!b) return;
+      grille.querySelectorAll('[data-k]').forEach(function (x) { x.classList.toggle('actif', x.dataset.k % GC <= b.dataset.k % GC && Math.floor(x.dataset.k / GC) <= Math.floor(b.dataset.k / GC)); });
+      grille.firstChild.textContent = pluriel(b.dataset.k % GC + 1, 'colonne') + ' × ' + pluriel(Math.floor(b.dataset.k / GC) + 1, 'ligne');
+    }
+    grille.addEventListener('pointerover', survolGrille); grille.addEventListener('focusin', survolGrille);
+    grille.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-k]');
+      if (!b) return;
+      grille.parentElement.open = false;
+      var nc = b.dataset.k % GC + 1, nl = Math.floor(b.dataset.k / GC) + 1, l = r1(Math.max(40, Math.min(120, defile.clientWidth / zoom * .85 / nc)));
+      poserBloc(leTableau(0, 0, new Array(nc).fill(l), new Array(nl).fill(45), false));
+    });
+    function menuTableau(x, y, q) {
+      var B = sel.bloc, i = rang(B.tab.c, q[0] - B.x), j = rang(B.tab.l, q[1] - B.y);
+      var A = [['Ligne au-dessus', 'l', j, 1], ['Ligne en dessous', 'l', j + 1, 1], ['Colonne à gauche', 'c', i, 1], ['Colonne à droite', 'c', i + 1, 1], ['Supprimer cette ligne', 'l', j, -1], ['Supprimer cette colonne', 'c', i, -1]];
+      menu.innerHTML = '<div class="note-ctx-titre">Tableau</div>' + A.map(function (a, k) { return '<button role="menuitem" data-t="' + k + '">' + a[0] + '</button>'; }).join('') +
+        '<button role="menuitem" data-t="egal">Colonnes de même largeur</button><button role="menuitem" data-t="titre">' + (B.tab.t ? 'Enlever la couleur de la 1re ligne' : 'Colorer la 1re ligne (titres)') + '</button>';
+      placerMenu(x, y);
+      menu.onclick = function (ev) {
+        var k = (ev.target.dataset || {}).t, a = A[k];
+        if (!k || !sel || sel.bloc !== B) return;
+        fermerMenu();
+        if (a) return changerCases(a[1], a[2], a[3]);
+        var av = depart(), l = r1(B.l / B.tab.c.length);
+        instantane();
+        refaireTableau(av, k === 'egal' ? B.tab.c.map(function () { return l; }) : B.tab.c, B.tab.l, k === 'titre' ? !B.tab.t : B.tab.t);
+        modifie();
+      };
+    }
     function tirer(e) {
-      if (!sel.d && Math.hypot(e.clientX - prise.x, e.clientY - prise.y) < 4 * ech) return;  // simple appui
+      if (!sel.d && !prise.av && Math.hypot(e.clientX - prise.x, e.clientY - prise.y) < 4 * ech) return;  // simple appui
       var q = versFeuille(e.clientX, e.clientY), b = sel.b, l = b[2] - b[0], h = b[3] - b[1];
+      if (prise.quoi) return etirerBloc(q);
       sel.d = prise.coin ? { x: 0, y: 0, k: Math.max(0.05, Math.min(20, ((q[0] - b[0]) * l + (q[1] - b[1]) * h) / (l * l + h * h))) }
         : { x: Math.max(-b[0], q[0] - prise.q[0]), y: Math.max(-b[1], q[1] - prise.q[1]), k: 1 };
       bientot();
     }
     // Le même objet ailleurs : X et Y donnent la nouvelle place de chaque point, k la taille.
     function refait(x, X, Y, k) {
-      return x.img ? { img: x.img, x: X(x.x), y: Y(x.y), l: x.l * k, h: x.h * k }
+      if (x.tab) return leTableau(X(x.x), Y(x.y), x.tab.c.map(function (v) { return r1(v * k); }), x.tab.l.map(function (v) { return r1(v * k); }), x.tab.t);
+      return !x.p ? Object.assign({}, x, { x: X(x.x), y: Y(x.y), l: x.l * k, h: x.h * k })
         : Object.assign({}, x, { e: x.e * k, p: x.p.map(function (q) { return [X(q[0]), Y(q[1]), q[2]]; }) });
     }
     function lacher() {  // de nouveaux objets : ceux d'avant restent dans « Annuler »
@@ -5497,8 +5900,8 @@
       function Y(y) { return r1(y - c.y + q[1]); }
       var neufs = c.objets.map(function (x) { return refait(x, X, Y, 1); });
       instantane();
-      doc.images = doc.images.concat(neufs.filter(function (x) { return x.img; }));
-      doc.traits = doc.traits.concat(neufs.filter(function (x) { return !x.img; }));
+      doc.images = doc.images.concat(neufs.filter(function (x) { return !x.p; }));
+      doc.traits = doc.traits.concat(neufs.filter(function (x) { return x.p; }));
       choisir(neufs);
       agrandir([sel.b[2], sel.b[3]]);
       modifie();
@@ -5525,7 +5928,7 @@
       var choisis = sel.objets, b = [sel.b[0] - 12, sel.b[1] - 12, sel.b[2] + 12, sel.b[3] + 12], l = b[2] - b[0], h = b[3] - b[1], k = Math.min(2, 1500 / Math.max(l, h));
       function garde(x) { return choisis.has(x); }
       var part = { fond: { type: 'blanc', couleur: doc.fond.couleur }, images: doc.images.filter(garde), traits: doc.traits.filter(garde) }, cv = document.createElement('canvas');
-      return Promise.all(part.images.map(function (x) { return image(x.img).decode().catch(function () {}); })).then(function () {
+      return Promise.all(part.images.map(function (x) { return x.img && image(x.img).decode().catch(function () {}); })).then(function () {
         cv.width = Math.ceil(l * k); cv.height = Math.ceil(h * k);
         var c = cv.getContext('2d');
         c.setTransform(k, 0, 0, k, -b[0] * k, -b[1] * k);
@@ -5580,12 +5983,15 @@
     }
     function fermerMenu() { var ouvert = !menu.hidden; menu.hidden = true; return ouvert; }
     function ouvrirMenu(e, q) {
-      menu.innerHTML = (sel ? '<button role="menuitem" data-a="ia" class="ia">✦ Demander à l’IA…</button>' : '') + '<button role="menuitem" data-a="coller">Coller</button>' + (sel ? '<button role="menuitem" data-a="copier">Copier</button><button role="menuitem" data-a="supprimer">Supprimer</button>' : '');
+      menu.innerHTML = (sel ? '<button role="menuitem" data-a="ia" class="ia">✦ Demander à l’IA…</button>' : '') +
+        (sel && sel.bloc ? '<button role="menuitem" data-a="' + (sel.bloc.tab ? 'tableau">Lignes et colonnes…' : 'plan">Modifier le graphique…') + '</button>' : '') + '<button role="menuitem" data-a="coller">Coller</button>' + (sel ? '<button role="menuitem" data-a="copier">Copier</button><button role="menuitem" data-a="supprimer">Supprimer</button>' : '');
       var r = zone.getBoundingClientRect(), x = (e.clientX - r.left) / ech, y = (e.clientY - r.top) / ech;
       placerMenu(x, y);
       menu.onclick = function (ev) {
         var a = (ev.target.dataset || {}).a, ia = (ev.target.dataset || {}).ia;
         if (ia && sel) { fermerMenu(); return lancerIA(ia, ACTIONS_IA.filter(function (z) { return z[0] === ia; })[0][2]); }
+        if (a === 'tableau' && sel && sel.bloc) return menuTableau(x, y, q);
+        if (a === 'plan' && sel && sel.bloc) { fermerMenu(); return modifierPlan(); }
         if (!a) return;
         if (a === 'ia') return menuDemande(x, y);
         fermerMenu();
@@ -5680,13 +6086,21 @@
       if (glisse && e.pointerId === glisse.id) { defile.scrollTop = glisse.haut - (e.clientY - glisse.y) / ech; defile.scrollLeft = glisse.gauche - (e.clientX - glisse.x) / ech; return; }
       if (gommage && e.pointerId === gommage.id) return gommer(e);
       if (trait && e.pointerId === trait.id) ajouterPoints(e);
+      else if (e.pointerType === 'mouse') {  // curseur : ce qu'on peut tirer sur le tableau choisi
+        var t = sel && sel.bloc && traitSous(versFeuille(e.clientX, e.clientY), 'mouse');
+        defile.style.cursor = t ? ('c' in t ? 'col-resize' : 'row-resize') : '';
+      }
     });
     function finPointeur(e) {
       var a = appui && e.pointerId === appui.id && e.type === 'pointerup' && Date.now() - appui.t < 500 ? appui : null, q = versFeuille(e.clientX, e.clientY);
       if (appui && e.pointerId === appui.id) appui = null;
       if (prise && e.pointerId === prise.id) {
+        var av = prise.av;
         prise = null;
-        if (e.type === 'pointercancel') { sel.d = null; bientot(); }
+        if (av) {
+          if (e.type !== 'pointercancel') return modifie();
+          passe.pop(); doc.images = av.images; doc.traits = av.traits; choisir([av.bloc]);
+        } else if (e.type === 'pointercancel') { sel.d = null; bientot(); }
         else if (sel.d) lacher();
         else if (a && e.pointerType !== 'mouse') ouvrirMenu(e, q);  // 2e appui sur ce qui est choisi : Coller, Copier, Supprimer
         return;
@@ -5763,7 +6177,7 @@
       cv.width = 1240; cv.height = 1754;
       var c2 = cv.getContext('2d');
       sale = true;
-      Promise.all(doc.images.map(function (x) { return image(x.img).decode().catch(function () {}); })).then(function () {  // toutes les images chargées
+      Promise.all(doc.images.map(function (x) { return x.img && image(x.img).decode().catch(function () {}); })).then(function () {  // toutes les images chargées
         for (var i = 0; i < n; i++) {
           c2.setTransform(k, 0, 0, k, 0, -i * hp * k);
           dessinerZone(c2, doc, 0, i * hp, largeur, (i + 1) * hp, image);
@@ -5782,7 +6196,7 @@
 
     // --- clavier, et enregistrement en quittant la page ---
     function clavier(e) {
-      if (!vue.contains(zone)) return;
+      if (!vue.contains(zone) || document.querySelector('dialog[open]')) return;
       if (e.key === 'Escape' && (fermerMenu() || sel)) return choisir([]);
       if (e.key === 'Escape' && document.body.classList.contains('note-plein') && !document.fullscreenElement) return plein(false);
       if (e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;

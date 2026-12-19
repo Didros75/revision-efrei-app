@@ -1,0 +1,50 @@
+"""Calculs des tableaux et des graphiques d'une note (app/app.js), exécutés avec Node."""
+import re
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+JS = (Path(__file__).parent.parent / "app" / "app.js").read_text(encoding="utf-8")
+ESSAIS = r"""
+const A = require('assert'), leve = (f, m) => A.throws(f, m);
+// tableau 2 x 2 : l'écriture suit sa case, ou part avec elle
+const av = leTableau(10, 10, [100, 100], [40, 40], false), t = { p: [[130, 70, .5]] }, b = [130, 70, 130, 70];
+A.deepStrictEqual(encreTableau(av, leTableau(10, 10, [150, 100], [40, 60], false), t, b), { p: [[180, 70, .5]] }.p ? Object.assign({}, t, { p: [[180, 70, .5]] }) : 0);
+A.deepStrictEqual(encreTableau(av, leTableau(10, 10, [100, 100, 100], [40, 40], false), t, b, i => i + 1).p, [[230, 70, .5]]);
+A.strictEqual(encreTableau(av, leTableau(10, 10, [100], [40, 40], false), t, b, i => i === 1 ? -1 : i), null);
+// équations
+const f = s => lireEquation(s).f, imp = s => lireEquation(s).imp;
+A.strictEqual(f('y = 2x + 1')(3), 7); A.strictEqual(f('f(x) = x² − 0,5')(2), 3.5); A.strictEqual(f('|x| + √4')(-3), 5); A.strictEqual(f('3')(9), 3);
+A.ok(Math.abs(f('x sin(x)')(2) - 2 * Math.sin(2)) < 1e-12); A.ok(Math.abs(f('exp(x)')(1) - Math.E) < 1e-12);
+A.strictEqual(imp('x² + y² = 4')(2, 0), 0); A.strictEqual(imp('x = 2')(3, 9), 1); A.strictEqual(imp('y = xy')(2, 3), -3);
+A.deepStrictEqual(lireEquation('A(1,5 ; −2)'), { pt: [1.5, -2], nom: 'A' }); A.deepStrictEqual(lireEquation('(1, 2)'), { pt: [1, 2], nom: '' });
+['y =', 'z + 1', '2 = 3 = 4', 'alert(1)', 'y = (x'].forEach(s => leve(() => lireEquation(s)));
+// bornes et pas
+A.deepStrictEqual(lireAxe('x', '0', '1', ''), [0, 1, 0.1, 0]);
+A.deepStrictEqual(lireAxe('x', '−2π', '2π', 'π/2').map(v => +v.toFixed(3)), [-6.283, 6.283, 1.571, 1]);
+try { lireAxe('x', '0', '10000', '0,5'); A.fail(); } catch (e) { A.match(e.message, /trop de graduations/); A.strictEqual(e.pas, 200); }
+lireAxe('x', '0', '10000', '200');
+[['1', '0', '1'], ['0', '1', '0'], ['0', '1', '-1'], ['a', '1', '1'], ['0', 'x', '1'], ['0', '1/0', '1']].forEach(a => leve(() => lireAxe('x', ...a)));
+A.deepStrictEqual([graduation(3 * Math.PI / 2, 1), graduation(-Math.PI, 1), graduation(0.1 * 3), graduation(-2), graduation(0)], ['3π/2', '−π', '0,3', '−2', '0']);
+// relecture du fichier : tableaux et graphiques gardés, objets abîmés laissés de côté
+const plan = { x: [0, 1, 1, 0], y: [0, 1, 1, 0], eq: [{ t: 'y = x', c: '#000' }] }, ici = { x: 1, y: 1, l: 100, h: 100 }, garde = o => objetValide(JSON.parse(JSON.stringify(Object.assign({}, ici, o))));
+A.ok(objetValide(JSON.parse(JSON.stringify(av))) && garde({ plan }) && garde({ img: 'a'.repeat(40) + '.png' }));
+A.ok(![null, av.tab].some(objetValide) && !garde({}) && !garde({ tab: { c: [], l: [1] } }) && !garde({ plan: Object.assign({}, plan, { x: [0, 1, 1e-9, 0] }) }) && !garde({ img: '../x' }));
+// cercle de rayon 2 : tous les segments à 2 du centre ; 1/x = y ne trace pas la droite x = 0
+const s = segmentsCourbe(imp('x^2 + y^2 = 4'), [-3, 3], [-3, 3], 100, 100);
+A.ok(s.length > 100 && s.every(q => Math.abs(Math.hypot(q[0], q[1]) - 2) < .01));
+A.ok(segmentsCourbe(imp('1/x - y = 0'), [-3.01, 3], [-3, 3], 100, 100).every(q => Math.abs(q[0]) > .2));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "Node absent")
+class NoteJs(unittest.TestCase):
+    def test_calculs(self):
+        code = re.search(r"  var FONCS = .*?(?=  var COUL_COURBES)", JS, re.S)[0] + re.search(r"// <calculs-note>.*?// </calculs-note>", JS, re.S)[0]
+        r = subprocess.run(["node", "-"], input=code + ESSAIS, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+
+
+if __name__ == "__main__":
+    unittest.main()
