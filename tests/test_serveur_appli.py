@@ -202,9 +202,15 @@ class Tests(unittest.TestCase):
 
             def faux(r, sortie, office=True):
                 appels.append(office)
-                if office:
-                    fini.set()
-                return {"matieres": [], "enAttente": 1 if not office else 0}
+                serveur_appli.site_revision.A_CONVERTIR[:] = [] if fini.is_set() else [("a.pptx", "a.pdf")]
+                return {"matieres": [], "enAttente": 0 if fini.is_set() else 1}
+
+            def faux_convertir(sortie, liste):  # Office travaille : un fichier ajouté pendant ce temps se voit tout de suite, et la version est stable
+                (d / "pendant.pdf").write_bytes(b"3")
+                pendant.append(serveur_appli.donnees(racine)["v"] == serveur_appli.version(racine))
+                fini.set()
+            pendant = []
+            vrai_convertir, serveur_appli.site_revision.convertir = serveur_appli.site_revision.convertir, faux_convertir
             vrai, serveur_appli.site_revision.construire = serveur_appli.site_revision.construire, faux
             serveur_appli._etat.update(empreinte=None, gen=0, donnees=None, fond=False)
             try:
@@ -212,18 +218,48 @@ class Tests(unittest.TestCase):
                 self.assertTrue(fini.wait(5))  # conversion PowerPoint lancée en arrière-plan
                 while serveur_appli._etat["fond"]:
                     pass
-                self.assertEqual(appels, [False, True])
+                self.assertEqual((appels, pendant), ([False, False], [True]))
                 self.assertNotEqual(serveur_appli.version(racine), v1)  # la fin de la conversion change la version
                 v2 = serveur_appli.donnees(racine)["v"]
                 self.assertEqual(serveur_appli.donnees(racine)["v"], v2)
                 self.assertEqual(serveur_appli.version(racine), v2)  # rien n'a changé : pas de relecture
-                self.assertEqual(len(appels), 2)
+                self.assertEqual(len(appels), 3)
                 for changer in (lambda: (d / "b.pdf").write_bytes(b"2"), lambda: (d / "b.pdf").rename(d / "c.pdf"), lambda: (d / "c.pdf").unlink()):
                     avant = serveur_appli.version(racine)
                     changer()
                     self.assertNotEqual(serveur_appli.version(racine), avant)
             finally:
-                serveur_appli.site_revision.construire = vrai
+                serveur_appli.site_revision.construire, serveur_appli.site_revision.convertir = vrai, vrai_convertir
+                serveur_appli.site_revision.A_CONVERTIR.clear()
+
+    def test_meme_nom_en_pdf_et_en_powerpoint(self):
+        import os, subprocess, tempfile
+        import site_revision as s
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            for n in ("TP1.pdf", "TP1.pptx"):
+                (t / n).write_bytes(n.encode())
+            os.utime(t / "TP1.pdf", (1, 1))  # PDF plus vieux que le PowerPoint
+
+            def passe():
+                s.A_CONVERTIR.clear(), s.UTILISES.clear()
+                liens = [s.en_pdf(t / n, t / "files", t) for n in ("TP1.pdf", "TP1.pptx")]
+                return liens, list(s.A_CONVERTIR)
+            liens, a = passe()
+            self.assertNotEqual(*liens)
+            self.assertEqual(len(a), 1)
+            a[0][1].write_bytes(b"converti")
+            self.assertEqual(passe(), (liens, []))  # converti une fois pour toutes
+            # ancien PDF encore là mais conversion ratée : notée, pas retentée à chaque lecture
+            os.utime(a[0][1], (1, 1))
+            vrai = subprocess.Popen
+            try:
+                subprocess.Popen = lambda *x, **k: type("P", (), {"poll": lambda p: 0, "pid": 0})()
+                s.convertir(t, a)
+            finally:
+                subprocess.Popen = vrai
+            self.assertEqual(passe()[1], [])
+            s.A_CONVERTIR.clear(), s.UTILISES.clear()
 
     def test_progression_cartes_et_scores(self):
         import datetime, json, tempfile
@@ -343,6 +379,7 @@ class Tests(unittest.TestCase):
             self.assertIsNone(serveur_appli.dossier_matiere(racine, "À ranger/a/b"))
             self.assertIsNotNone(serveur_appli.dossier_matiere(racine, "P2/Maths/Algo"))
             avant = serveur_appli.empreinte(racine)
+            (racine / "_site-config.json").write_text('{"maj": 1}', encoding="utf-8")
             (racine / "_site" / "x" / "nouveau.html").write_text("x", encoding="utf-8")
             (racine / "À ranger" / "doc.pdf").write_text("x", encoding="utf-8")
             self.assertEqual(serveur_appli.empreinte(racine), avant)  # publier ou déposer à ranger ne relit pas les cours

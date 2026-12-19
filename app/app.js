@@ -5306,13 +5306,15 @@
     return { version: 2, fond: doc.fond, l: NOTE_L, h: Math.max(1, doc.pages.length) * NOTE_H, traits: traits };
   }
 
+  // Une nouvelle note reprend le dernier type de page choisi, mais toujours sur papier blanc.
+  function fondDefaut() { return Object.assign({ type: 'lignes', ecart: 'moyen', marge: true }, lire('note-fond', null), { couleur: 'blanc' }); }
   function noteComplete(doc) {  // une note relue du fichier : objets abîmés laissés de côté, tailles par défaut
     doc = noteSansPages(doc);
     doc.version = 2;
     doc.traits = Array.isArray(doc.traits) ? doc.traits.filter(function (t) { return t && Array.isArray(t.p); }) : [];
     doc.images = Array.isArray(doc.images) ? doc.images.filter(objetValide) : [];
     doc.l = Math.max(NOTE_L, +doc.l || 0); doc.h = Math.max(NOTE_H, +doc.h || 0);
-    doc.fond = doc.fond || lire('note-fond', null) || { type: 'lignes', couleur: 'blanc', ecart: 'moyen', marge: true };
+    doc.fond = doc.fond || fondDefaut();
     return doc;
   }
   // La partie écrite, découpée en pages A4 (150 dpi) entre les tableaux, images et lignes d'écriture : des JPEG que le serveur assemble.
@@ -5383,7 +5385,7 @@
       if (!nv.hidden && !nouveau) return nv.focus();
       b.disabled = true;
       posterJson('/api/note-nouvelle?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(t) +
-        (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '&chap=' + encodeURIComponent(selC.value)), { version: 2, traits: [], fond: lire('note-fond', null) || undefined })
+        (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '&chap=' + encodeURIComponent(selC.value)), { version: 2, traits: [], fond: fondDefaut() })
         .then(function (j) { fenetreAjout.close(); aller('#/m/' + m.id + '/note/' + encodeURIComponent(j.nom)); rechargerDonnees(true).catch(function () {}); })  // l'IA a besoin du chapitre choisi
         .catch(function (err) { b.disabled = false; document.getElementById('nn-erreur').textContent = 'Note pas créée : ' + err.message; });
     };

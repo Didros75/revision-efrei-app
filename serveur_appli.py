@@ -70,6 +70,8 @@ _etat = {"empreinte": None, "gen": 0, "donnees": None, "fond": False}
 # Fichiers à côté des années qui changent le site public (les autres : réglages, journaux, mesures).
 RACINE_PUBLIEE = {"_modules.json", "_archives.json", "_echeances.json"}
 PROGRESSION = {"_flashcards.json", "_scores.json", "_selection.json"}
+# Écrits par l'appli elle-même et jamais affichés avec les cours : pas de « Tes cours ont changé » après une publication.
+SANS_EFFET = {"_selection.json", "_scores.json", "_site-config.json", "_mesures-appli.json", "_onenote-importes.json"}
 
 
 def empreinte(racine: Path, publie: bool = False) -> str:
@@ -89,7 +91,7 @@ def empreinte(racine: Path, publie: bool = False) -> str:
                         pile.append(e.path)
                         # un dossier compte aussi : une matière qui vient d'être créée (vide) doit apparaître
                         somme = (somme + zlib.crc32(f"{e.path}|d".encode("utf-8", "replace"))) % 2**64
-                elif not e.name.endswith(".tmp") and e.name not in ("_selection.json", "_scores.json") and not (
+                elif not e.name.endswith(".tmp") and e.name not in SANS_EFFET and not (
                         publie and (e.name in PROGRESSION or (Path(e.path).parent == racine and e.name not in RACINE_PUBLIEE))):
                     try:
                         st = e.stat(follow_symlinks=False)
@@ -111,13 +113,12 @@ def _publier(e: str, d: dict):
     d["v"] = f"{e}:{_etat['gen']}"
 
 
-def _convertir_en_fond(racine: Path):
-    """PowerPoint → PDF en arrière-plan ; l'appli se met à jour toute seule quand c'est fini (la version change)."""
+def _convertir_en_fond(liste: list):
+    """PowerPoint → PDF en arrière-plan ; l'appli se met à jour toute seule quand c'est fini (la version change).
+    Sans le verrou : les cours restent lisibles et à jour pendant les minutes que prend Office."""
     try:
-        with _construction:
-            e = empreinte(racine)
-            d = site_revision.construire(racine, CACHE, office=True)
-        _publier(e, d)
+        site_revision.convertir(CACHE, liste)
+        _etat.update(empreinte=None, gen=_etat["gen"] + 1)
     finally:
         _etat["fond"] = False
 
@@ -126,17 +127,18 @@ def donnees(racine: Path) -> dict:
     e = empreinte(racine)
     if _etat["donnees"] is not None and _etat["empreinte"] == e:
         return _etat["donnees"]
-    # Conversion en cours : on rend la version d'avant tout de suite, la nouvelle arrivera à la fin.
+    # Déjà relu par une autre demande : on rend la version d'avant tout de suite.
     if not _construction.acquire(blocking=_etat["donnees"] is None):
         return _etat["donnees"]
     try:
         d = site_revision.construire(racine, CACHE, office=False)
+        a_convertir = list(site_revision.A_CONVERTIR)
     finally:
         _construction.release()
     _publier(e, d)
-    if d.get("enAttente") and not _etat["fond"]:
+    if a_convertir and not _etat["fond"]:
         _etat["fond"] = True
-        threading.Thread(target=_convertir_en_fond, args=(racine,), daemon=True).start()
+        threading.Thread(target=_convertir_en_fond, args=(a_convertir,), daemon=True).start()
     return d
 
 

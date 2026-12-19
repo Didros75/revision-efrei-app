@@ -79,6 +79,8 @@ def en_pdf(src: Path, dest_dir: Path, sortie: Path) -> str:
     cible = dest_dir / (slug(src.stem) + "-" + hashlib.md5(src.stem.encode("utf-8")).hexdigest()[:6] + ".pdf")
     if src.suffix.lower() == ".docx":
         cible = cible.with_suffix(".docx")
+    if os.path.normcase(os.path.abspath(cible)) in UTILISES:  # « TP1.pdf » et « TP1.pptx » : chacun le sien, sinon l'un écrase l'autre et Office repart sans fin
+        cible = cible.with_stem(cible.stem + "-" + hashlib.md5(f"{src.parent.name}/{src.name}".encode("utf-8")).hexdigest()[:6])
     if src.suffix.lower() in (".pdf", ".docx"):
         if not cible.exists() or cible.stat().st_size != src.stat().st_size or cible.stat().st_mtime < src.stat().st_mtime:
             shutil.copy2(src, cible)
@@ -409,14 +411,17 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
     return res
 
 
-def convertir(sortie: Path):
-    if not A_CONVERTIR:
+def convertir(sortie: Path, a_convertir: list):
+    if not a_convertir:
         return
+
+    def faite(src: Path, cible: Path) -> bool:
+        return cible.exists() and cible.stat().st_mtime >= src.stat().st_mtime
     import subprocess
     import time
     liste = sortie / "_a_convertir.txt"
     suivi = Path(str(liste) + ".cours")
-    restants = list(A_CONVERTIR)
+    restants = list(a_convertir)
     debut = time.time()
     # Un document qui bloque Office (fenêtre cachée, fichier OneDrive pas téléchargé…) ne doit pas bloquer tous les autres :
     # sans nouveau document converti pendant 90 s, on coupe Office, on marque celui-là en échec et on continue avec le reste.
@@ -439,15 +444,17 @@ def convertir(sortie: Path):
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
             subprocess.run(["powershell.exe", "-NoProfile", "-Command",
                             "Get-Process POWERPNT,WINWORD -ErrorAction SilentlyContinue | Where-Object { -not $_.MainWindowTitle } | Stop-Process -Force"], capture_output=True)
-            restants = [(s, d) for s, d in restants if not d.exists() and str(s) != bloque]
+            restants = [(s, d) for s, d in restants if s.exists() and not faite(s, d) and str(s) != bloque]
             continue
         break
     liste.unlink(missing_ok=True)
     suivi.unlink(missing_ok=True)
-    for _, cible in A_CONVERTIR:
-        if not cible.exists():
-            cible.with_suffix(".echec").touch()
-            UTILISES.add(os.path.normcase(os.path.abspath(cible.with_suffix(".echec"))))
+    for src, cible in a_convertir:
+        if src.exists() and not faite(src, cible):
+            echec, quand = cible.with_suffix(".echec"), max(time.time(), src.stat().st_mtime)
+            UTILISES.add(os.path.normcase(os.path.abspath(echec)))
+            echec.touch()
+            os.utime(echec, (quand, quand))
 
 
 # ---------- chapitres de la matière : regroupés tout seuls, puis rangés à la main (_liens.json → "chapitres") ----------
@@ -548,7 +555,7 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
                     matieres.append(m)
     en_attente = len(A_CONVERTIR)
     if office:
-        convertir(sortie)
+        convertir(sortie, list(A_CONVERTIR))
         en_attente = 0
     # Un document qui n'a pas pu être converti : on garde son texte, sans lien cassé.
     for m in matieres:
