@@ -216,11 +216,14 @@ textarea.chercher { resize: vertical; }
 /* Ctrl + molette : les pages débordent à droite ; la barre reste visible en bas de l'écran (celle du cadre serait à la fin du PDF) */
 .pdf-defile { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .pdf-barre { position: sticky; bottom: 0; z-index: 3; overflow-x: auto; overflow-y: hidden; }
+.pdf-defile, .pdf-barre { margin-inline: var(--pdf-g, 0px) var(--pdf-d, 0px); }
+/* grande fenêtre : le fond de la barre du haut va jusqu'aux bords, sinon le PDF élargi se voit à côté */
+#page:has(.pdf-defile) > #haut { box-shadow: 0 0 0 100vmax var(--papier); clip-path: inset(0 -100vmax); }
 .pdf-barre > div { height: 1px; }
 .volet .pdf-barre { bottom: -30px; }  /* tout en bas, malgré la marge du volet */
 .pdf-barre[hidden] { display: none; }
 .colonne { max-width: 900px; margin-inline: auto; }
-.pagepdf { width: calc(100% * var(--zoom-pdf, 1)); flex: none; margin-inline: auto; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(20, 28, 45, .18); overflow: hidden; }
+.pagepdf { width: calc(var(--base-pdf, 100%) * var(--zoom-pdf, 1)); flex: none; margin-inline: auto; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(20, 28, 45, .18); overflow: hidden; }
 .pagepdf canvas { display: block; width: 100%; height: 100%; }
 
 /* Accueil : années et domaines repliables */

@@ -172,6 +172,16 @@
           barre.firstChild.style.width = cadre.scrollWidth + 'px';
           barre.scrollLeft = cadre.scrollLeft;
         }
+        // PDF seul sur la page : zoomé, il sort de la colonne et va jusqu'aux bords de la fenêtre (ou du panneau Claude).
+        function elargir() {
+          if (racineDefilement(boite)) return;
+          var l = boite.clientWidth, b = boite.getBoundingClientRect(), appli = document.getElementById('appli'), a = appli.getBoundingClientRect(), ech = echelleDe(boite);
+          var plus = Math.max(0, l * (zoom - 1)), libreG = Math.max(0, (b.left - a.left) / ech), libreD = Math.max(0, (a.right - b.right) / ech - parseFloat(getComputedStyle(appli).paddingRight));
+          var g = Math.min(libreG, Math.max(plus / 2, plus - libreD)), d = Math.min(libreD, plus - g);  // un bord atteint : le reste va de l'autre côté
+          boite.style.setProperty('--base-pdf', l + 'px');
+          boite.style.setProperty('--pdf-g', -g + 'px');
+          boite.style.setProperty('--pdf-d', -d + 'px');
+        }
         function zoomerPdf(z, x, y) {
           z = Math.min(4, Math.max(.5, z));
           if (z === zoom) return;
@@ -179,6 +189,7 @@
           var c = cases.filter(function (p) { return p.getBoundingClientRect().bottom >= y; })[0] || cases[cases.length - 1];
           var r = c.getBoundingClientRect(), fx = (x - r.left) / r.width, fy = (y - r.top) / r.height, ech = echelleDe(cadre), volet = racineDefilement(boite);
           cadre.style.setProperty('--zoom-pdf', z);
+          elargir();
           r = c.getBoundingClientRect();
           cadre.scrollLeft += (r.left + fx * r.width - x) / ech;
           var dy = r.top + fy * r.height - y;
@@ -189,7 +200,11 @@
         }
         cadre.addEventListener('scroll', function () { barre.scrollLeft = cadre.scrollLeft; }, { passive: true });
         barre.addEventListener('scroll', function () { cadre.scrollLeft = barre.scrollLeft; }, { passive: true });
-        new ResizeObserver(majBarre).observe(cadre);
+        var taille = new ResizeObserver(function () {
+          if (!boite.contains(cadre) || !boite.isConnected) return taille.disconnect();
+          elargir(); majBarre();
+        });
+        [boite, cadre, document.getElementById('appli')].forEach(function (el) { taille.observe(el); });
         if (APPLI_PC) {
           cadre.addEventListener('wheel', function (e) {
             if (!e.ctrlKey) return;
