@@ -94,6 +94,8 @@ Ordre de travail. Un bloc = un commit testé (PC + téléphone). ✅ = fait.
 - ✅ V1.2 : captures collées (appui simple au doigt ou clic droit → Coller, Ctrl+V), rangées dans `Mes cours/_images-notes` ; sélection (appui sur une image, ou lasso) : déplacer, agrandir par le coin, copier (aussi vers une autre note), supprimer. Ovales reconnus plus largement.
 - ✅ V1.3 : « Demander à l'IA » sur une sélection : expliquer, corriger, schéma, indice, résoudre, exercice semblable, mettre au propre, question libre. La réponse est posée sous la zone, sinon à droite, sinon plus bas (une image, comme une capture).
 - ✅ V1.4 : tableaux (grille 8 × 8 au départ ; + et − à droite et en bas, tirer une colonne, une ligne ou le coin, insérer ou supprimer au milieu, 1re ligne colorée ; l'écriture suit sa case) et graphiques (bornes, pas avec 50 graduations au plus, π, quadrillage, même échelle, équations y = f(x), x² + y² = 9, x = 2, points A(1 ; 2)). Rangés dans `images` de la note (`tab`, `plan`).
+- ✅ V1.5 : PDF coupé entre les tableaux, images et lignes ; une note se transcrit et garde son PDF ; menu ⋯ sur chaque document (renommer, déplacer, chapitre, ouvrir dans les fichiers, transcrire, supprimer) ; plus de % affiché sur les notes.
+- Images des feuilles (Word, PowerPoint, PDF de 20 pages au plus) : sorties en fichiers à la préparation (0 token), lues par Claude seulement pour une correction.
 - V2 : texte au clavier dans les cases.
 - V3 : transcription, recherche.
 - À vérifier par Melvin sur sa tablette : latence et pression du stylet, paume, règle au doigt.
