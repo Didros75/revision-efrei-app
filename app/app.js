@@ -3937,11 +3937,15 @@
   }
 
   // ---------- réglages ----------
+  var ongletReg = 'general';
+  function aide(t) { return '<button type="button" class="aide" data-aide="' + esc(t) + '" aria-label="' + esc(t) + '">?</button>'; }  // l'explication sort au survol ou au clic
+  function rubrique(t, explication) { return '<h2 class="rubrique">' + t + (explication ? aide(explication) : '') + '</h2>'; }
+  function attente(id) { return '<div class="contenu bilan" id="' + id + '"><p class="info">Chargement…</p></div>'; }
   function pageReglages() {
     entete('Réglages', true);
     var r = reglages();
     function nuancier(cle, titreN, liste) {
-      return '<h2 class="rubrique">' + titreN + '</h2><div class="nuancier">' + liste.map(function (a) {
+      return rubrique(titreN) + '<div class="nuancier">' + liste.map(function (a) {
         return '<button class="pastille-couleur' + (r[cle] === a[0] ? ' actif' : '') + '" data-couleur="' + cle + '" data-v="' + a[0] + '" style="background:' + a[0] + '" aria-label="' + a[1] + '" title="' + a[1] + '"></button>';
       }).join('') + '<label class="couleur-libre" title="Choisir une autre couleur"><input type="color" data-libre="' + cle + '" value="' + esc(r[cle]) + '"> Autre…</label></div>';
     }
@@ -3950,38 +3954,57 @@
         return '<button data-cle="' + cle + '" data-v="' + o[0] + '"' + (String(r[cle]) === String(o[0]) ? ' class="actif"' : '') + '>' + o[1] + '</button>';
       }).join('') + '</div>';
     }
-    vue.innerHTML = (APPLI_PC ? '<h2 class="rubrique">Semestre actuel</h2><div id="reg-semestre" class="reg-semestre"></div>' : '') +
-      '<h2 class="rubrique">Style</h2><div class="themes">' + STYLES.map(function (s) {
+    var pages = {
+      general: (APPLI_PC ? rubrique('Semestre actuel', 'Les matières des autres semestres vont dans « Mes cours archivés ». « Int » : l’IA écrit en anglais et les textes s’affichent traduits.') +
+          '<div id="reg-semestre" class="reg-semestre"></div>' +
+          rubrique('Zoom de l’appli', 'Agrandit toute l’appli. Sur une note, Ctrl + molette (ou deux doigts) agrandit seulement la feuille.') +
+          '<div class="reg-zoom"><input type="range" id="reg-zoom" min="60" max="200" step="5" aria-label="Zoom de l’appli"><output id="reg-zoom-val"></output>' +
+          '<button class="bouton second" id="reg-zoom-100">Remettre à 100 %</button></div>' : '') +
+        rubrique('Flashcards', '« Écrire ma réponse » : tu tapes ta réponse avant de voir celle de la carte.') + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
+        (APPLI_PC ? rubrique('Dossier de tes cours', 'Le dossier qui contient tes années (P1, P2…).') + attente('reg-dossier') :
+          (BOITE ? rubrique('Jeton de ce téléphone', 'Il donne accès à tes cours et à tes événements. Il vient du QR code affiché sur ton PC.') + '<div class="contenu bilan">' +
+            '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p>' +
+            (lire(CLE_JETON, '') ? '<div class="boutons"><button class="bouton second" id="reg-jeton-copier">Copier le jeton</button>' +
+              aide('L’icône de l’écran d’accueil garde ses données à part de Safari : copie le jeton ici, ouvre l’icône, puis touche « Coller le jeton ».') + '</div>' : '') + '</div>' : '') +
+          rubrique('Mettre le site sur l’écran d’accueil') + '<div class="contenu bilan"><p><strong>iPhone :</strong> dans Safari, Partager, puis « Sur l’écran d’accueil ».</p>' +
+          '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l’écran d’accueil ».</p></div>'),
+      style: rubrique('Style', 'Choisir un style change aussi les couleurs. Tu peux les modifier ensuite.') + '<div class="themes">' + STYLES.map(function (s) {
         var actif = r.style === s[0];
         return '<button class="theme' + (actif ? ' actif' : '') + '" data-style-id="' + s[0] + '" aria-pressed="' + actif + '" style="background:' + s[2] + '">' +
           '<span class="theme-case" style="background:' + s[3] + '"><span class="theme-accent" style="background:' + s[4] + '"></span></span>' +
           '<span class="theme-nom" style="font-family:' + esc(s[5]) + ';color:' + (luminance(s[2]) > 0.4 ? '#1f2633' : '#e8ebf0') + '">' + s[1] + '</span></button>';
       }).join('') + '</div>' +
-      '<h2 class="rubrique">Taille du texte</h2>' + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
-      '<h2 class="rubrique">Thème</h2><div class="themes">' + THEMES.map(function (t, i) {
+        rubrique('Taille du texte') + choix('taille', [[0.9, 'Petit'], [1, 'Normal'], [1.15, 'Grand'], [1.3, 'Très grand']]) +
+        rubrique('Thème') + '<div class="themes">' + THEMES.map(function (t, i) {
         var actif = r.fond === t[1] && r.cases === t[2] && r.accent === t[3];
         return '<button class="theme' + (actif ? ' actif' : '') + '" data-theme-i="' + i + '" aria-pressed="' + actif + '" style="background:' + t[1] + '">' +
           '<span class="theme-case" style="background:' + t[2] + '"><span class="theme-accent" style="background:' + t[3] + '"></span></span>' +
           '<span class="theme-nom" style="color:' + (luminance(t[1]) > 0.4 ? '#1f2633' : '#e8ebf0') + '">' + t[0] + '</span></button>';
-      }).join('') + '</div><p class="info">Ou règle chaque couleur toi-même :</p>' +
-      nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
-      '<h2 class="rubrique">Ambiance du fond</h2>' + choix('ambiance', AMBIANCES) +
-      '<h2 class="rubrique">Style des cartes</h2>' + choix('cartes', STYLES_CARTES) +
-      '<h2 class="rubrique">Effets légers</h2>' + choix('effets', [['1', 'Activés'], ['0', 'Désactivés']]) +
-      '<h2 class="rubrique">Flashcards</h2>' + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
-      (APPLI_PC ? '<h2 class="rubrique">Dossier de tes cours</h2><div class="contenu bilan" id="reg-dossier"><p class="info">Chargement…</p></div>' +
-        '<h2 class="rubrique">Claude</h2><div class="contenu bilan" id="reg-claude"><p class="info">Chargement…</p></div>' +
-        '<h2 class="rubrique">Gemini (Google AI Studio)</h2><div class="contenu bilan" id="reg-gemini"><p class="info">Chargement…</p></div>' +
-        '<h2 class="rubrique">Appli</h2><div class="contenu bilan" id="reg-appli"><p class="info">Chargement…</p></div>' +
-        '<h2 class="rubrique">Téléphone</h2><div class="contenu bilan" id="reg-site"><p class="info">Chargement…</p></div>' +
-        '<h2 class="rubrique">Désinstaller</h2><div class="contenu bilan">' +
-        '<div class="boutons"><button class="bouton danger" id="reg-desinstaller">Désinstaller l’appli</button></div></div>' :
-      '<h2 class="rubrique">Mettre le site sur l\'écran d\'accueil</h2><div class="contenu"><p><strong>iPhone :</strong> dans Safari, bouton Partager, puis « Sur l\'écran d\'accueil ».</p>' +
-      '<p><strong>Android :</strong> dans Chrome, menu ⋮, puis « Ajouter à l\'écran d\'accueil ».</p></div>' +
-      (BOITE ? '<h2 class="rubrique">Jeton de ce téléphone (cours et événements)</h2><div class="contenu">' +
-      '<div class="champs-ligne"><input type="text" id="reg-jeton" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(lire(CLE_JETON, '')) + '"><button class="bouton second" id="reg-jeton-ok">Enregistrer et tester</button></div><p class="info" id="reg-jeton-msg"></p>' +
-      (lire(CLE_JETON, '') ? '<div class="boutons"><button class="bouton second" id="reg-jeton-copier">Copier le jeton</button></div>' +
-        '<p class="info">Icône de l’écran d’accueil sur iPhone : elle garde ses données à part de Safari. Copie le jeton ici, ouvre l’icône, puis touche « Coller le jeton ».</p>' : '') + '</div>' : ''));
+      }).join('') + '</div>' +
+        nuancier('fond', 'Fond', FONDS) + nuancier('cases', 'Cases', CASES) + nuancier('accent', 'Couleur de l’appli', ACCENTS) +
+        rubrique('Ambiance du fond') + choix('ambiance', AMBIANCES) +
+        rubrique('Style des cartes') + choix('cartes', STYLES_CARTES) +
+        rubrique('Effets légers', 'Petites animations quand une page s’ouvre ou quand la souris passe sur un bouton.') + choix('effets', [['1', 'Activés'], ['0', 'Désactivés']]),
+      ia: rubrique('Claude', 'Sert au chat, aux fiches, aux QCM et aux corrections.') + attente('reg-claude') +
+        rubrique('Gemini', 'Pour avoir une clé : aistudio.google.com, « Get API key ».') + attente('reg-gemini'),
+      telephone: rubrique('Site du téléphone', '« Publier » envoie tes cours dans ton dépôt privé. Le téléphone se met à jour 1 à 2 minutes après. Ensuite, c’est automatique quand tes cours changent.') + attente('reg-site'),
+      appli: rubrique('Version') + attente('reg-appli') +
+        rubrique('Désinstaller', 'Tes cours et tes documents restent sur le PC.') +
+        '<div class="contenu bilan"><div class="boutons"><button class="bouton danger" id="reg-desinstaller">Désinstaller l’appli</button></div></div>'
+    };
+    var onglets = [['general', 'Général'], ['style', 'Style']].concat(APPLI_PC ? [['ia', 'IA'], ['telephone', 'Téléphone'], ['appli', 'Appli']] : []);
+    vue.innerHTML = '<nav class="onglets onglets-reg" aria-label="Catégories des réglages">' + onglets.map(function (o) {
+      return '<button data-onglet-reg="' + o[0] + '"' + (o[0] === ongletReg ? ' class="actif" aria-current="true"' : '') + '>' + o[1] + '</button>';
+    }).join('') + '</nav>' + pages[ongletReg];
+    vue.querySelectorAll('[data-onglet-reg]').forEach(function (b) { b.onclick = function () { ongletReg = b.dataset.ongletReg; pageReglages(); }; });
+    var cz = document.getElementById('reg-zoom');
+    if (cz) {
+      var zoomLu = function (z) { cz.value = z; document.getElementById('reg-zoom-val').textContent = z + ' %'; document.getElementById('reg-zoom-100').hidden = +z === 100; };
+      zoomLu(Math.round(lire(CLE_ZOOM, 1) * 100));
+      cz.oninput = function () { zoomLu(cz.value); };
+      cz.onchange = function () { zoomer(cz.value / 100); };  // seulement au lâcher : sinon le curseur bouge sous la souris
+      document.getElementById('reg-zoom-100').onclick = function () { zoomLu(100); zoomer(1); };
+    }
     vue.querySelectorAll('.segment button').forEach(function (b) {
       b.onclick = function () {
         var v = b.dataset.v;
@@ -4299,23 +4322,15 @@
       q.addData(url + '#jeton=' + encodeURIComponent(jeton));
       q.make();
       zone.innerHTML = '<div class="qr">' + q.createSvgTag({ cellSize: 4, margin: 4, scalable: true }) + '</div>' +
-        '<p class="info">Scanne-le avec l’appareil photo du téléphone : le site s’ouvre et garde le jeton.</p>' +
-        '<div class="boutons"><button class="bouton second" id="tel-lien">Copier le lien de connexion</button></div>' +
-        '<p class="info">Si le téléphone oublie le jeton : un raccourci « Ouvrir des URL » avec ce lien le remet à chaque ouverture (ne partage pas ce lien).</p>';
+        '<p class="info">Scanne-le avec l’appareil photo du téléphone.</p>' +
+        '<div class="boutons"><button class="bouton second" id="tel-lien">Copier le lien de connexion</button>' +
+        aide('Le même lien que le QR code, à ouvrir sur le téléphone. Il contient ton jeton : ne le partage pas.') + '</div>';
       document.getElementById('tel-lien').onclick = function () {
         var b = this;
         (navigator.clipboard ? navigator.clipboard.writeText(url + '#jeton=' + encodeURIComponent(jeton)) : Promise.reject())
           .then(function () { b.textContent = 'Lien copié'; }).catch(function () { b.textContent = 'Copie impossible'; });
       };
     }).catch(function () { zone.innerHTML = '<p class="info">Le générateur de QR code n’a pas pu se charger.</p>'; });
-  }
-  // Raccourci iPhone : ajouter un événement depuis l'écran verrouillé. Le raccourci fait ce que fait le « + » du site : il dépose evenements/<id>.json dans la boîte privée.
-  function raccourciIphone(urlSite) {
-    var compte = (/^https?:\/\/([a-z0-9-]+)\.github\.io/i.exec(urlSite) || [])[1] || '<ton compte GitHub>';
-    function bloc(t) { return '<div class="copiable"><code>' + esc(t) + '</code><button class="bouton second" data-copie>Copier</button></div>'; }
-    return '<details class="tuile-reg"><summary><h3 style="display:inline">Raccourci iPhone : ajouter un événement depuis l’écran verrouillé</h3></summary>' +
-      '<p class="info">Dans Raccourcis : Nouveau raccourci → une seule action <strong>Ouvrir des URL</strong> avec ce lien, puis ajoute-le en widget (écran verrouillé) ou sur l’écran d’accueil. Il ouvre le formulaire d’ajout du site.</p>' +
-      bloc('https://' + compte + '.github.io/Revision-Efrei/#/ajouter') + '</details>';
   }
   // Publier : le site public (téléphone, amis) est refait avec la même interface, sans les documents privés.
   function reglageSite() {
@@ -4324,21 +4339,13 @@
     fetch('/api/site').then(function (r) { return r.json(); }).then(function (c) {
       var enCours = c.etat === 'en-cours';
       z.innerHTML = (c.url ? '<p><a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.url) + '</a></p>' : '') +
-        '<p class="info">' + (c.maj ? 'Dernière publication : ' + esc(c.maj) : 'Jamais publié depuis ce PC.') + '</p>' +
-        (c.etat === 'fini' ? '<div class="bandeau ok">Site publié (' + esc(c.message) + '). Sur le téléphone, il se met à jour en 1 à 2 minutes.</div>' : '') +
+        '<p class="info">' + (c.maj ? 'Publié le ' + esc(c.maj) : 'Jamais publié') + '</p>' +
         (c.etat === 'erreur' ? '<div class="bandeau urgent">Pas publié : ' + esc(c.message) + '</div>' : '') +
-        '<div class="boutons"><button class="bouton" id="reg-publier">' + (enCours ? 'Publication en cours… (une minute environ)' : 'Publier') + '</button></div>' +
-        (c.url ? '<h3>Ajouter des événements depuis le téléphone</h3>' +
+        '<div class="boutons"><button class="bouton" id="reg-publier">' + (enCours ? 'Publication…' : 'Publier') + '</button></div>' +
+        (c.url ? '<h3>Connecter un téléphone' + aide('1. Sur GitHub, choisis « Only select repositories », puis mystudies-boite, puis « Generate token », et copie le jeton. 2. Colle-le ici et scanne le QR code avec le téléphone.') + '</h3>' +
           '<div class="boutons"><a class="bouton second" href="' + LIEN_JETON + '" target="_blank" rel="noopener">1. Créer le jeton sur GitHub</a></div>' +
-          '<p class="info">Sur GitHub : « Only select repositories » → mystudies-boite, puis « Generate token », et copie-le.</p>' +
           '<div class="champs-ligne"><input type="password" id="tel-jeton" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Jeton GitHub du téléphone">' +
-          '<button class="bouton second" id="tel-qr">2. Afficher le QR code</button></div><div id="tel-qr-zone"></div>' + raccourciIphone(c.url) : '');
-      z.querySelectorAll('[data-copie]').forEach(function (b) {
-        b.onclick = function () {
-          var t = b.parentElement.querySelector('code').textContent;
-          (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = 'Copié'; }).catch(function () { b.textContent = 'Sélectionne et copie à la main'; });
-        };
-      });
+          '<button class="bouton second" id="tel-qr">2. Afficher le QR code</button></div><div id="tel-qr-zone"></div>' : '');
       if (c.url) document.getElementById('tel-qr').onclick = function () {
         var jeton = document.getElementById('tel-jeton').value.trim(), zone = document.getElementById('tel-qr-zone');
         if (!/^github_pat_\w{20,}$/.test(jeton)) { qrJeton(c.url, jeton, zone); return; }  // message « colle le jeton complet »
@@ -4378,20 +4385,20 @@
     }
     function afficher(g, msg) {
       etatIA = g;
-      z.innerHTML = '<p>Qui transcrit tes manuscrits :</p><div class="segment">' + [['claude', 'Claude'], ['gemini', 'Gemini']].map(function (x) {
+      z.innerHTML = '<p>Transcrire mes manuscrits avec :</p><div class="segment">' + [['claude', 'Claude'], ['gemini', 'Gemini']].map(function (x) {
         return '<button data-moteur-reg="' + x[0] + '"' + (g.moteur === x[0] ? ' class="actif"' : '') + (x[0] === 'gemini' && !g.configuree ? ' disabled title="Ajoute d’abord ta clé ci-dessous"' : '') + '>' + x[1] + '</button>';
       }).join('') + '</div>' +
         (g.configuree ? '<p>Clé enregistrée (…' + esc(g.fin) + ').</p><label class="champ">Modèle<select id="gm-modele">' + g.modeles.map(function (x) {
           return '<option' + (x === g.modele ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label>' : '') +
-        '<label class="champ">' + (g.configuree ? 'Remplacer la clé' : 'Ta clé (aistudio.google.com, « Get API key »)') +
+        '<label class="champ">' + (g.configuree ? 'Remplacer la clé' : 'Ta clé') +
         '<input type="password" id="gm-cle" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>' +
         '<div class="boutons"><button class="bouton second" id="gm-ok">Enregistrer et tester</button>' + (g.configuree ? '<button class="bouton second" id="gm-effacer">Effacer la clé</button>' : '') + '</div>' +
         '<p class="info" id="gm-msg">' + esc(msg || '') + '</p>';
       z.querySelectorAll('[data-moteur-reg]').forEach(function (b) {
-        b.onclick = function () { poster({ moteur: b.dataset.moteurReg }).then(function (j) { afficher(j, b.dataset.moteurReg === 'gemini' ? 'Gemini transcrira tes prochains manuscrits.' : 'Claude transcrira tes prochains manuscrits.'); }).catch(function (e) { afficher(g, e.message); }); };
+        b.onclick = function () { poster({ moteur: b.dataset.moteurReg }).then(function (j) { afficher(j); }).catch(function (e) { afficher(g, e.message); }); };
       });
       var sel = document.getElementById('gm-modele');
-      if (sel) sel.onchange = function () { poster({ modele: sel.value }).then(function (j) { afficher(j, 'Modèle choisi.'); }).catch(function (e) { afficher(g, e.message); }); };
+      if (sel) sel.onchange = function () { poster({ modele: sel.value }).then(function (j) { afficher(j); }).catch(function (e) { afficher(g, e.message); }); };
       document.getElementById('gm-ok').onclick = function () {
         var cle = document.getElementById('gm-cle').value.trim();
         if (!cle) return;
@@ -4408,11 +4415,11 @@
     var z = document.getElementById('reg-claude');
     if (!z) return;
     fetch('/api/claude/etat').then(function (r) { return r.json(); }).then(function (k) {
-      z.innerHTML = '<p>' + (k.connecte ? 'Claude est connecté à ton compte (chat, fiches, QCM, transcriptions si tu le choisis).' : 'Claude n’est pas connecté.') + '</p>' +
+      z.innerHTML = '<p>' + (k.connecte ? 'Connecté à ton compte.' : 'Pas connecté.') + '</p>' +
         '<div class="boutons"><button class="bouton second" id="reg-claude-co">' + (k.connecte ? 'Changer de compte' : 'Me connecter à Claude') + '</button></div><p class="info" id="reg-claude-msg"></p>';
       document.getElementById('reg-claude-co').onclick = function () {
         fetch('/api/claude/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function () {
-          document.getElementById('reg-claude-msg').textContent = 'Une fenêtre s’ouvre : connecte-toi dans le navigateur, puis reviens ici et rouvre Réglages.';
+          document.getElementById('reg-claude-msg').textContent = 'Connecte-toi dans la fenêtre qui s’ouvre, puis rouvre Réglages.';
         });
       };
     });
@@ -4421,7 +4428,7 @@
     var z = document.getElementById('reg-appli');
     if (!z) return;
     fetch('/api/appli').then(function (r) { return r.json(); }).then(function (a) {
-      z.innerHTML = '<p class="info">Version ' + esc(a.version || '?') + (a.date ? ' du ' + esc(a.date) : '') + '.</p>' +
+      z.innerHTML = '<p class="info">' + esc(a.version || '?') + (a.date ? ' du ' + esc(a.date) : '') + '</p>' +
         '<div class="boutons"><button class="bouton second" id="reg-maj">Mettre à jour l’appli</button></div>';
       document.getElementById('reg-maj').onclick = function () {
         var b = this;
@@ -4772,27 +4779,25 @@
       a.classList.toggle('actif', k === 'accueil' ? !p[0] : k === 'cours' ? p[0] === 'cours' || p[0] === 'archives' : !!mc && p[2] === k);
     });
   }
-  // Zoom (Ctrl + molette, Ctrl +/-/0) gardé d'une fois sur l'autre : celui de la fenêtre revient à 100 % à chaque lancement.
+  // Zoom de l'appli PC : seulement avec le curseur de Réglages (gardé d'une fois sur l'autre). Ctrl + molette, Ctrl +/-/0 et le pincement
+  // ne zooment plus toute la fenêtre ; sur une note, ils zooment la feuille. Dans un navigateur (téléphone), son zoom reste libre.
   var CLE_ZOOM = 'revisions-zoom';
   function zoomer(z) {
-    z = Math.min(2, Math.max(0.6, Math.round(z * 10) / 10));
+    z = Math.min(2, Math.max(0.6, Math.round(z * 20) / 20));
     document.documentElement.style.zoom = z === 1 ? '' : z;
     hauteurScinde();
     ecrire(CLE_ZOOM, z);
   }
-  zoomer(lire(CLE_ZOOM, 1));
-  window.addEventListener('wheel', function (e) {
-    if (!e.ctrlKey) return;
-    e.preventDefault();
-    zoomer(lire(CLE_ZOOM, 1) + (e.deltaY < 0 ? 0.1 : -0.1));
-  }, { passive: false });
-  window.addEventListener('keydown', function (e) {
-    if (!e.ctrlKey || e.altKey) return;
-    var z = lire(CLE_ZOOM, 1), k = e.key;
-    if (k === '+' || k === '=') z += 0.1; else if (k === '-') z -= 0.1; else if (k === '0') z = 1; else return;
-    e.preventDefault();
-    zoomer(z);
-  });
+  function sensZoom(e) {  // Ctrl + : 1 ; Ctrl - : -1 ; Ctrl 0 : 0 ; autre touche : null
+    if (!e.ctrlKey || e.altKey) return null;
+    return e.key === '+' || e.key === '=' ? 1 : e.key === '-' ? -1 : /^(Digit|Numpad)0$/.test(e.code) ? 0 : null;
+  }
+  if (APPLI_PC) {
+    zoomer(lire(CLE_ZOOM, 1));
+    document.documentElement.style.touchAction = 'pan-x pan-y';  // écran tactile : pas de zoom à deux doigts
+    window.addEventListener('wheel', function (e) { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+    window.addEventListener('keydown', function (e) { if (sensZoom(e) !== null) e.preventDefault(); });
+  }
   document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
   // Cours et exercices ajoutés à la main (explorateur…) : pas encore de texte pour l'IA. Un petit message propose de les préparer (script, sans IA, 0 token).
   function nonPrepares() {
@@ -5547,7 +5552,7 @@
         '<details class="note-menu"><summary class="outil" title="Ajouter un tableau" aria-label="Ajouter un tableau">' + noteIc('tableau') + '</summary><div class="note-pop note-grille" id="n-tableau"></div></details>' +
         bouton('n-graphique', noteIc('graphique'), 'Ajouter un graphique') +
         bouton('n-annuler', noteIc('annuler'), 'Annuler (Ctrl+Z)') + bouton('n-retablir', noteIc('retablir'), 'Rétablir (Ctrl+Y)') +
-        '<span class="note-sep"></span>' + bouton('n-moins', '−', 'Dézoomer') + bouton('n-plus', '+', 'Zoomer') +
+        '<span class="note-sep"></span>' + bouton('n-moins', '−', 'Dézoomer (Ctrl + molette)') + bouton('n-plus', '+', 'Zoomer (Ctrl + molette)') +
         bouton('n-cours', noteIc('cours'), 'Ajouter un cours ou un exercice à côté') + bouton('n-plein', noteIc('plein'), 'Plein écran') +
         '<span class="note-etat meta" id="n-etat" aria-live="polite">Enregistré</span>' +
         '<button class="bouton second petit" id="n-pdf" title="Enregistrer en PDF dans Mes cours">PDF</button>' +
@@ -5702,15 +5707,59 @@
     document.getElementById('n-annuler').onclick = annuler;
     document.getElementById('n-retablir').onclick = retablir;
     var ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2];
-    function changerZoom(sens) {
-      var k = ZOOMS.indexOf(zoom), z = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (k < 0 ? 3 : k) + sens))];
-      var cx = (defile.scrollLeft + defile.clientWidth / 2) / zoom, cy = (defile.scrollTop + defile.clientHeight / 2) / zoom;  // le milieu de l'écran reste au milieu
-      zoom = z; ecrire('note-zoom', z);
+    // Le point q de la feuille (par défaut celui qui est sous x, y) reste sous x, y (pixels de l'écran).
+    function zoomerFeuille(z, x, y, q) {
+      var r = defile.getBoundingClientRect();
+      q = q || versFeuille(x, y);
+      zoom = Math.min(4, Math.max(.3, Math.round(z * 1000) / 1000)); ecrire('note-zoom', zoom);
       majEspace();
-      defile.scrollLeft = cx * zoom - defile.clientWidth / 2; defile.scrollTop = cy * zoom - defile.clientHeight / 2;
-      dessiner();
+      defile.scrollLeft = q[0] * zoom - (x - r.left) / ech; defile.scrollTop = q[1] * zoom - (y - r.top) / ech;
+      bientot();
       if (!regleEl.hidden) graduer();
     }
+    function changerZoom(sens) {  // autour du milieu de l'écran ; 0 : taille normale
+      var r = defile.getBoundingClientRect(), l = ZOOMS.filter(function (z) { return sens > 0 ? z > zoom + .01 : z < zoom - .01; });
+      zoomerFeuille(!sens ? 1 : !l.length ? zoom : sens > 0 ? l[0] : l[l.length - 1], r.left + r.width / 2, r.top + r.height / 2);
+    }
+    zone.addEventListener('wheel', function (e) {  // Ctrl + molette, ou pincement du pavé tactile (petits pas)
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      if (!trait && !prise && !gommage && !lasso) zoomerFeuille(zoom * Math.exp(-Math.max(-12, Math.min(12, e.deltaY)) / 100), e.clientX, e.clientY);
+    }, { passive: false });
+    // Écran tactile, deux doigts : les écarter ou les pincer zoome la feuille, les bouger la fait défiler. Écouté avant l'écriture (capture).
+    var doigts = {}, pince = null;
+    function ecart() {
+      var k = Object.keys(doigts), a = doigts[k[0]], b = doigts[k[1]];
+      return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])) };
+    }
+    zone.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'touch' || e.target.closest('button, .note-ctx, .regle')) return;
+      if (pince) return e.stopPropagation();  // 3e doigt
+      if (e.isPrimary) doigts = {};
+      doigts[e.pointerId] = [e.clientX, e.clientY];
+      if (Object.keys(doigts).length !== 2 || prise || Date.now() - vuStylet < 700 || (trait || gommage || lasso || { type: 'touch' }).type === 'pen') return;  // paume pendant l'écriture
+      if (trait) annulerTrait();
+      if (gommage && !gommage.touche) passe.pop();
+      gommage = lasso = glisse = appui = null;
+      var m = ecart();
+      pince = { z: zoom, d: m.d, q: versFeuille(m.x, m.y) };
+      e.preventDefault(); e.stopPropagation(); capturer(e); bientot();
+    }, true);
+    zone.addEventListener('pointermove', function (e) {
+      if (!doigts[e.pointerId]) return;
+      doigts[e.pointerId] = [e.clientX, e.clientY];
+      if (!pince) return;
+      e.stopPropagation();
+      var m = ecart();
+      zoomerFeuille(pince.z * m.d / pince.d, m.x, m.y, pince.q);
+    }, true);
+    ['pointerup', 'pointercancel'].forEach(function (n) {
+      zone.addEventListener(n, function (e) {
+        if (!doigts[e.pointerId]) return;
+        delete doigts[e.pointerId];
+        if (pince) { pince = null; e.stopPropagation(); }
+      }, true);
+    });
     document.getElementById('n-moins').onclick = function () { changerZoom(-1); };
     document.getElementById('n-plus').onclick = function () { changerZoom(1); };
 
@@ -6356,6 +6405,7 @@
       if (e.key === 'Escape' && document.body.classList.contains('note-plein') && !document.fullscreenElement) return plein(false);
       if (e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
       if (e.key === 'Delete' && sel && !prise) return supprimerSelection();
+      if (sensZoom(e) !== null) return changerZoom(sensZoom(e));
       if (!(e.ctrlKey || e.metaKey)) return;
       var k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); annuler(); }
