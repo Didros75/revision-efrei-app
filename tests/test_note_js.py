@@ -34,6 +34,12 @@ A.deepStrictEqual([graduation(3 * Math.PI / 2, 1), graduation(-Math.PI, 1), grad
 const plan = { x: [0, 1, 1, 0], y: [0, 1, 1, 0], eq: [{ t: 'y = x', c: '#000' }] }, ici = { x: 1, y: 1, l: 100, h: 100 }, garde = o => objetValide(JSON.parse(JSON.stringify(Object.assign({}, ici, o))));
 A.ok(objetValide(JSON.parse(JSON.stringify(av))) && garde({ plan }) && garde({ img: 'a'.repeat(40) + '.png' }));
 A.ok(![null, av.tab].some(objetValide) && !garde({}) && !garde({ tab: { c: [], l: [1] } }) && !garde({ plan: Object.assign({}, plan, { x: [0, 1, 1e-9, 0] }) }) && !garde({ img: '../x' }));
+// pages du PDF : on coupe au-dessus de ce qui tomberait au milieu, de proche en proche ; plus grand qu'une page : coupé quand même
+A.deepStrictEqual(coupesPages([[10, 20]], 100, 100, 98), [0]); A.deepStrictEqual(coupesPages([], 250, 100, 98), [0, 100, 198]);
+A.deepStrictEqual(coupesPages([[90, 130], [80, 91]], 150, 100, 98), [0, 80]); A.deepStrictEqual(coupesPages([[50, 300]], 300, 100, 98), [0, 100, 198, 296]);
+A.deepStrictEqual(coupesPages([[20, 60], [59, 110]], 110, 100, 98), [0, 100]);  // sinon page presque vide
+A.deepStrictEqual(blocsTableau(leTableau(0, 50, [10], [20, 30], false), 100), [[49, 101]]);
+A.deepStrictEqual(blocsTableau(leTableau(0, 50, [10], [40, 40], false), 100), [[49, 90], [90, 131]]);
 // cercle de rayon 2 : tous les segments à 2 du centre ; 1/x = y ne trace pas la droite x = 0
 const s = segmentsCourbe(imp('x^2 + y^2 = 4'), [-3, 3], [-3, 3], 100, 100);
 A.ok(s.length > 100 && s.every(q => Math.abs(Math.hypot(q[0], q[1]) - 2) < .01));

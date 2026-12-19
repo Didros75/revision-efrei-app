@@ -384,12 +384,22 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
             rel = f.relative_to(dossier).as_posix()
             if rel in cache:
                 continue
+            md = mc / (f.stem + ".md")
+            note = f.suffix.lower() == ".pdf" and md.exists() and (mc / (f.stem + ".note.json")).exists()  # note écrite dans l'appli, puis transcrite
             res["mesCours"].append({
-                "titre": f.stem, "chemin": rel, "manuscrit": False,
-                "original": en_pdf(f, sortie / "files" / m_slug / "mes-cours", sortie), "md": "",
+                "titre": f.stem, "chemin": rel, "manuscrit": note,
+                "original": en_pdf(f, sortie / "files" / m_slug / "mes-cours", sortie), "md": images_markdown(lire(md), mc, sortie, m_slug) if note else "",
+                "essais": {} if public or not note else {ia: t for ia in ("Claude", "Gemini") if (t := lire(mc / "_essais" / f"{f.stem} ({ia}).md"))},
                 "chapitre": (res["liens"].get(rel) or {}).get("chapitre", ""), "exercices": (res["liens"].get(rel) or {}).get("exercices", []),
                 "cles": [] if public else cles_note(f.stem),
             })
+    # Une note pas encore enregistrée en PDF : dans la même liste, sous le nom du PDF qu'elle aura (son titre et son chapitre y sont rangés).
+    for n in res["notes"]:
+        rel = f"Mes cours/{n['nom']}.pdf"
+        if not n["pdf"]:
+            lien = res["liens"].get(rel) if isinstance(res["liens"].get(rel), dict) else {}
+            res["mesCours"].append({"titre": n["nom"], "chemin": rel, "manuscrit": False, "sansPdf": True, "original": "", "md": "", "essais": {},
+                                    "chapitre": lien.get("chapitre", ""), "exercices": lien.get("exercices", []), "cles": []})
     # Titres changés à la main (bouton crayon, _liens.json → documents → titre) : seul l'affichage change, pas le fichier.
     for k in ("cours", "mesCours", "exercices", "corrections", "formules", "fiches", "resumes", "copies"):
         for d in res.get(k, []):

@@ -569,6 +569,116 @@ class Tests(unittest.TestCase):
             self.assertIn("source:", r)
             self.assertIn("les sous-espaces", r)
 
+    def test_deplacer_ouvrir_et_note(self):
+        import json, tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            a, b = racine / "Ingé 1" / "Maths" / "A", racine / "Ingé 1" / "Maths" / "B"
+            for f, x in {"DE/TD 1.pdf": b"td", "DE/_extraits/TD 1/sommaire.md": b"s", "Cours/Chap.pdf": b"c", "Fiches/f.md": b"md", "Fiches/f.pdf": b"pdf", "Mes cours/N.pdf": b"n", "Mes cours/N.md": b"t",
+                         "Mes cours/N.note.json": ('{"img":"' + "a" * 40 + '.png"}').encode(), "Mes cours/_images-notes/" + "a" * 40 + ".png": b"i", "Mes cours/_essais/N (Gemini).md": b"g",
+                         "Mes cours/Seule.note.json": b"{}", "Mes cours/perso.pdf": b"p", "Corrections/c.md": b"c"}.items():
+                (a / f).parent.mkdir(parents=True, exist_ok=True)
+                (a / f).write_bytes(x)
+            (b / "DE").mkdir(parents=True)
+            (a / "_liens.json").write_text(json.dumps({"documents": {"DE/TD 1.pdf": {"chapitre": "c1", "titre": "TD un"}, "Corrections/c.md": {"corrige": ["DE/TD 1.pdf"]}, "Mes cours/N.pdf": {"titre": "Ma note"}},
+                                                       "prives": ["DE/TD 1.pdf"]}), encoding="utf-8")
+
+            def appel(route, corps, m="Ingé 1/Maths/A"):
+                h = FausseRequete(origine="http://127.0.0.1:47321", methode="POST", corps=json.dumps(corps).encode(), chemin=route + "?m=" + m)
+                serveur_appli.traiter(h, route, racine)
+                return h.code, json.loads(h.wfile.getvalue().decode())
+
+            def liens(d):
+                return json.loads((d / "_liens.json").read_text(encoding="utf-8"))
+            ici, la = "Ingé 1/Maths/A", "Ingé 1/Maths/B"
+            with patch("serveur_appli.etat_transcriptions", return_value=[]):
+                # refusés : hors de la matière, autre matière inconnue, déjà là, type impossible, nom classé dans Exercices
+                for corps, attendu in (({"fichiers": ["../B/x"], "vers": la}, 400), ({"fichiers": ["DE/TD 1.pdf"], "vers": "Ingé 1/Maths/Z"}, 400), ({"fichiers": ["DE/TD 1.pdf"], "vers": ici}, 400),
+                                       ({"fichiers": ["_liens.json"], "vers": la}, 400), ({"fichiers": ["Corrections/c.md"], "vers": la, "type": "prof"}, 400), ({"fichiers": ["DE/TD 1.pdf"], "vers": ici, "type": "prof"}, 409)):
+                    self.assertEqual(appel("/api/deplacer", corps)[0], attendu, corps)
+                # même matière, autre type : les liens suivent
+                self.assertEqual(appel("/api/deplacer", {"fichiers": ["DE/TD 1.pdf"], "vers": ici, "type": "perso"}), (200, {"ok": True, "chemin": "Mes cours/TD 1.pdf"}))
+                l = liens(a)
+                self.assertEqual((l["documents"]["Mes cours/TD 1.pdf"]["titre"], l["documents"]["Corrections/c.md"]["corrige"], l["prives"]), ("TD un", ["Mes cours/TD 1.pdf"], ["Mes cours/TD 1.pdf"]))
+                self.assertTrue((a / "Mes cours/_extraits/TD 1/sommaire.md").exists() and not (a / "DE/TD 1.pdf").exists())
+                # autre matière : titre et « privé » gardés, chapitre oublié ; jamais d'écrasement
+                (b / "Mes cours").mkdir()
+                (b / "Mes cours/TD 1.pdf").write_bytes(b"autre")
+                self.assertEqual(appel("/api/deplacer", {"fichiers": ["Mes cours/TD 1.pdf"], "vers": la})[0], 409)
+                (b / "Mes cours/TD 1.pdf").unlink()
+                self.assertEqual(appel("/api/deplacer", {"fichiers": ["Mes cours/TD 1.pdf"], "vers": la})[0], 200)
+                self.assertEqual((liens(b)["documents"]["Mes cours/TD 1.pdf"], liens(b)["prives"], liens(a)["prives"]), ({"titre": "TD un"}, ["Mes cours/TD 1.pdf"], []))
+                # note faite dans l'appli : transcrite sans bouger, puis déplacée avec tout ce qui va avec
+                self.assertEqual(serveur_appli.manuscrit(racine, {"m": ici, "fichier": "Mes cours/N.pdf"}, deplacer=True)[1], "Mes cours/N.pdf")
+                note = next(x for x in serveur_appli.site_revision.matiere(a, racine / "_s")["mesCours"] if x["chemin"] == "Mes cours/N.pdf")
+                self.assertEqual((note["manuscrit"], note["md"], note["titre"], note["essais"]), (True, "t", "Ma note", {"Gemini": "g"}))
+                self.assertEqual(appel("/api/renommer", {"chemin": "Mes cours/Seule.pdf", "titre": "Seule au monde"})[0], 200)  # pas encore de PDF
+                self.assertEqual(appel("/api/renommer", {"chemin": "Mes cours/rien.pdf", "titre": "x"})[0], 400)
+                # un fichier bloqué : tout revient à sa place
+                vrai = serveur_appli.os.replace
+
+                def bloque(x, y):
+                    if str(x).endswith("N.note.json"):
+                        raise PermissionError("bloqué")
+                    return vrai(x, y)
+                trois = {"fichiers": ["Mes cours/N.pdf", "Mes cours/N.note.json", "Mes cours/N.md"], "vers": la}
+                with patch("serveur_appli.os.replace", bloque):
+                    self.assertEqual(appel("/api/deplacer", trois)[0], 500)
+                self.assertTrue((a / "Mes cours/N.pdf").exists() and not (b / "Mes cours/N.pdf").exists())
+                self.assertEqual(appel("/api/deplacer", trois)[0], 200)
+                for f in ("N.pdf", "N.note.json", "N.md", "_essais/N (Gemini).md", "_images-notes/" + "a" * 40 + ".png"):
+                    self.assertTrue((b / "Mes cours" / f).exists(), f)
+                self.assertEqual(liens(b)["documents"]["Mes cours/N.pdf"], {"titre": "Ma note"})
+                # fiche : toutes ses versions
+                self.assertEqual(appel("/api/deplacer", {"fichiers": ["Fiches/f"], "vers": la}), (200, {"ok": True, "chemin": "Fiches/f"}))
+                self.assertTrue((b / "Fiches/f.md").exists() and (b / "Fiches/f.pdf").exists())
+            with patch("serveur_appli.subprocess.Popen") as p:
+                self.assertEqual(appel("/api/ouvrir", {"chemin": "Cours/Chap.pdf"})[0], 200)
+                self.assertIn('/select,"', p.call_args[0][0])
+                self.assertEqual(appel("/api/ouvrir", {"chemin": "../../../x"})[0], 404)
+                self.assertEqual(p.call_count, 1)
+
+    def test_images_signalees(self):
+        import importer, tempfile
+        import claude_appli, docx, pptx
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "DE").mkdir()
+            for nom, taille in (("grande", (340, 174)), ("fleche", (90, 51))):
+                Image.new("RGB", taille, nom == "grande" and "red" or "blue").save(d / f"{nom}.png")
+            w = docx.Document()
+            w.add_paragraph("On note T(n) la complexité.")
+            w.add_picture(str(d / "grande.png"))
+            w.add_picture(str(d / "fleche.png"))
+            w.save(d / "DE" / "TD 2 (a).docx")
+            importer.extraire(d / "DE" / "TD 2 (a).docx")
+            images = claude_appli.images_feuille(d, "DE/TD 2 (a).docx")
+            self.assertEqual(len(images), 1)
+            with Image.open(images[0]) as im:
+                self.assertEqual(im.size, (340, 174))
+            self.assertIn(images[0], claude_appli.consigne_correction(d, "m", "DE/TD 2 (a).docx", [], [], []))
+            p = pptx.Presentation()
+            p.slides.add_slide(p.slide_layouts[6]).shapes.add_picture(str(d / "grande.png"), 0, 0)
+            p.save(d / "DE" / "Diapos.pptx")
+            importer.extraire(d / "DE" / "Diapos.pptx")
+            self.assertEqual(len(claude_appli.images_feuille(d, "DE/Diapos.pptx")), 1)
+            # PDF scanné : l'image de la page est sortie, la correction la lit
+            Image.open(d / "grande.png").save(d / "DE" / "Scan.pdf")
+            importer.extraire(d / "DE" / "Scan.pdf")
+            images = claude_appli.images_feuille(d, "DE/Scan.pdf")
+            self.assertEqual(len(images), 1)
+            self.assertIn(images[0], claude_appli.consigne_correction(d, "m", "DE/Scan.pdf", [], [], []))
+            # un logo (même image sur 3 pages) ne compte pas
+            class Ref:
+                def __init__(self, n, l, h): self.idnum, self.o = n, {"/Subtype": "/Image", "/Width": l, "/Height": h}
+                def get_object(self): return self.o
+            logo, schema, puce = Ref(1, 300, 300), Ref(2, 300, 300), Ref(3, 20, 20)
+            class Lecteur:
+                pages = [{"/Resources": {"/XObject": x}} for x in ({"/L": logo, "/P": puce}, {"/L": logo, "/S": schema}, {"/L": logo})]
+            self.assertEqual(importer.pages_avec_image(Lecteur), {2})
+
     def test_corbeille_fiche_sans_extension(self):
         import json, tempfile
         with tempfile.TemporaryDirectory() as t:

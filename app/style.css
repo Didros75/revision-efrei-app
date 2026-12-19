@@ -475,13 +475,8 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 .choix-correction .info { margin: 0; width: 100%; }
 .corrige-de { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0; }
 .tuile-boite { position: relative; }
-.grille .tuile-boite > .tuile { padding-right: 84px; }
+.grille .tuile-boite > .tuile { padding-right: 56px; }
 .grille > .tuile-boite:first-child .tuile { border-top: 0; }
-.icone.renom { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); margin: 0; opacity: .35; }
-.tuile-boite:hover .icone.renom, .icone.renom:focus-visible { opacity: 1; }
-.icone.suppr { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); margin: 0; opacity: .35; }
-.tuile-boite:hover .icone.suppr, .icone.suppr:focus-visible { opacity: 1; }
-.icone.suppr:hover { color: var(--mauvais); background: color-mix(in srgb, var(--mauvais) 14%, transparent); }
 .bouton.poubelle { padding: 0; width: 40px; display: inline-flex; align-items: center; justify-content: center; }
 .bouton.poubelle .ic { margin: 0; width: 19px; height: 19px; color: currentColor; }
 /* ---------- événements et mini-calendrier ---------- */
@@ -526,6 +521,11 @@ summary:hover .icone.mini, .icone.mini:focus-visible { opacity: 1; }
 
 /* ---------- menu « ⋯ » d'un document ---------- */
 .menu-doc { position: relative; z-index: 4; margin-left: auto; }  /* sous le haut de page (z-index 5) quand on défile */
+.tuile-boite > .menu-doc { position: absolute; right: 10px; top: calc(50% - 17px); z-index: auto; opacity: .55; }
+.tuile-boite:hover > .menu-doc, .menu-doc:focus-within, .tuile-boite > .menu-doc[open] { opacity: 1; }
+.tuile-boite > .menu-doc[open] { z-index: 4; }
+.tuile-boite > .menu-doc > .menu-corps { min-width: 240px; }
+.grille:has(.menu-doc[open]) { overflow: visible; position: relative; z-index: 4; }  /* le menu dépasse de la liste */
 .menu-doc > summary { list-style: none; cursor: pointer; font-size: 20px; line-height: 1; min-width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
 .menu-doc > summary::-webkit-details-marker { display: none; }
 .menu-doc[open] > summary { background: var(--accent-doux); }

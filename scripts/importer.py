@@ -27,6 +27,70 @@ def repondre(**kw):
     print(json.dumps(kw, ensure_ascii=True))
 
 
+# Le texte extrait ne contient pas les images : on les signale (0 token), l'IA les ouvre quand elle en a besoin (toujours pour une correction).
+IMAGE_MIN = 12_000  # en pixels : en dessous, une flèche, une puce ou un symbole
+
+
+def garder_image(dossier: Path, n: int, donnees: bytes) -> str:
+    """Image d'un Word ou d'un PowerPoint (l'IA ne sait pas ouvrir ces formats) → _extraits/<doc>/images/. Renvoie la ligne à mettre dans le texte."""
+    from PIL import Image
+    import io
+    try:
+        im = Image.open(io.BytesIO(donnees))
+        if im.width * im.height < IMAGE_MIN:
+            return ""
+        im = im.convert("RGBA")
+        im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im).convert("RGB")
+        im.thumbnail((1600, 1600))
+        cible = dossier / "images" / f"image-{n:03d}.png"
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        im.save(cible)
+    except (OSError, ValueError, Image.DecompressionBombError):  # dessin Windows (wmf, emf)…
+        return "(image illisible par l'appli : à voir dans le document)"
+    return f"(image à regarder si le texte ne suffit pas : {cible.relative_to(dossier.parent.parent).as_posix()})"
+
+
+def pages_avec_image(lecteur) -> set:
+    """Pages d'un PDF qui montrent une vraie image, sans les logos (la même image sur 3 pages ou plus).
+    shortcut: un schéma dessiné en traits (pas une image) n'est pas vu ; à revoir si l'IA en rate."""
+    ou = {}
+
+    def voir(ressources, page, niveau=0):
+        for x in ((ressources or {}).get("/XObject") or {}).values():
+            o = x.get_object()
+            if o.get("/Subtype") == "/Image" and int(o.get("/Width", 0)) * int(o.get("/Height", 0)) >= IMAGE_MIN:
+                ou.setdefault(getattr(x, "idnum", id(o)), set()).add(page)
+            elif o.get("/Subtype") == "/Form" and niveau < 3:
+                voir(o.get("/Resources"), page, niveau + 1)
+    for i, page in enumerate(lecteur.pages, start=1):
+        try:
+            voir(page.get("/Resources"), i)
+        except Exception:  # page abîmée : on continue
+            pass
+    return {p for pages in ou.values() if len(pages) < 3 for p in pages}
+
+
+def marquer_pages(morceaux: list, lecteur, f: Path) -> list:
+    """Images d'un PDF. Jusqu'à 20 pages (une feuille) elles sont sorties en fichiers : Claude ne peut pas afficher un PDF sans un outil
+    que le PC n'a pas forcément. Au-delà (gros cours), la page est seulement signalée."""
+    pages, dossier, vues, res = pages_avec_image(lecteur), vider_images(f), set(), []
+    for i, m in enumerate(morceaux, start=1):
+        lignes = []
+        if i in pages and len(morceaux) <= 20:
+            try:
+                for im in lecteur.pages[i - 1].images:
+                    if im.data not in vues:
+                        vues.add(im.data)
+                        lignes.append(garder_image(dossier, len(vues), im.data))
+            except Exception:  # format d'image inconnu de pypdf
+                pass
+        lignes = [x for x in lignes if x]
+        if i in pages and not lignes and "pas de texte lisible" not in m:
+            lignes = ["(image sur cette page : à voir dans le PDF)"]
+        res.append(m + "".join(f"\n{x}\n" for x in lignes))
+    return res
+
+
 def extraire_pdf(f: Path):
     from pypdf import PdfReader
 
@@ -44,7 +108,7 @@ def extraire_pdf(f: Path):
     avert = None
     if n and vides / n > 0.5:
         avert = "PDF surtout scanné (images) : Claude lira les pages en image quand il en aura besoin."
-    return morceaux, n, avert, plan_signets_pdf(lecteur)
+    return marquer_pages(morceaux, lecteur, f), n, avert, plan_signets_pdf(lecteur)
 
 
 def plan_signets_pdf(lecteur):
@@ -130,11 +194,20 @@ def plan_par_titres(morceaux):
     return plan
 
 
+def vider_images(f: Path) -> Path:
+    """_extraits/<doc>, sans les images de la préparation d'avant."""
+    dossier = f.parent / "_extraits" / nom_extrait(f.stem)
+    for vieille in (dossier / "images").glob("image-*.png"):
+        vieille.unlink()
+    return dossier
+
+
 def extraire_pptx(f: Path):
     from pptx import Presentation
 
     pres = Presentation(str(f))
-    morceaux = []
+    morceaux, images = [], vider_images(f)
+    n = 0
     for i, diapo in enumerate(pres.slides, start=1):
         lignes = []
         for forme in diapo.shapes:
@@ -146,7 +219,14 @@ def extraire_pptx(f: Path):
             if getattr(forme, "has_table", False) and forme.has_table:
                 for ligne in forme.table.rows:
                     lignes.append("| " + " | ".join(c.text.strip() for c in ligne.cells) + " |")
-            if forme.shape_type == 13:  # image
+            try:
+                image = forme.image.blob
+            except (AttributeError, KeyError, ValueError):  # pas une image, ou une image liée qui n'est pas dans le fichier
+                image = None
+            if image:
+                n += 1
+                lignes.append(garder_image(images, n, image) or "(petite image sur la diapo)")
+            elif forme.shape_type == 13:
                 lignes.append("(image sur la diapo)")
         if diapo.has_notes_slide:
             cadre = diapo.notes_slide.notes_text_frame  # None si la diapo a des notes sans zone de texte
@@ -182,6 +262,7 @@ def extraire_docx(f: Path):
 
     d = docx.Document(str(f))
     sections, plan = [], []
+    images, vues = vider_images(f), set()
     courant = {"titre": "Début du document", "lignes": []}
 
     def niveau(par):
@@ -192,6 +273,12 @@ def extraire_docx(f: Path):
         return 0
 
     for bloc in d.element.body.iterchildren():
+        for rid in bloc.xpath(".//a:blip/@r:embed") if bloc.tag.endswith(("}p", "}tbl")) else []:
+            if rid in d.part.related_parts and rid not in vues:
+                vues.add(rid)
+                ligne = garder_image(images, len(vues), d.part.related_parts[rid].blob)
+                if ligne:
+                    courant["lignes"].append(ligne)
         if bloc.tag.endswith("}p"):
             par = Paragraph(bloc, d)
             t = par.text.strip()
@@ -246,13 +333,13 @@ def extraire(f: Path, texte_md: str | None = None):
         texte_md = version_ia.read_text(encoding="utf-8")
 
     if ext == ".md":  # transcription d'un manuscrit : citée avec le nom du manuscrit (le PDF de Mes cours/_originaux)
-        original = f.parent / "_originaux" / (f.stem + ".pdf")
-        morceaux = morceaux_markdown(f.read_text(encoding="utf-8"), original.name if original.exists() else f.name)
+        original = next((x for x in (f.parent / "_originaux" / (f.stem + ".pdf"), f.with_suffix(".pdf")) if x.exists()), f)  # le 2e : note écrite dans l'appli
+        morceaux = morceaux_markdown(f.read_text(encoding="utf-8"), original.name)
         n, avert, plan = len(morceaux), None, []
     elif ext == ".pdf" and texte_md:
         from pypdf import PdfReader
         lecteur = PdfReader(str(f))
-        morceaux = morceaux_markdown(texte_md, f.name, len(lecteur.pages))
+        morceaux = marquer_pages(morceaux_markdown(texte_md, f.name, len(lecteur.pages)), lecteur, f)
         n, avert, plan = len(morceaux), None, plan_signets_pdf(lecteur)
     elif ext == ".pdf":
         morceaux, n, avert, plan = extraire_pdf(f)

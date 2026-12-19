@@ -450,6 +450,8 @@ def manuscrit(racine: Path, c: dict, deplacer: bool = False):
     deplacer : un PDF posé directement dans Mes cours passe d'abord dans Mes cours/_originaux (il devient un manuscrit transcrit)."""
     d = dossier_matiere(racine, str(c.get("m") or ""))
     pdf = (d / str(c.get("fichier") or "")).resolve() if d else None
+    if pdf and pdf.parent == (d / "Mes cours").resolve() and pdf.suffix.lower() == ".pdf" and pdf.is_file() and pdf.with_suffix(".note.json").is_file():
+        return d, pdf.relative_to(d.resolve()).as_posix(), pdf  # note écrite dans l'appli : son PDF reste à côté d'elle (il est refait à chaque export)
     if deplacer and pdf and pdf.parent == (d / "Mes cours").resolve() and pdf.suffix.lower() == ".pdf" and pdf.is_file():
         cible = d / "Mes cours" / "_originaux" / pdf.name
         with _verrou:
@@ -537,8 +539,8 @@ def corriger(d: Path, m: str, feuille: str):
             and not any(x.startswith("_") for x in f.relative_to(d.resolve()).parts)):
         return 400, {"ok": False, "erreur": "feuille introuvable"}
     feuille = f.relative_to(d.resolve()).as_posix()
-    if not (claude_appli.extraits(d, feuille) / "sommaire.md").exists():  # texte pas encore extrait : on le fait (0 token)
-        subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
+    # Toujours refait (0 token, quelques secondes) : une feuille préparée avant n'a pas ses images repérées.
+    subprocess.run([sys.executable, str(IMPORTER), "extraire", str(f)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
     mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if x.get("chemin") == m), {})
     liens = lire_liens(d) or {}
     docs = liens.get("documents") if isinstance(liens.get("documents"), dict) else {}
@@ -1070,6 +1072,132 @@ def enregistrer_courbe(h, racine: Path):
     return 200, {"ok": True, "chemin": rel}
 
 
+def fichiers_doc(d: Path, rel: str) -> list[Path]:
+    """Les fichiers d'un document de la matière ; liste vide si le chemin est refusé ou n'existe pas."""
+    p, d = (d / rel).resolve(), d.resolve()
+    if not rel or len(rel) > 400 or not p.is_relative_to(d) or p == d:
+        return []
+    # « Fiches/x » (sans extension) = toutes ses versions : x.md, x.pdf…
+    trouves = [p] if p.is_file() else [f for f in p.parent.glob("*") if f.is_file() and f.stem == p.name] if p.parent.is_dir() else []
+    return [] if any(f.name.startswith("_") for f in trouves) else trouves
+
+
+def document_connu(d: Path, rel: str) -> bool:
+    """Vrai aussi pour « Mes cours/x.pdf » d'une note manuscrite pas encore enregistrée en PDF."""
+    return bool(fichiers_doc(d, rel) or (re.fullmatch(r"Mes cours/[^/]+\.pdf", rel) and fichiers_doc(d, rel[:-4] + ".note.json")))
+
+
+def ouvrir_document(h, racine: Path):
+    """POST /api/ouvrir?m=, corps {chemin} : l'explorateur Windows, avec le fichier sélectionné."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    try:
+        trouves = fichiers_doc(d, str(lire_json(h, 5000)["chemin"])) if d else []
+    except (ValueError, KeyError, OSError):
+        trouves = []
+    if not trouves:
+        return 404, {"ok": False, "erreur": "fichier introuvable"}
+    subprocess.Popen(f'explorer /select,"{trouves[0]}"')  # pas une liste : l'explorateur veut les guillemets autour du chemin seul
+    return 200, {"ok": True}
+
+
+def deplacer_document(h, racine: Path):
+    """POST /api/deplacer?m=, corps {fichiers (dans la matière), vers (matière), type ("" : le même)}.
+    Son texte préparé, ses transcriptions et ses images suivent. Jamais d'écrasement ; si un fichier bloque, tout revient à sa place."""
+    d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
+    try:
+        corps = lire_json(h, 20_000)
+        rels, genre = corps["fichiers"], str(corps.get("type") or "")
+        vers = dossier_matiere(racine, str(corps.get("vers") or ""))
+        assert d and vers and isinstance(rels, list) and 0 < len(rels) <= 5 and all(isinstance(r, str) for r in rels)
+        groupes = {r: fichiers_doc(d, r) for r in rels}
+        assert all(groupes.values()) and genre in ("", "prof", "exos", "perso", "fiche", "correction")
+    except (ValueError, KeyError, AssertionError, OSError):
+        return 400, {"ok": False, "erreur": "document ou matière refusé"}
+    d, vers = d.resolve(), vers.resolve()
+    tous = [f for l in groupes.values() for f in l]
+    if any(x["m"] == str((parse_qs(urlparse(h.path).query).get("m") or [""])[0]) and x["fichier"] in rels and x["etat"] == "en-cours" for x in etat_transcriptions()):
+        return 409, {"ok": False, "erreur": "il est en train d'être lu par l'IA : attends la fin"}
+    if genre:
+        if len(rels) > 1 or any(f.suffix.lower() not in AJOUTS[genre][1] for f in tous):
+            return 400, {"ok": False, "erreur": "ce document ne peut pas changer de type"}
+        if genre == "prof" and site_revision.explicite(tous[0].name):  # l'appli classe ces noms dans Exercices, où qu'ils soient
+            return 409, {"ok": False, "erreur": "son nom (TD, TP, DE…) le classe toujours dans Exercices : renomme d'abord le fichier sur ton PC"}
+        sous = AJOUTS[genre][0]
+        if sous is None:  # le dossier de cours que la matière a déjà
+            mat = next((x for x in (_etat["donnees"] or {}).get("matieres", []) if (racine / x["chemin"]).resolve() == vers), {})
+            sous = next((c["dossier"] for c in mat.get("cours", []) if c.get("dossier")), "Cours")
+
+    def place(f: Path) -> Path:
+        return vers / sous / f.name if genre else vers / f.relative_to(d)
+    paires = [(f, place(f)) for f in tous]
+    copies = []
+    for f in tous:
+        ex = f.parent / "_extraits" / site_revision.nom_extrait(f.stem)
+        seul = not any(x.is_file() and x.stem == f.stem and x not in tous for x in f.parent.iterdir())  # TD2.docx et TD2.pdf partagent leur texte préparé
+        if ex.is_dir() and seul and (ex, place(f).parent / "_extraits" / ex.name) not in paires:
+            paires.append((ex, place(f).parent / "_extraits" / ex.name))
+        if f.parent == d / "Mes cours" or f.parent == d / "Mes cours" / "_originaux":
+            for ia in NOM_MOTEUR:
+                essai = version_a_part(d, f.name, ia)
+                if not genre and essai.is_file() and (essai, vers / essai.relative_to(d)) not in paires:
+                    paires.append((essai, vers / essai.relative_to(d)))
+        if f.name.endswith(".note.json"):  # ses images (captures) : copiées, une autre note peut s'en servir
+            for nom in set(re.findall(r"[0-9a-f]{40}\.png", f.read_text(encoding="utf-8"))):
+                copies.append((d / "Mes cours" / "_images-notes" / nom, vers / "Mes cours" / "_images-notes" / nom))
+    if all(a == b for a, b in paires):
+        return 400, {"ok": False, "erreur": "il est déjà là"}
+    pris = next((b for a, b in paires if b.exists() and a.is_file()), None)
+    if pris:
+        return 409, {"ok": False, "erreur": f"« {pris.name} » existe déjà là-bas"}
+    paires = [(a, b) for a, b in paires if not b.exists()]  # vieux texte préparé d'un document du même nom : il sera refait
+    with _verrou:
+        liens, liens2 = lire_liens(d), lire_liens(vers)
+        if liens is None or liens2 is None:
+            return 409, {"ok": False, "erreur": "_liens.json illisible : rien n'a été déplacé"}
+        faits = []
+        try:
+            for a, b in copies:
+                if a.is_file() and not b.exists():
+                    b.parent.mkdir(parents=True, exist_ok=True)
+                    ecrire_sur(b, a.read_bytes())
+            for a, b in paires:
+                b.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(a, b)
+                faits.append((a, b))
+        except OSError as e:
+            for a, b in reversed(faits):
+                os.replace(b, a)
+            return 500, {"ok": False, "erreur": f"fichier bloqué (ouvert dans un autre programme, ou OneDrive) : rien n'a été déplacé ({type(e).__name__})"}
+        noms = {}
+        for r, l in groupes.items():
+            nouveau = place(l[0]).relative_to(vers).as_posix()
+            noms[r] = nouveau if l[0].relative_to(d).as_posix() == r else Path(nouveau).with_suffix("").as_posix()
+            if r.endswith(".note.json"):  # titre et chapitre d'une note sont rangés sous le nom de son PDF
+                noms[r[:-10] + ".pdf"] = nouveau[:-10] + ".pdf"
+        if vers == d:
+            liens2 = liens
+        docs = liens.get("documents") if isinstance(liens.get("documents"), dict) else {}
+        for a, b in noms.items():
+            entree = docs.pop(a, None)
+            if isinstance(entree, dict):
+                if vers != d:  # chapitre et feuilles liées : ceux de l'ancienne matière
+                    entree = {k: v for k, v in entree.items() if k not in ("chapitre", "exercices", "corrige", "pour")}
+                if entree:
+                    liens2.setdefault("documents", {})[b] = entree
+            if a in liens.get("prives", []):  # un document privé le reste
+                liens["prives"] = [x for x in liens["prives"] if x != a]
+                liens2.setdefault("prives", []).append(b)
+        if vers == d:
+            for e in docs.values():
+                for k in ("exercices", "corrige", "pour") if isinstance(e, dict) else ():
+                    if isinstance(e.get(k), list):
+                        e[k] = [noms.get(x, x) for x in e[k]]
+        else:
+            ecrire_liens(vers, liens2)
+        ecrire_liens(d, liens)
+    return 200, {"ok": True, "chemin": noms[rels[0]]}
+
+
 def corbeille(h, racine: Path):
     """POST /api/corbeille?m=, corps {fichiers: [chemins dans la matière]}. Retire aussi leurs liens dans _liens.json."""
     d = dossier_matiere(racine, (parse_qs(urlparse(h.path).query).get("m") or [""])[0])
@@ -1081,10 +1209,8 @@ def corbeille(h, racine: Path):
         return 400, {"ok": False, "erreur": "demande refusée"}
     chemins = []
     for r in rels:
-        p = (d / r).resolve()
-        # « Fiches/x » (sans extension) = toutes ses versions : x.md, x.pdf…
-        trouves = [p] if p.is_file() else [f for f in p.parent.glob("*") if f.is_file() and f.stem == p.name] if p.parent.is_dir() else []
-        if not p.is_relative_to(d) or p == d or not trouves or any(f.name.startswith("_") for f in trouves):
+        trouves = fichiers_doc(d, r)
+        if not trouves:
             return 400, {"ok": False, "erreur": f"fichier refusé : {r}"}
         chemins += trouves
     with _verrou:
@@ -1250,7 +1376,7 @@ def ranger_document(h, racine: Path):
     try:
         corps = lire_json(h, 5000)
         rel, chap, nouveau = str(corps["chemin"]), str(corps.get("chapitre") or "")[:300], str(corps.get("chapitreNouveau") or "").strip()[:120]
-        assert d and rel and len(rel) <= 400 and ".." not in rel.split("/") and (d / rel).resolve().is_relative_to(d.resolve()) and (d / rel).is_file()
+        assert d and document_connu(d, rel)
     except (ValueError, KeyError, AssertionError, OSError):
         return 400, {"ok": False, "erreur": "document refusé"}
     with _verrou:
@@ -1278,7 +1404,7 @@ def renommer_document(h, racine: Path):
     try:
         corps = lire_json(h, 5000)
         rel, titre = str(corps["chemin"]), str(corps.get("titre") or "").strip()[:120]
-        assert d and rel and len(rel) <= 400 and ".." not in rel.split("/") and (d / rel).resolve().is_relative_to(d.resolve()) and (d / rel).is_file()
+        assert d and document_connu(d, rel)
     except (ValueError, KeyError, AssertionError, OSError):
         return 400, {"ok": False, "erreur": "document refusé"}
     with _verrou:
@@ -1732,9 +1858,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
     elif chemin in ("/api/carte", "/api/score") and h.command == "POST":
         code, rep = progression(h, chemin, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/renommer", "/api/modules", "/api/semestre", "/api/courbe", "/api/restaurer") and h.command == "POST":
+    elif chemin in ("/api/chapitres", "/api/ajouter", "/api/corbeille", "/api/archiver", "/api/supprimer-matiere", "/api/document", "/api/renommer", "/api/modules", "/api/semestre", "/api/courbe", "/api/restaurer", "/api/ouvrir", "/api/deplacer") and h.command == "POST":
         code, rep = {"/api/courbe": enregistrer_courbe, "/api/chapitres": enregistrer_chapitres, "/api/ajouter": ajouter, "/api/corbeille": corbeille, "/api/archiver": archiver,
-                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre, "/api/restaurer": restaurer}[chemin](h, racine)
+                     "/api/supprimer-matiere": supprimer_matiere, "/api/document": ranger_document, "/api/renommer": renommer_document, "/api/modules": enregistrer_modules, "/api/semestre": changer_semestre, "/api/restaurer": restaurer, "/api/ouvrir": ouvrir_document, "/api/deplacer": deplacer_document}[chemin](h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/note-image" and h.command == "GET":
         q = parse_qs(urlparse(h.path).query)
