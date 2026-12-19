@@ -212,9 +212,15 @@ textarea.chercher { resize: vertical; }
 }
 .depot:hover, .depot.survol { border-color: var(--accent); background: var(--accent-doux); }
 .depot strong { color: var(--accent); }
-.pdf { display: flex; flex-direction: column; gap: 10px; }
+.pdf, .pdf-defile { display: flex; flex-direction: column; gap: 10px; }
+/* Ctrl + molette : les pages débordent à droite ; la barre reste visible en bas de l'écran (celle du cadre serait à la fin du PDF) */
+.pdf-defile { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.pdf-barre { position: sticky; bottom: 0; z-index: 3; overflow-x: auto; overflow-y: hidden; }
+.pdf-barre > div { height: 1px; }
+.volet .pdf-barre { bottom: -30px; }  /* tout en bas, malgré la marge du volet */
+.pdf-barre[hidden] { display: none; }
 .colonne { max-width: 900px; margin-inline: auto; }
-.pagepdf { width: 100%; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(20, 28, 45, .18); overflow: hidden; }
+.pagepdf { width: calc(100% * var(--zoom-pdf, 1)); flex: none; margin-inline: auto; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(20, 28, 45, .18); overflow: hidden; }
 .pagepdf canvas { display: block; width: 100%; height: 100%; }
 
 /* Accueil : années et domaines repliables */

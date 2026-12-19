@@ -106,6 +106,7 @@
 
   // ---------- lecteur PDF (PDF.js : marche aussi sur téléphone) ----------
   var PDFJS = 'vendor/';
+  var PIXELS_PAGE = 24e6;  // taille maximale d'une page dessinée (environ 100 Mo) : au-delà, un grand zoom remplirait la mémoire
   function racineDefilement(el) {
     for (var x = el.parentElement; x; x = x.parentElement) if (x.classList && x.classList.contains('volet')) return x;
     return null;
@@ -122,23 +123,29 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
     pdfjsLib.getDocument(typeof source === 'string' ? { url: source, disableRange: true, disableStream: true } : { data: source }).promise.then(function (pdf) {
       return pdf.getPage(1).then(function (p1) {
-        var v1 = p1.getViewport({ scale: 1 }), ratio = Math.min(window.devicePixelRatio || 1, 2), cases = [];
-        boite.innerHTML = '';
+        var v1 = p1.getViewport({ scale: 1 }), ratio = Math.min(window.devicePixelRatio || 1, 2), cases = [], tours = 0, zoom = 1;
+        boite.innerHTML = '<div class="pdf-defile"></div><div class="pdf-barre" tabindex="-1" aria-hidden="true" hidden><div></div></div>';
+        var cadre = boite.firstChild, barre = boite.lastChild;
         for (var n = 1; n <= pdf.numPages; n++) {
           var c = document.createElement('div');
           c.className = 'pagepdf'; c.dataset.n = n; c.style.aspectRatio = v1.width + ' / ' + v1.height;
-          boite.appendChild(c); cases.push(c);
+          cadre.appendChild(c); cases.push(c);
         }
         function dessiner(c) {
           if (c.dataset.fait) return;
-          c.dataset.fait = '1';
+          var tour = c.dataset.fait = String(++tours);
           pdf.getPage(+c.dataset.n).then(function (pg) {
+            if (c.dataset.fait !== tour) return;  // zoomé encore, ou page déjà loin
             var base = pg.getViewport({ scale: 1 });
             c.style.aspectRatio = base.width + ' / ' + base.height;
-            var vp = pg.getViewport({ scale: (Math.max(280, c.clientWidth) / base.width) * ratio });
-            var cv = document.createElement('canvas');
+            var vp = pg.getViewport({ scale: Math.min((Math.max(280, c.clientWidth) / base.width) * ratio * echelleDe(cadre), Math.sqrt(PIXELS_PAGE / (base.width * base.height))) });
+            var cv = document.createElement('canvas'), vieux = c.querySelector('canvas');
             cv.width = vp.width; cv.height = vp.height;
-            c.appendChild(cv);
+            if (!vieux) c.prepend(cv);
+            var peint = pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise.then(function () {
+              if (vieux && c.dataset.fait === tour) vieux.replaceWith(cv);  // après un zoom : l'ancienne image reste jusqu'à ce que la nette soit prête
+            });
+            if (c.querySelector('.textLayer')) return peint;  // le texte suit tout seul la largeur de la page
             // Texte invisible posé sur la page : on peut le sélectionner (clic droit → Demander à l'IA). Rien sur un scan.
             var couche = document.createElement('div');
             couche.className = 'textLayer';
@@ -147,13 +154,54 @@
             new ResizeObserver(echelle).observe(c);
             c.appendChild(couche);
             if (pdfjsLib.renderTextLayer) pdfjsLib.renderTextLayer({ textContentSource: pg.streamTextContent(), container: couche, viewport: pg.getViewport({ scale: c.clientWidth / base.width }), textDivs: [] }).promise.catch(function () {});
-            return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+            return peint;
           });
         }
         var obs = new IntersectionObserver(function (es) {
-          es.forEach(function (e) { if (e.isIntersecting) dessiner(e.target); });
+          es.forEach(function (e) {
+            var c = e.target, cv = c.querySelector('canvas');
+            if (e.isIntersecting) dessiner(c);
+            else if (zoom > 1 && cv) { cv.remove(); cv.width = 0; c.dataset.fait = ''; }  // page zoomée sortie de l'écran : sa grosse image est rendue
+          });
         }, { root: racineDefilement(boite), rootMargin: '900px 0px' });
         cases.forEach(function (c) { obs.observe(c); });
+        // Zoom de ce PDF seul : le point sous x, y (pixels de l'écran) reste à sa place, puis les pages sont redessinées nettes.
+        var attente = 0;
+        function majBarre() {
+          barre.hidden = cadre.scrollWidth <= cadre.clientWidth + 1;
+          barre.firstChild.style.width = cadre.scrollWidth + 'px';
+          barre.scrollLeft = cadre.scrollLeft;
+        }
+        function zoomerPdf(z, x, y) {
+          z = Math.min(4, Math.max(.5, z));
+          if (z === zoom) return;
+          zoom = z;
+          var c = cases.filter(function (p) { return p.getBoundingClientRect().bottom >= y; })[0] || cases[cases.length - 1];
+          var r = c.getBoundingClientRect(), fx = (x - r.left) / r.width, fy = (y - r.top) / r.height, ech = echelleDe(cadre), volet = racineDefilement(boite);
+          cadre.style.setProperty('--zoom-pdf', z);
+          r = c.getBoundingClientRect();
+          cadre.scrollLeft += (r.left + fx * r.width - x) / ech;
+          var dy = r.top + fy * r.height - y;
+          if (volet) volet.scrollTop += dy / ech; else window.scrollBy(0, dy);
+          majBarre();
+          clearTimeout(attente);
+          attente = setTimeout(function () { cases.forEach(function (p) { p.dataset.fait = ''; obs.unobserve(p); obs.observe(p); }); }, 200);
+        }
+        cadre.addEventListener('scroll', function () { barre.scrollLeft = cadre.scrollLeft; }, { passive: true });
+        barre.addEventListener('scroll', function () { cadre.scrollLeft = barre.scrollLeft; }, { passive: true });
+        new ResizeObserver(majBarre).observe(cadre);
+        if (APPLI_PC) {
+          cadre.addEventListener('wheel', function (e) {
+            if (!e.ctrlKey) return;
+            e.preventDefault();
+            zoomerPdf(zoom * facteurMolette(e), e.clientX, e.clientY);
+          }, { passive: false });
+          cadre.zoomClavier = function (sens) {  // Ctrl + / - / 0, autour du milieu de ce qu'on voit
+            var r = (racineDefilement(boite) || document.documentElement).getBoundingClientRect(), h = cadre.getBoundingClientRect();
+            var haut = Math.max(0, r.top, h.top), bas = Math.min(window.innerHeight, h.bottom, racineDefilement(boite) ? r.bottom : Infinity);
+            zoomerPdf(sens ? zoom * (sens > 0 ? 1.25 : .8) : 1, h.left + h.width / 2, (haut + bas) / 2);
+          };
+        }
         boite.allerPage = function (n) {
           var cible = cases[Math.min(Math.max(n, 1), cases.length) - 1];
           dessiner(cible);
@@ -3957,7 +4005,7 @@
     var pages = {
       general: (APPLI_PC ? rubrique('Semestre actuel', 'Les matières des autres semestres vont dans « Mes cours archivés ». « Int » : l’IA écrit en anglais et les textes s’affichent traduits.') +
           '<div id="reg-semestre" class="reg-semestre"></div>' +
-          rubrique('Zoom de l’appli', 'Agrandit toute l’appli. Sur une note, Ctrl + molette (ou deux doigts) agrandit seulement la feuille.') +
+          rubrique('Zoom de l’appli', 'Agrandit toute l’appli. Sur une note ou un PDF, Ctrl + molette agrandit seulement la feuille ou le PDF.') +
           '<div class="reg-zoom"><input type="range" id="reg-zoom" min="60" max="200" step="5" aria-label="Zoom de l’appli"><output id="reg-zoom-val"></output>' +
           '<button class="bouton second" id="reg-zoom-100">Remettre à 100 %</button></div>' : '') +
         rubrique('Flashcards', '« Écrire ma réponse » : tu tapes ta réponse avant de voir celle de la carte.') + choix('mode', [['retourner', 'Retourner la carte'], ['ecrire', 'Écrire ma réponse']]) +
@@ -4788,6 +4836,7 @@
     hauteurScinde();
     ecrire(CLE_ZOOM, z);
   }
+  function facteurMolette(e) { return Math.exp(-Math.max(-12, Math.min(12, e.deltaY)) / 100); }  // un cran de molette : 13 % ; pincement du pavé tactile : petits pas
   function sensZoom(e) {  // Ctrl + : 1 ; Ctrl - : -1 ; Ctrl 0 : 0 ; autre touche : null
     if (!e.ctrlKey || e.altKey) return null;
     return e.key === '+' || e.key === '=' ? 1 : e.key === '-' ? -1 : /^(Digit|Numpad)0$/.test(e.code) ? 0 : null;
@@ -4796,7 +4845,14 @@
     zoomer(lire(CLE_ZOOM, 1));
     document.documentElement.style.touchAction = 'pan-x pan-y';  // écran tactile : pas de zoom à deux doigts
     window.addEventListener('wheel', function (e) { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
-    window.addEventListener('keydown', function (e) { if (sensZoom(e) !== null) e.preventDefault(); });
+    window.addEventListener('keydown', function (e) {
+      var sens = sensZoom(e), l = document.querySelectorAll('.pdf-defile');
+      if (sens === null) return;
+      e.preventDefault();
+      // Le PDF sous la souris, sinon le seul de la page (à côté d'une note, c'est la feuille qui zoome).
+      var c = document.querySelector('.pdf-defile:hover') || (l.length === 1 && !document.querySelector('.note-ecran') ? l[0] : null);
+      if (c && c.zoomClavier) c.zoomClavier(sens);
+    });
   }
   document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
   // Cours et exercices ajoutés à la main (explorateur…) : pas encore de texte pour l'IA. Un petit message propose de les préparer (script, sans IA, 0 token).
@@ -5724,7 +5780,7 @@
     zone.addEventListener('wheel', function (e) {  // Ctrl + molette, ou pincement du pavé tactile (petits pas)
       if (!e.ctrlKey) return;
       e.preventDefault();
-      if (!trait && !prise && !gommage && !lasso) zoomerFeuille(zoom * Math.exp(-Math.max(-12, Math.min(12, e.deltaY)) / 100), e.clientX, e.clientY);
+      if (!trait && !prise && !gommage && !lasso) zoomerFeuille(zoom * facteurMolette(e), e.clientX, e.clientY);
     }, { passive: false });
     // Écran tactile, deux doigts : les écarter ou les pincer zoome la feuille, les bouger la fait défiler. Écouté avant l'écriture (capture).
     var doigts = {}, pince = null;
@@ -6405,7 +6461,7 @@
       if (e.key === 'Escape' && document.body.classList.contains('note-plein') && !document.fullscreenElement) return plein(false);
       if (e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
       if (e.key === 'Delete' && sel && !prise) return supprimerSelection();
-      if (sensZoom(e) !== null) return changerZoom(sensZoom(e));
+      if (sensZoom(e) !== null) return droite.querySelector('.pdf-defile:hover') ? null : changerZoom(sensZoom(e));  // souris sur un PDF : c'est lui qui zoome
       if (!(e.ctrlKey || e.metaKey)) return;
       var k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); annuler(); }
