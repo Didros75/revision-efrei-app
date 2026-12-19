@@ -247,6 +247,9 @@ body.separation-en-cours { user-select: none; cursor: col-resize; }
 .volet.cours { border-left: 1px solid var(--trait); background: var(--papier); padding-top: 0; }
 .barre-volet { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 8px 0; background: var(--papier); font-size: .9em; }
 .volet.cours-dessus { position: sticky; top: 0; z-index: 4; height: 58%; padding: 0 14px; margin: -14px -18px 12px; background: var(--papier); border-bottom: 2px solid var(--accent, var(--trait)); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+/* PDF à côté : toute la largeur pour la page, juste un filet de chaque côté */
+.volet:has(> .pdf) { padding-inline: 4px; }
+.volet:has(> .pdf) > .barre-volet { padding-inline: 8px; }
 .barre-volet strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .barre-volet .icone { margin-left: auto; }
 
@@ -411,6 +414,13 @@ a.dash-carte:hover { border-color: var(--accent); }
 .trouve-titre { font-weight: 650; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .trouve-c .bouton { margin-top: auto; align-self: flex-start; padding: 5px 12px; font-size: .88em; }
 .trouve-c .meta { overflow: hidden; text-overflow: ellipsis; }
+/* chargement fantôme : les cases ont la taille des vraies */
+.fantome i { display: block; width: 45%; height: .85em; margin: .3em 0; border-radius: 5px; background: var(--trait); animation: fantome 1.1s ease-in-out infinite alternate; }
+.fantome .trouve-haut i { width: 5em; height: .75em; } .fantome .trouve-haut i + i { width: 4em; }
+.fantome > i:nth-of-type(1) { width: 60%; height: 1em; }
+.fantome > i:last-child { width: 5.2em; height: 2.2em; margin: auto 0 0; border-radius: 8px; }
+.trouves > .fantome:nth-child(2) i { animation-delay: .15s; } .trouves > .fantome:nth-child(3) i { animation-delay: .3s; }
+@keyframes fantome { from { opacity: .9; } to { opacity: .4; } }
 .trouve-plus { align-items: center; justify-content: center; border-style: dashed; cursor: pointer; color: var(--doux); }
 .trouve-plus:hover { border-color: var(--accent); color: var(--accent-texte); }
 .plus-signe { font-size: 1.8em; font-weight: 750; color: var(--accent-texte); line-height: 1; }

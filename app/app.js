@@ -1256,11 +1256,14 @@
     document.getElementById('pomo-raz').onclick = function () { pomo.fin = 0; pomo.reste = 1500; maj(); };
     if (pomo.fin && !pomo.t) pomo.t = setInterval(maj, 1000);
   }
+  // OneNote met quelques secondes à répondre : des cases vides gardent la place (autant que la dernière fois, aucune s'il n'y avait rien).
+  var CLE_TROUVES = 'revisions-nb-trouves', TITRE_TROUVES = 'Trouvé sur ton PC, pas encore dans tes cours';
+  var FANTOME = '<div class="trouve-c fantome" aria-hidden="true"><div class="trouve-haut"><i></i><i></i></div><i></i><i></i><i></i></div>';
   function contenuCarte(id, c) {
     var label = function (ic, t) { return '<span class="dash-label">' + icone(ic) + t + '</span>'; };
     if (id === 'cal') return calendrier();
     if (id === 'reprendre') return htmlRecents(c.derniere);
-    if (id === 'trouves') return '';
+    if (id === 'trouves') return label('dossier', TITRE_TROUVES) + '<div class="trouves" aria-busy="true">' + FANTOME.repeat(Math.min(3, lire(CLE_TROUVES, 3))) + '</div>';
     if (id === 'avenir') {
       return label('calendrier', 'À venir' + (peutAjouterEvt() ? '<button class="icone mini ajout-evt" data-nouvel-evt="" aria-label="Ajouter un événement" title="Ajouter un événement">+</button>' : '')) +
         (c.controles.length ? '<ul class="dash-frise">' + c.controles.slice(0, 4).map(function (x) {
@@ -1314,7 +1317,7 @@
       '</div>';
     var ordre = ordreBento(lignes);
     ordre.forEach(function (id, i) {
-      html += '<div class="dash-carte b-' + id + (id === 'cal' ? ' dash-cal' : '') + '" data-carte="' + id + '"' + (bentoEdit ? ' draggable="true"' : '') + (id === 'cal' ? ' id="dash-cal"' : id === 'reprendre' ? ' id="dash-recents"' : id === 'trouves' ? ' id="dash-trouves" hidden' : '') + '>' +
+      html += '<div class="dash-carte b-' + id + (id === 'cal' ? ' dash-cal' : '') + '" data-carte="' + id + '"' + (bentoEdit ? ' draggable="true"' : '') + (id === 'cal' ? ' id="dash-cal"' : id === 'reprendre' ? ' id="dash-recents"' : id === 'trouves' ? ' id="dash-trouves"' + (lire(CLE_TROUVES, 3) ? '' : ' hidden') : '') + '>' +
         (bentoEdit ? '<div class="bento-outils"><button data-bento="suppr" data-id="' + id + '" aria-label="Retirer" title="Retirer">✕</button></div>' : '') +
         contenuCarte(id, ctx) + '</div>';
     });
@@ -1686,28 +1689,32 @@
   function remplirTrouves() {
     var z = document.getElementById('dash-trouves');
     if (!z) return;
-    chargerTrouves().then(function (l) {
+    if (trouves.liste && trouves.quand) afficher(trouves.liste);  // déjà cherché : pas de cases vides pendant la nouvelle recherche
+    chargerTrouves().then(afficher);
+    function afficher(l) {
       if (!document.body.contains(z)) return;
       var IC = { onenote: 'onenote', 'a-ranger': 'dossier', telechargements: 'telechargement' };
       var cartes = [];
       l.forEach(function (t, i) {
         var m = t.matiere && D.matieres.filter(function (x) { return x.chemin === t.matiere; })[0];
-        if (!m && !t.nouvelle) return;
         cartes.push('<div class="trouve-c"><div class="trouve-haut"><span class="puce-source">' + icone(IC[t.source]) + esc(SOURCES[t.source]) + '</span><span class="meta">' + ilYa(t.quand) + '</span></div>' +
           '<strong class="trouve-titre">' + esc(t.titre) + '</strong>' +
-          '<span class="meta">' + (m ? esc(m.nom) : 'Bloc-notes « ' + esc(t.nouvelle) + ' » : pas encore de matière') + '</span>' +
-          (m ? '<button class="bouton second" data-ajouter="' + i + '" data-m="' + esc(m.id) + '">Ajouter</button>'
+          '<span class="meta">' + (m ? esc(m.nom) : t.nouvelle ? 'Bloc-notes « ' + esc(t.nouvelle) + ' » : pas encore de matière' : 'Matière à choisir') + '</span>' +
+          (m || !t.nouvelle ? '<button class="bouton second" data-ajouter="' + i + '" data-m="' + esc(m ? m.id : '') + '">Ajouter</button>'
             : '<button class="bouton second" data-creer-matiere="' + esc(t.nouvelle) + '" data-premier="' + i + '">Créer la matière</button>') + '</div>');
       });
+      ecrire(CLE_TROUVES, cartes.length);
+      if (z.rendu === cartes.join('')) return;  // rien de neuf : ne pas remplacer un bouton pendant qu'on clique dessus
+      z.rendu = cartes.join('');
       if (!cartes.length) { z.hidden = true; return; }
       z.hidden = false;
       var outils = z.querySelector('.bento-outils');
       // Deux derniers trouvés, puis une case « + » qui ouvre la liste complète (pas de défilement sur l'accueil).
-      z.innerHTML = '<span class="dash-label">' + icone('dossier') + 'Trouvé sur ton PC, pas encore dans tes cours</span><div class="trouves">' + cartes.slice(0, 2).join('') +
+      z.innerHTML = '<span class="dash-label">' + icone('dossier') + TITRE_TROUVES + '</span><div class="trouves">' + cartes.slice(0, 2).join('') +
         (cartes.length > 2 ? '<button class="trouve-c trouve-plus" id="trouves-plus"><span class="plus-signe">+' + (cartes.length - 2) + '</span>autres trouvés</button>' : '') + '</div>';
       if (outils) z.insertBefore(outils, z.firstChild);
       function lier(zone) {
-        zone.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
+        zone.querySelectorAll('[data-ajouter]').forEach(function (b) { b.onclick = function () { ouvrirAjout(b.dataset.m && matiere(b.dataset.m), l[+b.dataset.ajouter]); }; });
         zone.querySelectorAll('[data-creer-matiere]').forEach(function (b) { b.onclick = function () { creerMatiere(b.dataset.creerMatiere, l[+b.dataset.premier]); }; });
       }
       lier(z);
@@ -1720,8 +1727,9 @@
         lier(corps);
         fenetreAjout.showModal();
       };
-    });
+    }
   }
+  window.addEventListener('focus', remplirTrouves);  // retour du navigateur : le cours qu'on vient de télécharger apparaît
   // Nouvelle matière (ex. un bloc-notes OneNote sans matière) : <année>/<domaine>/<nom>, puis on y ajoute la page.
   function creerMatiere(nom, element) {
     var annees = ANNEES.slice(), domaines = POLES.slice();
@@ -2414,11 +2422,11 @@
     var n = nom.replace(/\.[^.]+$/, '');
     return /(^|[^A-Za-z])(DE|DS|DST|CE|TD|TP)([^A-Za-z]|$)/.test(n) || /devoir|examen|exam([^a-z]|$)|mock|mid ?term|partiel|annale|contr[ôo]le|interro|exercices?|exercises?|(^|[^a-z])exos?([^a-z]|$)/i.test(n);
   }
-  // Cours trouvés sur le PC (OneNote, À ranger, Téléchargements) : gardés une minute, OneNote met quelques secondes à répondre.
+  // Cours trouvés sur le PC (OneNote, À ranger, Téléchargements) : gardés dix secondes ici ; la réponse lente de OneNote est gardée une minute par le serveur.
   var trouves = { quand: 0, liste: null };
   function chargerTrouves(forcer) {
     if (!APPLI_PC) return Promise.resolve([]);
-    if (!forcer && trouves.liste && Date.now() - trouves.quand < 60000) return Promise.resolve(trouves.liste);
+    if (!forcer && trouves.liste && Date.now() - trouves.quand < 10000) return Promise.resolve(trouves.liste);
     return fetch('/api/suggestions').then(function (r) { return r.json(); }).then(function (j) {
       trouves = { quand: Date.now(), liste: j.suggestions || [] };
       return trouves.liste;
@@ -2716,10 +2724,12 @@
   }
   var ajoutMatiere = null;
   function boutonAjouter(m) { ajoutMatiere = m; }
-  function ouvrirAjout(m, element) {
-    document.querySelector('#fenetre-ajout h2').textContent = 'Ajouter à ' + m.nom;
-    formulaireAjout(m, document.getElementById('ajout-corps'), element);
-    fenetreAjout.showModal();
+  function ouvrirAjout(m, element) {  // sans matière (nom du fichier pas reconnu) : on la choisit d'abord
+    var corps = document.getElementById('ajout-corps'), titreF = document.querySelector('#fenetre-ajout h2');
+    function titre(x) { titreF.textContent = 'Ajouter ' + (x ? 'à ' + x.nom : '« ' + element.titre + ' »'); }
+    titre(m);
+    if (m) formulaireAjout(m, corps, element); else choisirOuAjouter(corps, titre, element);
+    if (!fenetreAjout.open) fenetreAjout.showModal();  // déjà ouverte depuis la liste complète
   }
   if (bAjout) bAjout.onclick = function () {
     var corps = document.getElementById('ajout-corps'), titreF = document.querySelector('#fenetre-ajout h2');
@@ -2771,7 +2781,7 @@
     });
   }
   // Bouton + hors d'une matière : année (la dernière vue dans Mes cours), puis module, puis matière ; le formulaire s'ouvre dessous.
-  function choisirOuAjouter(corps, quandChoisie) {
+  function choisirOuAjouter(corps, quandChoisie, element) {
     var annees;
     function regrouper() {
       annees = {};
@@ -2825,7 +2835,7 @@
       zChoix.hidden = true;
       zF.innerHTML = '<button type="button" class="aj-retour" aria-label="Changer de matière">← Changer de matière</button><div></div>';
       zF.firstChild.onclick = function () { zF.innerHTML = ''; zChoix.hidden = false; quandChoisie(null); };
-      formulaireAjout(m, zF.lastChild);
+      formulaireAjout(m, zF.lastChild, element);
       (corps.closest('dialog') || corps).scrollTop = 0;
     }
     brancherNouvelleMatiere(zMat, function (chemin) {

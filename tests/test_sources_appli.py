@@ -53,7 +53,7 @@ class Doublons(unittest.TestCase):
             import os, time
             for i, nom in enumerate(["IML TD3.pdf", "IML TD3 (1).pdf", "IML cours 9.pdf"]):
                 (d / nom).write_bytes(b"%PDF")
-                os.utime(d / nom, (time.time() - 100 * i, time.time() - 100 * i))
+                os.utime(d / nom, (time.time() + 1000 - 100 * i,) * 2)
             vrai, s.lister_onenote = s.lister_onenote, lambda: []
             vrai_tel, s.TELECHARGEMENTS = s.TELECHARGEMENTS, racine / "absent"
             try:
@@ -61,6 +61,25 @@ class Doublons(unittest.TestCase):
             finally:
                 s.lister_onenote, s.TELECHARGEMENTS = vrai, vrai_tel
             self.assertEqual([x["titre"] for x in l], ["IML TD3", "IML cours 9"])  # le plus récent d'abord, le doublon en moins
+
+    def test_telechargement_tout_juste_arrive(self):
+        with tempfile.TemporaryDirectory() as t:
+            import os, time
+            from unittest import mock
+            racine, tel = Path(t), Path(t) / "tel"
+            tel.mkdir()
+            for nom in ("IML vieux.pdf", "Rapport sans rapport.pdf", "Arithmetic notes.pdf"):
+                (tel / nom).write_bytes(b"%PDF")
+            os.utime(tel / "Arithmetic notes.pdf", (1e9, 1e9))  # vieux fichier, copié à l'instant
+            ages = {"IML vieux.pdf": 30, "Rapport sans rapport.pdf": 8, "Arithmetic notes.pdf": 0}
+            vraie = s.arrivee
+            if os.name == "nt":  # la date de création n'existe pas partout
+                self.assertLess(time.time() - vraie(tel / "Arithmetic notes.pdf"), 60)
+            with mock.patch.object(s, "lister_onenote", lambda: []), mock.patch.object(s, "TELECHARGEMENTS", tel), \
+                    mock.patch.object(s, "arrivee", lambda p: time.time() - ages[p.name] * 86400):
+                l = s.suggestions(racine, MATIERES, {})
+            # Le nouveau d'abord, même sans matière reconnue ; l'inconnu de plus d'une semaine n'est pas proposé.
+            self.assertEqual([(x["titre"], x["matiere"]) for x in l], [("Arithmetic notes", ""), ("IML vieux", "Ingé 1/Informatique/IML")])
 
 
 class Fichiers(unittest.TestCase):
