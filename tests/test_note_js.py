@@ -54,6 +54,18 @@ class NoteJs(unittest.TestCase):
         r = subprocess.run(["node", "-"], input=code + ESSAIS, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
 
+    def test_documents_par_chapitre(self):
+        code = re.search(r"  function rangerParChapitre\(.*?\n  }\n", JS, re.S)[0] + r"""
+const chap = (id, titre, ...ks) => ({ id, titre, cm: ks.map(k => ({ k })) });
+const chaps = [chap('auto:1', 'Chapitre 1', 2), chap('auto:2', 'Chapitre 2', 0, 1), chap('auto:3', 'Chapitre 3', 1), chap('auto:Cours|IPv6|1', 'IPv6', 3)];
+const docs = ['b', 'a', 'Chapitre 1', 'IPv6', 'sans texte'].map(titre => ({ titre }));
+// ordre des chapitres ; chaque document une seule fois, même sans chapitre
+require('assert').deepStrictEqual(rangerParChapitre(chaps, docs, 'cm').map(s => [s.titre, ...s.ks]),
+  [['Chapitre 1', 2], ['Chapitre 2', 0], ['Plusieurs chapitres', 1], ['Sans chapitre', 3, 4]]);
+"""
+        r = subprocess.run(["node", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+
 
 if __name__ == "__main__":
     unittest.main()

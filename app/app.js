@@ -2168,13 +2168,36 @@
     if (onglet === 'revisions') return ongletRevisions(m, corps);
     if (onglet === 'entrainements') return ongletEntrainements(m, corps);
     if (onglet === 'cm') {
-      corps.innerHTML = liste(m.cours.map(function (c, k) { return tuileDoc(m, { g: 'cours', k: k }); }), 'Pas encore de support du prof dans cette matière.');
+      corps.innerHTML = listeParChapitre(m, 'cours', 'cm') || '<p class="info">Pas encore de support du prof dans cette matière.</p>';
       return;
     }
     corps.innerHTML = barreCreer([['exos', 'Générer des exercices']]) + liste(sujetsProf(m).map(function (it) { return tuileDoc(m, it); })
       .concat(m.copies.map(function (c, k) { return tuileDoc(m, { g: 'copies', k: k }); })), 'Pas encore de sujet d’exercices, de TP ou de DE dans cette matière.') +
       ((m.corrections || []).length ? '<h2 class="rubrique">Corrections</h2>' + liste(m.corrections.map(function (c, k) { return tuileDoc(m, { g: 'corrections', k: k }); }), '') : '');
     brancherCreer(corps);
+  }
+
+  // Cours magistraux et Mes cours : chaque document une seule fois, sous son chapitre, dans l'ordre des chapitres.
+  function rangerParChapitre(chaps, docs, cle) {
+    var plusieurs = { titre: 'Plusieurs chapitres', ks: [] }, sans = { titre: 'Sans chapitre', ks: [] };
+    var sections = chaps.map(function (c) { return { titre: c.titre, ks: [] }; });
+    docs.forEach(function (d, k) {
+      var l = [];
+      chaps.forEach(function (c, i) { if (c[cle].some(function (it) { return it.k === k; })) l.push(i); });
+      var c = chaps[l[0]];
+      // Un support sans numéro devient un « chapitre » à son nom : pas la peine d'écrire ce nom deux fois.
+      if (!c || c.id === 'autres' || c.id === 'sans-chapitre' || (cle === 'cm' && /^auto:\D/.test(c.id) && c.titre === d.titre)) sans.ks.push(k);
+      else (l.length > 1 ? plusieurs : sections[l[0]]).ks.push(k);
+    });
+    return sections.concat(plusieurs, sans).filter(function (s) { return s.ks.length; });
+  }
+  function listeParChapitre(m, g, cle) {
+    var l = rangerParChapitre(chapitresDe(m), m[g], cle).map(function (s) {
+      return { titre: s.titre, html: s.ks.map(function (k) { return tuileDoc(m, { g: g, k: k }); }).join('') };
+    }).filter(function (s) { return s.html; });  // vide : tout est archivé
+    return l.map(function (s) {
+      return (l.length > 1 || !/^(Plusieurs chapitres|Sans chapitre)$/.test(s.titre) ? '<h2 class="rubrique">' + esc(s.titre) + '</h2>' : '') + '<div class="grille">' + s.html + '</div>';
+    }).join('');
   }
 
   // Tout : un chapitre replié par ligne ; dedans, cours du prof, mes cours et exercices séparés par des traits.
@@ -3552,12 +3575,7 @@
     });
   }
   function listeMesCours(m, corps) {
-    var chaps = chapitresDe(m);
-    var html = m.mesCours.length ? '<div class="grille">' + m.mesCours.map(function (d, k) {
-      var c = chaps.filter(function (x) { return x.id === d.chapitre; })[0];
-      return tuileDoc(m, { g: 'mesCours', k: k }).replace('</h2>', '</h2><div class="meta">' + esc(c ? c.titre : 'Sans chapitre') + '</div>');
-    }).join('') + '</div>' : '<p class="info">Pas encore de note à toi dans cette matière.</p>';
-    corps.innerHTML = html;
+    corps.innerHTML = listeParChapitre(m, 'mesCours', 'mes') || '<p class="info">Pas encore de note à toi dans cette matière.</p>';
     if (APPLI_PC) {
       corps.insertAdjacentHTML('afterbegin', '<div class="outils-chap"><button class="bouton" id="nouvelle-note">Nouvelle note manuscrite</button><button class="bouton second" id="ajout-mes">Ajouter un cours à moi</button></div>');
       document.getElementById('ajout-mes').onclick = function () { bAjout.click(); };
