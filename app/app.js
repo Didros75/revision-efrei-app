@@ -4799,12 +4799,12 @@
   function largeurTrait(t, pr) { return t.o === 'surligneur' || t.f ? t.e : t.e * (0.35 + 1.3 * (pr == null ? .5 : pr)); }
   function milieu(a, b) { return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
   // Un trait : courbes entre les milieux des points, épaisseur selon la pression du stylet. depuis : redessine seulement la fin (trait en cours).
-  function tracerTrait(ctx, t, depuis) {
+  function tracerTrait(ctx, t, papier, depuis) {
     var p = t.p, n = p.length, j;
     if (!n) return;
     ctx.save();
     ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.strokeStyle = ctx.fillStyle = t.c;
+    ctx.strokeStyle = ctx.fillStyle = encreSur(t.c, papier);
     if (t.f) {  // forme redressée (droite, rectangle, ovale) : des segments droits, épaisseur fixe
       ctx.lineWidth = t.e * (0.35 + 1.3 * p[0][2]);
       ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
@@ -4844,6 +4844,12 @@
   // ---------- blocs d'une note : tableaux { tab: { c: largeurs, l: hauteurs, t: ligne de titre } } et graphiques { plan: … }. Rangés avec les images (doc.images) ;
   // jamais modifiés, toujours remplacés par un neuf : « Annuler » et le cache des courbes s'appuient dessus. ----------
   // <calculs-note> (testé par tests/test_note_js.py)
+  // Le stylo « noir » est le stylo contrasté : blanc sur papier sombre. Le fichier garde #1d1d1f : changer de papier suffit à l'inverser.
+  // Une couleur qui n'en est pas une (« sombre », « creme »… : d'anciens traits écrits après un changement de papier) compte comme du noir.
+  function encreSur(c, papier) {
+    if (!/^#[0-9a-f]{6}$/i.test(c)) c = '#1d1d1f';
+    return papier === 'sombre' && c === '#1d1d1f' ? '#ffffff' : c;
+  }
   function cumul(l, n) { for (var s = 0, k = 0; k < n; k++) s += l[k]; return s; }
   function rang(l, v) { for (var k = 0; k < l.length - 1 && v >= l[k]; k++) v -= l[k]; return k; }  // la case où tombe v
   function leTableau(x, y, c, l, t) { return { tab: { c: c, l: l, t: t }, x: x, y: y, l: r1(cumul(c, c.length)), h: r1(cumul(l, l.length)) }; }
@@ -4995,7 +5001,7 @@
     ctx.moveTo(M + L + 13, y0); ctx.lineTo(M + L + 6, y0 - 4); ctx.lineTo(M + L + 6, y0 + 4); ctx.moveTo(x0, M - 13); ctx.lineTo(x0 - 4, M - 6); ctx.lineTo(x0 + 4, M - 6); ctx.fill();
     ctx.save(); ctx.beginPath(); ctx.rect(M, M, L, H); ctx.clip();
     ctx.lineWidth = 2; ctx.lineJoin = ctx.lineCap = 'round';
-    var cs = courbesDe(x);
+    var cs = courbesDe(x).map(function (c) { return Object.assign({}, c, { c: encreSur(c.c, papier) }); });
     cs.forEach(function (c) { if (!c.pt) { ctx.strokeStyle = c.c; ctx.stroke(c.trace); } });
     ctx.restore();
     ctx.font = '12px "Segoe UI", system-ui, sans-serif'; ctx.textBaseline = 'middle';
@@ -5102,8 +5108,8 @@
         else { ctx.fillStyle = 'rgba(128, 136, 150, .25)'; ctx.fillRect(im.x, im.y, im.l, im.h); }  // pas encore chargée, ou fichier disparu
       });
     });
-    doc.traits.forEach(function (t) { poser(t, function () { tracerTrait(ctx, t); }); });
-    if (enCours) tracerTrait(ctx, enCours);
+    doc.traits.forEach(function (t) { poser(t, function () { tracerTrait(ctx, t, (doc.fond || {}).couleur); }); });
+    if (enCours) tracerTrait(ctx, enCours, (doc.fond || {}).couleur);
   }
   function distSegment(q, a, b) {
     var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l)) : 0;
@@ -5365,6 +5371,7 @@
     var o = lire('note-outils', null) || {};
     o.outil = NOTE_TAILLES[o.outil] ? o.outil : 'stylo';
     o.stylo = o.stylo || { c: '#1d1d1f', e: 2 }; o.surligneur = o.surligneur || { c: '#ffe14d', e: 16 }; o.gomme = o.gomme || { e: 14 }; o.selection = {};
+    o.stylo.c = encreSur(o.stylo.c); if (!/^#/.test(o.surligneur.c)) o.surligneur.c = '#ffe14d';  // réglages abîmés par l'ancien changement de papier
     var docs = [null, null];  // documents à droite (« genre:n ») ; null : volet fermé
     var infoNote = (m.notes || []).filter(function (x) { return x.nom === nom; })[0];
     var GENRES_NOTE = [['cours', 'Cours du prof'], ['exercices', 'Exercices'], ['corrections', 'Corrections'], ['mesCours', 'Mes cours'], ['fiches', 'Fiches'], ['resumes', 'Résumés'], ['formules', 'Formules']];
@@ -5439,7 +5446,7 @@
     var passe = [], futur = [];
     function copie() { return { fond: doc.fond, l: doc.l, h: doc.h, traits: doc.traits.slice(), images: doc.images }; }  // images : liste remplacée à chaque changement, jamais modifiée
     function instantane() { passe.push(copie()); if (passe.length > 100) passe.shift(); futur = []; }
-    function remettre(c) { Object.assign(doc, c); choisir([]); majEspace(); dessiner(); modifie(); }
+    function remettre(c) { Object.assign(doc, c); choisir([]); majEspace(); dessiner(); modifie(); majOutils(); }
     function annuler() { if (passe.length && !trait && !prise) { futur.push(copie()); remettre(passe.pop()); } }
     function retablir() { if (futur.length && !trait && !prise) { passe.push(copie()); remettre(futur.pop()); } }
 
@@ -5467,16 +5474,27 @@
     }
 
     // --- outils : stylo, surligneur, gomme, couleurs, épaisseurs ---
+    // Curseur dessiné ici (celui de Windows peut passer au blanc sur papier blanc) : un petit rond de la couleur du stylo, une croix pour la sélection.
+    function majCurseur() {
+      var papier = doc.fond.couleur, fond = NOTE_PAPIERS[papier] || '#ffffff', contraste = encreSur('#1d1d1f', papier), c = encreSur(o[o.outil].c || contraste, papier);
+      var a = luminance(c) + .05, b = luminance(fond) + .05;
+      if (Math.max(a, b) / Math.min(a, b) < 2) c = contraste;  // jaune sur blanc… : on ne le verrait pas
+      var forme = o.outil === 'selection' ? '<path d="M12 2v20M2 12h20"/>' : '<circle cx="12" cy="12" r="3.5"/>';
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none"><g stroke="' + fond + '" stroke-width="3.5">' + forme + '</g><g stroke="' + c + '" stroke-width="1.5">' + forme + '</g></svg>';
+      defile.style.setProperty('--curseur', 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 12 12, crosshair');
+    }
     function majOutils() {
       vue.querySelectorAll('[data-outil]').forEach(function (b) { b.classList.toggle('actif', b.dataset.outil === o.outil); b.setAttribute('aria-pressed', b.dataset.outil === o.outil); });
       var ou = o[o.outil], pal = NOTE_PALETTES[o.outil];
       vue.querySelector('.note-couleurs').innerHTML = pal.map(function (c) {
-        return '<button class="pastille-couleur' + (c[0] === ou.c ? ' actif' : '') + '" data-couleur="' + c[0] + '" style="background:' + c[0] + '" title="' + c[1] + '" aria-label="Couleur ' + c[1] + '" aria-pressed="' + (c[0] === ou.c) + '"></button>';
+        var teinte = encreSur(c[0], doc.fond.couleur), nomC = teinte === c[0] ? c[1] : 'Blanc';
+        return '<button class="pastille-couleur' + (c[0] === ou.c ? ' actif' : '') + '" data-couleur="' + c[0] + '" style="background:' + teinte + '" title="' + nomC + '" aria-label="Couleur ' + nomC + '" aria-pressed="' + (c[0] === ou.c) + '"></button>';
       }).join('') + (pal.length ? '<label class="pastille-couleur autre' + (pal.some(function (c) { return c[0] === ou.c; }) ? '' : ' actif') + '" title="Autre couleur"><input type="color" value="' + ou.c + '" aria-label="Autre couleur"></label>' : '');
       vue.querySelector('.note-tailles').innerHTML = NOTE_TAILLES[o.outil].map(function (t, k) {
         var nomT = ['Fin', 'Moyen', 'Épais'][k];
         return '<button class="outil taille' + (t === ou.e ? ' actif' : '') + '" data-taille="' + t + '" title="' + nomT + '" aria-label="' + nomT + '" aria-pressed="' + (t === ou.e) + '"><span style="width:' + (4 + 4 * k) + 'px;height:' + (4 + 4 * k) + 'px"></span></button>';
       }).join('');
+      majCurseur();
       ecrire('note-outils', o);
     }
     var barre = vue.querySelector('.note-outils');
@@ -5485,7 +5503,7 @@
       if (!b) return;
       fermerMenu();
       if (b.dataset.outil) { o.outil = b.dataset.outil; choisir([]); majOutils(); }
-      else if (b.dataset.couleur) { o[o.outil].c = b.dataset.couleur; majOutils(); }
+      else if (b.dataset.couleur && b.closest('.note-couleurs')) { o[o.outil].c = b.dataset.couleur; majOutils(); }
       else if (b.dataset.taille) { o[o.outil].e = +b.dataset.taille; majOutils(); }
     });
     barre.addEventListener('change', function (e) { if (e.target.type === 'color') { o[o.outil].c = e.target.value; majOutils(); } });
@@ -5507,7 +5525,7 @@
       instantane();
       doc.fond = Object.assign({}, doc.fond, ch);
       ecrire('note-fond', doc.fond);
-      dessiner(); modifie(); menuPage();
+      dessiner(); modifie(); menuPage(); majOutils();
     }
     function menuDeroulant(pop, remplir) {
       var d = pop.parentElement;
@@ -6060,7 +6078,7 @@
         if (trait.t.o === 'surligneur') dessiner();
         else {
           ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -defile.scrollLeft * dpr, -defile.scrollTop * dpr);
-          tracerTrait(ctx, trait.t, Math.max(1, trait.fait - 1));
+          tracerTrait(ctx, trait.t, doc.fond.couleur, Math.max(1, trait.fait - 1));
         }
         trait.fait = trait.t.p.length;
       });

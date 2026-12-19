@@ -13,6 +13,9 @@ const av = leTableau(10, 10, [100, 100], [40, 40], false), t = { p: [[130, 70, .
 A.deepStrictEqual(encreTableau(av, leTableau(10, 10, [150, 100], [40, 60], false), t, b), { p: [[180, 70, .5]] }.p ? Object.assign({}, t, { p: [[180, 70, .5]] }) : 0);
 A.deepStrictEqual(encreTableau(av, leTableau(10, 10, [100, 100, 100], [40, 40], false), t, b, i => i + 1).p, [[230, 70, .5]]);
 A.strictEqual(encreTableau(av, leTableau(10, 10, [100], [40, 40], false), t, b, i => i === 1 ? -1 : i), null);
+// stylo noir : blanc sur papier sombre seulement, les autres couleurs ne bougent pas
+A.deepStrictEqual(['blanc', 'creme', 'sombre', undefined].map(p => encreSur('#1d1d1f', p)), ['#1d1d1f', '#1d1d1f', '#ffffff', '#1d1d1f']); A.strictEqual(encreSur('#d12f2f', 'sombre'), '#d12f2f');
+A.deepStrictEqual([encreSur('creme', 'sombre'), encreSur('sombre', 'blanc')], ['#ffffff', '#1d1d1f']);  // anciens traits
 // équations
 const f = s => lireEquation(s).f, imp = s => lireEquation(s).imp;
 A.strictEqual(f('y = 2x + 1')(3), 7); A.strictEqual(f('f(x) = x² − 0,5')(2), 3.5); A.strictEqual(f('|x| + √4')(-3), 5); A.strictEqual(f('3')(9), 3);

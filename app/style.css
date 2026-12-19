@@ -1060,7 +1060,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .note-pop .case { display: block; margin-top: 8px; }
 .note-pop .bouton.poubelle { width: auto; gap: 6px; margin-top: 10px; padding: 6px 12px; }
 .note-zone { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.note-defile { position: absolute; inset: 0; overflow: auto; touch-action: none; cursor: crosshair; }
+.note-defile { position: absolute; inset: 0; overflow: auto; touch-action: none; cursor: var(--curseur, crosshair); }
 .note-espace { pointer-events: none; }
 /* écran partagé : la hauteur est posée au pixel près (hauteurScinde) ; 100vh, agrandi par le zoom de l'appli, ferait défiler la page */
 :root body.en-scinde, body.en-scinde #appli { min-height: 0; }
