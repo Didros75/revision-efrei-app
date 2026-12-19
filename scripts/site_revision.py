@@ -63,6 +63,18 @@ def slug(t: str) -> str:
     return s.strip("-")[:60] or "x"
 
 
+def id_unique(annee: str, domaine: str, nom: str, pris: set[str]) -> str:
+    """« Électricité » en P1 et en P2 : la première garde « electricite » (pages récentes, plis…), la suivante ajoute son année et son domaine."""
+    base = slug(nom)
+    if base in pris:
+        base = debut = f"{base}-{slug(annee)}-{slug(domaine)}"
+        n = 2
+        while base in pris:
+            base, n = f"{debut}-{n}", n + 1
+    pris.add(base)
+    return base
+
+
 def copier(src: Path, dest_dir: Path, sortie: Path) -> str:
     dest_dir.mkdir(parents=True, exist_ok=True)
     cible = dest_dir / src.name
@@ -151,8 +163,8 @@ def est_prepare(fichier: Path):
     return "echec" if e.exists() and e.stat().st_mtime >= fichier.stat().st_mtime else False
 
 
-def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", public: bool = False) -> dict:
-    m_slug = slug(dossier.name)
+def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", public: bool = False, ident: str = "") -> dict:
+    m_slug = ident or slug(dossier.name)  # aussi le nom du dossier de ses PDF : deux matières ne doivent pas le partager
     res = {"nom": dossier.name, "id": m_slug, "annee": annee, "domaine": domaine, "chemin": f"{annee}/{domaine}/{dossier.name}", "cours": [], "chapitres": [], "mesCours": [], "liens": {}, "fiches": [], "cartes": [], "resumes": [], "exercices": [], "copies": [], "qcm": [], "echeances": [], "planning": [], "corrections": [], "formules": [], "ressources": []}
     try:
         liens = json.loads(lire(dossier / "_liens.json") or "{}")
@@ -540,7 +552,7 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
     A_CONVERTIR.clear()
     UTILISES.clear()
     sortie.mkdir(parents=True, exist_ok=True)
-    matieres = []
+    matieres, pris = [], set()
 
     def dossiers(p: Path):
         return [d for d in sorted(p.iterdir()) if d.is_dir() and not d.name.startswith(("_", ".")) and d.name not in RESERVES] if p.is_dir() else []
@@ -549,7 +561,7 @@ def construire(racine: Path, sortie: Path, office: bool = True, public: bool = F
     for a in dossiers(racine):
         for dom in dossiers(a):
             for d in dossiers(dom):
-                m = matiere(d, sortie, a.name, dom.name, public)
+                m = matiere(d, sortie, a.name, dom.name, public, id_unique(a.name, dom.name, d.name, pris))
                 # sur le PC, une matière qui vient d'être créée (encore vide) se montre aussi ; pas sur le site public
                 if not public or m["fiches"] or m["cartes"] or m["resumes"] or m["exercices"] or m["copies"] or m["qcm"] or m["cours"] or m["mesCours"]:
                     matieres.append(m)

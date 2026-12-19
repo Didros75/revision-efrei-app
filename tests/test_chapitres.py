@@ -80,6 +80,22 @@ class Groupes(unittest.TestCase):
         self.assertTrue(rep["ok"])
         self.assertEqual([(g["titre"], len(g["parties"])) for g in rep["groupes"]], [("Régression", 2)])
 
+    def test_meme_nom_de_matiere_dans_deux_annees(self):
+        """P1 et P2 ont chacun « Électricité », avec un fichier du même nom : rien ne se mélange."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            racine, sortie = Path(t) / "CM", Path(t) / "site"
+            for a, dom in (("P1", "Physique"), ("P2", "Maths"), ("P2", "Physique")):
+                (racine / a / dom / "Électricité" / "Cours").mkdir(parents=True)
+                (racine / a / dom / "Électricité" / "Cours" / "Chp1.pdf").write_bytes(b"%PDF-1.1\n%" + (a + dom).encode() + b"\n%%EOF")
+            for public in (False, True):  # mêmes identifiants sur le PC et sur le téléphone
+                ms = s.construire(racine, sortie, office=False, public=public)["matieres"]
+                self.assertEqual([m["id"] for m in ms], ["electricite", "electricite-p2-maths", "electricite-p2-physique"])
+                for m in ms:
+                    self.assertIn((m["annee"] + m["domaine"]).encode(), (sortie / m["cours"][0]["fichier"]).read_bytes())
+        pris = set()
+        self.assertEqual([s.id_unique("P1", "Info", n, pris) for n in ("C", "C++", "C#")], ["c", "c-p1-info", "c-p1-info-2"])
+
     def test_site_public_sans_documents_prives(self):
         """Construit le site public (sans le publier) : un document privé n'est ni dans data.js ni dans files/."""
         import json, os, subprocess, tempfile
