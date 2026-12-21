@@ -101,9 +101,11 @@ def extraire_pdf(f: Path):
             texte = (page.extract_text() or "").strip()
         except Exception:  # page abîmée : on continue
             texte = ""
-        if len(texte) < 20:
+        # Seulement le n° de page (énoncé dessiné en traits ou scanné) : à lire en image comme une page vide.
+        if len(re.findall(r"[^\W\d_]", re.sub(r"(?i)\bpage\s*\d+\s*/\s*\d+", "", texte))) < 20:
             vides += 1
-        morceaux.append(f"## Page {i}  [source: {f.name}, p. {i}]\n\n{texte or '(pas de texte lisible sur cette page : à lire en image)'}\n")
+            texte = (texte + "\n" if texte else "") + "(pas de texte lisible sur cette page : à lire en image)"
+        morceaux.append(f"## Page {i}  [source: {f.name}, p. {i}]\n\n{texte}\n")
     n = len(lecteur.pages)
     avert = None
     if n and vides / n > 0.5:

@@ -126,6 +126,11 @@ class CorrectionScannee(unittest.TestCase):
             (ex / "partie-1.md").write_text("## Page 1 [source]\n\nUn vrai texte d'exercice assez long.\n", encoding="utf-8")
             self.assertFalse(c.feuille_en_images(d, "TD1.pdf"))
             self.assertIn("Ne lis JAMAIS de PDF", c.consigne_correction(d, "Maths", "TD1.pdf", [], [], []))
+            # DE dont seules les questions sont dessinées : page 2 à lire en image, pas la page 1
+            (ex / "partie-1.md").write_text("## Page 1 [s]\n\nFeuille de réponse assez longue ici.\n\n## Page 2 [s]\n\n123 - Page 2 / 5\n"
+                                            "(pas de texte lisible sur cette page : à lire en image)\n", encoding="utf-8")
+            self.assertEqual(c.pages_sans_texte(d, "TD1.pdf"), [2])
+            self.assertIn("les pages 2 n'ont pas de texte lisible", c.consigne_correction(d, "Maths", "TD1.pdf", [], [], []))
 
 
 class Formules(unittest.TestCase):

@@ -214,7 +214,7 @@ textarea.chercher { resize: vertical; }
 .depot strong { color: var(--accent); }
 .pdf, .pdf-defile { display: flex; flex-direction: column; gap: 10px; }
 /* Ctrl + molette : les pages débordent à droite ; la barre reste visible en bas de l'écran (celle du cadre serait à la fin du PDF) */
-.pdf-defile { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.pdf-defile { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; touch-action: pan-x pan-y; }
 .pdf-barre { position: sticky; bottom: 0; z-index: 3; overflow-x: auto; overflow-y: hidden; }
 .pdf-defile, .pdf-barre { margin-inline: var(--pdf-g, 0px) var(--pdf-d, 0px); }
 /* grande fenêtre : le fond de la barre du haut va jusqu'aux bords, sinon le PDF élargi se voit à côté */

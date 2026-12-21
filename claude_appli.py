@@ -585,6 +585,12 @@ def feuille_en_images(d: Path, feuille: str) -> bool:
     return pages > 0 and lisibles == 0
 
 
+def pages_sans_texte(d: Path, feuille: str) -> list[int]:
+    """Pages d'un PDF dont importer.py n'a pas pu lire le texte (scannées, ou énoncé dessiné en traits)."""
+    texte = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in extraits(d, feuille).glob("*.md") if f.name != "sommaire.md")
+    return sorted({int(n) for n, corps in re.findall(r"^## Page (\d+)[^\n]*\n((?:(?!## Page )[^\n]*\n?)*)", texte, re.M) if "pas de texte lisible" in corps})
+
+
 def images_feuille(d: Path, feuille: str) -> list[str]:
     """Images d'une feuille sorties en fichiers par importer.py, dans l'ordre du texte."""
     dossier = extraits(d, feuille)
@@ -610,6 +616,9 @@ def consigne_correction(d: Path, m: str, feuille: str, corrections: list[str], a
             lecture += (", sauf les images de cette feuille.\nLe texte ne contient pas les images de la feuille (un énoncé, un algorithme, un schéma peut en être une). "
                         f"AVANT de corriger, regarde-les avec l'outil Read : {' ; '.join(images)}. Au début de l'exercice concerné, recopie en une fois ce que montre l'image utile (code, données, schéma)")
         lecture += ".\n"
+        if feuille.lower().endswith(".pdf") and (vides := pages_sans_texte(d, feuille)):
+            lecture += (f"ATTENTION : les pages {', '.join(map(str, vides))} n'ont pas de texte lisible (énoncé scanné ou dessiné) alors qu'elles contiennent "
+                        f"sûrement des questions. Lis-les en image avec l'outil Read sur le PDF {d / feuille} (paramètre pages) avant de corriger.\n")
     return (f"Écris la correction détaillée de la feuille « {Path(feuille).stem} » de « {m} ».\n"
             + lecture +
             "Sources, dans cet ordre de priorité :\n" + "\n".join(sources) + "\n"

@@ -174,7 +174,21 @@
         }
         // PDF seul sur la page : zoomé, il sort de la colonne et va jusqu'aux bords de la fenêtre (ou du panneau Claude).
         function elargir() {
-          if (racineDefilement(boite)) return;
+          var vol = racineDefilement(boite), sc = vol && vol.parentElement;
+          if (vol) {  // écran partagé : le côté du PDF s'élargit (80 % au plus) au lieu de couper la page zoomée
+            if (!sc.classList.contains('scinde') || etroit()) return;
+            if (zoom <= 1) {
+              if (sc.dataset.partAvant !== undefined) { sc.style.setProperty('--part', sc.dataset.partAvant); delete sc.dataset.partAvant; delete sc.dataset.p0; }
+              delete boite.dataset.base; boite.style.removeProperty('--base-pdf');
+              return;
+            }
+            if (sc.dataset.partAvant === undefined) { sc.dataset.partAvant = sc.style.getPropertyValue('--part'); sc.dataset.p0 = sc.firstElementChild.offsetWidth / sc.clientWidth; }
+            var base = +boite.dataset.base || +(boite.dataset.base = boite.clientWidth), p0 = +sc.dataset.p0, cote = vol === sc.firstElementChild ? p0 : 1 - p0;
+            var f = Math.min(0.8, Math.max(cote, (base * zoom + vol.offsetWidth - boite.clientWidth + 1) / sc.clientWidth));
+            boite.style.setProperty('--base-pdf', base + 'px');
+            sc.style.setProperty('--part', Math.round((vol === sc.firstElementChild ? f : 1 - f) * 1000) / 10 + '%');
+            return;
+          }
           var l = boite.clientWidth, b = boite.getBoundingClientRect(), appli = document.getElementById('appli'), a = appli.getBoundingClientRect(), ech = echelleDe(boite);
           var plus = Math.max(0, l * (zoom - 1)), libreG = Math.max(0, (b.left - a.left) / ech), libreD = Math.max(0, (a.right - b.right) / ech - parseFloat(getComputedStyle(appli).paddingRight));
           var g = Math.min(libreG, Math.max(plus / 2, plus - libreD)), d = Math.min(libreD, plus - g);  // un bord atteint : le reste va de l'autre côté
@@ -211,6 +225,17 @@
             e.preventDefault();
             zoomerPdf(zoom * facteurMolette(e), e.clientX, e.clientY);
           }, { passive: false });
+          // Écran tactile : pincer à deux doigts zoome le PDF seul (un doigt fait défiler, comme avant).
+          var pince = null;
+          function ecart(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
+          cadre.addEventListener('touchstart', function (e) { pince = e.touches.length === 2 ? { d: ecart(e.touches) || 1, z: zoom } : null; }, { passive: true });
+          cadre.addEventListener('touchmove', function (e) {
+            if (!pince || e.touches.length !== 2) return;
+            e.preventDefault();
+            var t = e.touches;
+            zoomerPdf(pince.z * ecart(t) / pince.d, (t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
+          }, { passive: false });
+          cadre.addEventListener('touchend', function (e) { if (e.touches.length < 2) pince = null; });
           cadre.zoomClavier = function (sens) {  // Ctrl + / - / 0, autour du milieu de ce qu'on voit
             var r = (racineDefilement(boite) || document.documentElement).getBoundingClientRect(), h = cadre.getBoundingClientRect();
             var haut = Math.max(0, r.top, h.top), bas = Math.min(window.innerHeight, h.bottom, racineDefilement(boite) ? r.bottom : Infinity);
@@ -2558,6 +2583,7 @@
         envoi.then(function (r) { clearTimeout(minuteur); return r.json(); }).then(function (j) {
           if (src) trouves.quand = 0;  // la liste des trouvés change
           if (!j.ok) throw new Error(j.erreur);
+          if (choix.preparer && j.fichier) prepEnCours[m.chemin + '/' + j.fichier] = Date.now();
           form.innerHTML = '<div class="bandeau ok"><strong>Ajouté : ' + esc(j.fichier) + '</strong>' +
             (j.tache ? '<br>' + (j.moteur === 'gemini' ? 'Gemini' : 'Claude') + ' transcrit ton manuscrit : l’avancement est en bas à droite. Tu peux fermer cette fenêtre.' : '') +
             (j.erreur_transcription ? '<br>Transcription pas lancée : ' + esc(j.erreur_transcription) : '') +
@@ -2713,6 +2739,7 @@
               return fetch('/api/ajouter' + e.q, { method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream' } });
             }).then(function (r) { return r.json(); }).then(function (j) {
               if (!j.ok && !(n > 0 && j.existe)) throw new Error(j.erreur);
+              if (preparer && j.fichier) prepEnCours[m.chemin + '/' + j.fichier] = Date.now();
             }).catch(function (err) {
               if (!(err instanceof TypeError) || n >= 3) throw err;
               form.querySelector('#aj-avance').textContent = 'Le pont ne répond pas, nouvel essai ' + (n + 1) + ' sur 3 pour « ' + e.f.name + ' »…';
@@ -3392,24 +3419,35 @@
   function boutonCorrection(m, chemin) {
     var l = correctionsDe(m, chemin);
     return l.length ? '<button class="bouton" id="voir-correction" data-k="' + l.join(',') + '">Afficher la correction' + (l.length > 1 ? ' (' + l.length + ')' : '') + '</button>'
-      : APPLI_PC && chemin && /\.(pdf|docx|pptx|doc|ppt)$/i.test(chemin) ? '<button class="bouton second" id="generer-correction" data-f="' + esc(chemin) + '">Générer une correction</button><div id="gen-correction" class="meta"></div>' : '';
+      : APPLI_PC && chemin && /\.(pdf|docx|pptx|doc|ppt)$/i.test(chemin) ? '<button class="bouton second" id="generer-correction" data-f="' + esc(chemin) + '"' + (genCorr[chemin] === 1 ? ' disabled' : '') + '>Générer une correction</button>' +
+        '<div id="gen-correction" class="meta">' + (genCorr[chemin] === 1 ? barreAvance({ titre: 'la correction' }) : esc(genCorr[chemin] || '')) + '</div>' : '';
   }
   // Pas encore de correction : Claude l'écrit d'après les corrections fournies, les TD/TP du chapitre puis le cours (textes .md, jamais les PDF).
+  // État gardé hors de la page : elle est redessinée pendant la correction (le texte de la feuille vient d'être extrait).
+  var genCorr = {};  // chemin → 1 (en cours) ou message
   function brancherGenererCorrection(m) {
-    var b = document.getElementById('generer-correction'), z = document.getElementById('gen-correction');
+    var b = document.getElementById('generer-correction');
     if (!b) return;
     b.onclick = function () {
-      b.disabled = true;
-      z.innerHTML = barreAvance({ titre: 'la correction' });
-      posterJson('/api/claude/corriger?m=' + encodeURIComponent(m.chemin), { fichier: b.dataset.f }).then(function (j) {
+      var f = b.dataset.f;
+      function etat(v) {
+        genCorr[f] = v;
+        var bb = document.getElementById('generer-correction'), z = document.getElementById('gen-correction');
+        if (!bb || bb.dataset.f !== f) return;
+        bb.disabled = v === 1;
+        z.innerHTML = v === 1 ? barreAvance({ titre: 'la correction' }) : esc(v);
+      }
+      etat(1);
+      posterJson('/api/claude/corriger?m=' + encodeURIComponent(m.chemin), { fichier: f }).then(function (j) {
+        var erreur = '';
         return suivreTache(j.tache, function (ev) {
-          if (ev.type === 'erreur') z.textContent = ev.texte;
+          if (ev.type === 'erreur') erreur = ev.texte;
           else if (ev.type === 'fin') {
-            if (ev.etat === 'fini') { bandeauClaude('<strong>Correction prête</strong>', 8000); rechargerDonnees(); }
-            else { b.disabled = false; z.textContent = z.textContent || 'Arrêtée avant la fin.'; }
+            if (ev.etat === 'fini') { delete genCorr[f]; bandeauClaude('<strong>Correction prête</strong>', 8000); rechargerDonnees(); }
+            else etat(erreur || 'Arrêtée avant la fin.');
           }
         });
-      }).catch(function (e) { b.disabled = false; z.textContent = 'Pas lancée : ' + e.message; });
+      }).catch(function (e) { etat('Pas lancée : ' + e.message); });
     };
   }
   // ---------- Fiches de formules : liées à un cours ou à une feuille d'exercices (m.formules[].pour = chemins) ----------
@@ -4899,10 +4937,12 @@
   }
   document.querySelector('#bas [data-bas="claude"]').addEventListener('click', function (e) { e.preventDefault(); ouvrirClaude(); });
   // Cours et exercices ajoutés à la main (explorateur…) : pas encore de texte pour l'IA. Un petit message propose de les préparer (script, sans IA, 0 token).
+  // Ajoutés avec « Préparer pour l'IA » : le script tourne déjà, pas de message pendant 10 min.
+  var prepEnCours = {};
   function nonPrepares() {
     var n = 0;
     D.matieres.forEach(function (m) { ['cours', 'exercices'].forEach(function (g) { (m[g] || []).forEach(function (d) {
-      if (d.prepare === false && /\.(pdf|docx|pptx)$/i.test(d.chemin || '')) n++;
+      if (d.prepare === false && /\.(pdf|docx|pptx)$/i.test(d.chemin || '') && !(Date.now() - (prepEnCours[m.chemin + '/' + d.chemin] || 0) < 600000)) n++;
     }); }); });
     return n;
   }
