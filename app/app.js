@@ -411,34 +411,37 @@
     if (refNote && a.closest('.note-ecran')) return refNote(a);
     var p = morceaux(), m = matiere(p[1]);
     if (!m) return;
-    var dr = a.closest('.volet.cours');
-    // Clic dans une correction (à droite de sa feuille) : le cours s'ouvre à gauche, au-dessus de la feuille, au lieu de remplacer la correction.
-    if (dr && /^(corrections|formules):/.test(dr.dataset.k || '')) return coursAuDessus(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
+    var dr = a.closest('.volet.cours, .volet.cours-bas');
+    // Clic dans une correction (à droite de sa feuille) : le cours s'ouvre à droite, sous la correction, au lieu de la remplacer.
+    if (dr && (dr.classList.contains('cours-bas') || /^(corrections|formules):/.test(dr.dataset.k || ''))) return coursEnBas(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
     scinder(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
   });
-  function coursAuDessus(m, k, page, g) {
-    var gauche = vue.querySelector('.volet.fiche'), c = (m[g] || [])[k];
+  function coursEnBas(m, k, page, g) {
+    var droite = vue.querySelector('.volet.cours'), c = (m[g] || [])[k];
     var fichierDoc = c && (c.fichier || c.original);
-    if (!gauche || !c || !(fichierDoc || c.md)) return;
-    var p = gauche.querySelector(':scope > .cours-dessus');
+    if (!droite || !c || !(fichierDoc || c.md)) return;
+    var pile = droite.parentElement, p = pile.querySelector(':scope > .cours-bas');
     if (p && p.dataset.k === g + ':' + k && fichierDoc && p.querySelector('.pdf').allerPage) {
       p.querySelector('.barre-volet span').textContent = 'p. ' + page;
       p.querySelector('.pdf').allerPage(+page);
-      gauche.scrollTop = 0;
       return;
     }
-    if (!p) {
+    if (!p) {  // la partie droite se partage en deux : correction en haut, cours en bas, poignée entre les deux
+      pile = document.createElement('div');
+      pile.className = 'pile-droite';
+      pile.style.setProperty('--part', lire('revisions-part-d', '') || '50%');
+      droite.replaceWith(pile);
+      pile.appendChild(droite);
+      pile.insertAdjacentHTML('beforeend', '<div class="separateur sep-h" data-cle="revisions-part-d" role="separator" aria-label="Changer la taille de la correction et du cours (tirer)" title="Tire pour changer la taille"></div>');
       p = document.createElement('div');
-      p.className = 'volet cours-dessus';
-      p._y = gauche.scrollTop;  // où en était la feuille : on y revient à la fermeture
-      gauche.insertBefore(p, gauche.firstChild);
+      p.className = 'volet cours-bas';
+      pile.appendChild(p);
     }
     p.dataset.k = g + ':' + k;
     p.innerHTML = '<div class="barre-volet"><strong>' + esc(c.titre) + '</strong>' + (fichierDoc ? ' · <span>p. ' + page + '</span>' : '') + '<button class="icone" aria-label="Fermer le cours" title="Fermer">✕</button></div>' +
       (fichierDoc ? '<div class="pdf"></div>' : '<article class="contenu">' + lierRefs(rendre(c.md), m) + '</article>');
-    gauche.scrollTop = 0;
     if (fichierDoc) afficherPdf(p.querySelector('.pdf'), fichierDoc, fichierDoc, +page); else diagrammes(p);
-    p.querySelector('button').onclick = function () { var y = p._y; p.remove(); gauche.scrollTop = y; };
+    p.querySelector('button').onclick = function () { pile.replaceWith(droite); };
   }
 
   // ---------- bouton « Demander à Claude » (appli PC seulement) ----------
@@ -3411,6 +3414,18 @@
         '<div id="gen-correction" class="meta">' + (genCorr[chemin] === 1 ? barreAvance({ titre: 'la correction' }) : esc(genCorr[chemin] || '')) + '</div>' : '';
   }
   // Pas encore de correction : Claude l'écrit d'après les corrections fournies, les TD/TP du chapitre puis le cours (textes .md, jamais les PDF).
+  // Petit suivi dans la barre du haut : pourcentage, étape en cours ; un clic ramène à la feuille. haut(null) l'enlève.
+  function suiviHaut(m, f) {
+    var k = (m.exercices || []).map(function (e) { return e.chemin; }).indexOf(f), z = document.createElement('a');
+    z.className = 'suivi-corr';
+    if (k >= 0) z.href = '#/m/' + m.id + '/doc/exercices/' + k;
+    document.getElementById('titre').insertAdjacentElement('afterend', z);
+    return function (pct, texte) {
+      if (pct === null) return z.remove();
+      z.title = 'Correction de « ' + f.split('/').pop() + ' » : ' + texte;
+      z.innerHTML = '<strong>' + pct + ' %</strong><div class="barre-av" role="progressbar" aria-label="Correction" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><div style="width:' + pct + '%"></div></div><span>' + esc(texte) + '</span>';
+    };
+  }
   // État gardé hors de la page : elle est redessinée pendant la correction (le texte de la feuille vient d'être extrait).
   var genCorr = {};  // chemin → 1 (en cours) ou message
   function brancherGenererCorrection(m) {
@@ -3427,10 +3442,17 @@
       }
       etat(1);
       posterJson('/api/claude/corriger?m=' + encodeURIComponent(m.chemin), { fichier: f }).then(function (j) {
-        var erreur = '';
+        var erreur = '', pct = 5, haut = suiviHaut(m, f);
+        haut(pct, 'Lecture du sujet');
         return suivreTache(j.tache, function (ev) {
+          // Avancement estimé d'après ce que Claude fait : lectures (sujet, images, cours) puis écriture de la correction.
+          if (ev.type === 'outil') {
+            pct = /^(Écrit|Modifie)/.test(ev.texte) ? Math.min(95, Math.max(pct, 85) + 2) : Math.min(80, pct + 4);
+            haut(pct, ev.texte);
+          }
           if (ev.type === 'erreur') erreur = ev.texte;
           else if (ev.type === 'fin') {
+            haut(null);
             if (ev.etat === 'fini') { delete genCorr[f]; bandeauClaude('<strong>Correction prête</strong>', 8000); rechargerDonnees(); }
             else etat(erreur || 'Arrêtée avant la fin.');
           }

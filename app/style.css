@@ -249,7 +249,12 @@ body.separation-en-cours { user-select: none; cursor: col-resize; }
 .volet { overflow-y: auto; padding: 14px 18px 30px; min-height: 0; }
 .volet.cours { border-left: 1px solid var(--trait); background: var(--papier); padding-top: 0; }
 .barre-volet { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 8px 0; background: var(--papier); font-size: .9em; }
-.volet.cours-dessus { position: sticky; top: 0; z-index: 4; height: 58%; padding: 0 14px; margin: -14px -18px 12px; background: var(--papier); border-bottom: 2px solid var(--accent, var(--trait)); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.pile-droite { position: relative; display: grid; grid-template-rows: var(--part, 50%) 1fr; min-width: 0; min-height: 0; }
+.volet.cours-bas { border-left: 1px solid var(--trait); border-top: 1px solid var(--trait); background: var(--papier); padding-top: 0; }
+/* Avancement d'une correction, dans la barre du haut (reste visible sur toutes les pages) */
+.suivi-corr { display: flex; align-items: center; gap: 8px; flex: 0 1 260px; min-width: 120px; margin-left: auto; padding: 4px 10px; border-radius: 8px; color: var(--encre); text-decoration: none; font-size: .8em; background: var(--accent-doux); }
+.suivi-corr .barre-av { flex: 1; margin: 0; min-width: 40px; }
+.suivi-corr span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
 /* PDF à côté : toute la largeur pour la page, juste un filet de chaque côté */
 .volet:has(> .pdf) { padding-inline: 4px; }
 .volet:has(> .pdf) > .barre-volet { padding-inline: 8px; }
