@@ -307,6 +307,7 @@ def contexte_note(matiere: str, textes: list[str], tapee: bool = False, index: l
                       "un sens fixe par couleur : rouge = erreur ou piège, vert = juste ou résultat, bleu = définition, surligneur jaune = valeur clé ; deux ou trois couleurs en tout. "
                       "Le texte de synthèse (sans pos) : 40 mots au plus, en 2 ou 3 lignes courtes, sans répéter les notes ; s'il n'apporte rien de plus que les notes, ne l'écris pas. "
                       "Une flèche part toujours de sa note (de = le bord gauche de la note) et va vers ce qu'elle commente. "
+                      "Dans ton texte, reprends les couleurs de tes repères quand ça aide à faire le lien (ex. ce que tu soulignes en bleu sur la feuille s'écrit {bleu}…{/bleu} dans le texte). "
                       "Pour ça, termine ta réponse par UN bloc ```actions contenant seulement du JSON {\"objets\": [...]} (16 objets au plus). "
                       "Positions : fractions de l'image jointe, [0,0] en haut à gauche, [1,1] en bas à droite ; vise précisément les mots dans l'image.\n"
                       '  {"type":"entourer","zone":[x0,y0,x1,y1],"couleur":"#d12f2f"} ; {"type":"souligner","zone":[x0,y0,x1,y1],"couleur":"#1f5fd1"} ; '
