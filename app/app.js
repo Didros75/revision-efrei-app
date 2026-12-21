@@ -5160,8 +5160,15 @@
     cours: '<rect x="3" y="4" width="13" height="16" rx="2"/><path d="M7 9h5M7 13h5M19 9v6M16 12h6"/>'
   };
   // Texte → image transparente (2× pour rester net au zoom), coupé en lignes de « largeur » unités au plus.
+  var POLICE_MAIN = '"Patrick Hand", "Segoe UI", system-ui, sans-serif';  // un peu manuscrite, mais lisible (vendor/fonts, licence OFL)
+  var cssMain = null;  // la même, dans une image (réponse de l'IA) : écrite dedans, l'image ne va rien chercher dehors
+  function policeMain() {
+    return cssMain = cssMain || fetch('vendor/fonts/patrick-hand.woff2').then(function (r) { return r.blob(); }).then(function (f) {
+      return new Promise(function (ok) { var l = new FileReader(); l.onload = function () { ok('@font-face{font-family:"Patrick Hand";src:url(' + l.result + ') format("woff2")}'); }; l.readAsDataURL(f); });
+    }).catch(function () { cssMain = null; return ''; });
+  }
   function texteEnImage(v, couleur, s, largeur) {
-    var k = 2, cv = document.createElement('canvas'), g = cv.getContext('2d'), police = s + 'px "Segoe UI", system-ui, sans-serif', lignes = [], pas = s * 1.35;
+    var k = 2, cv = document.createElement('canvas'), g = cv.getContext('2d'), police = s + 'px ' + POLICE_MAIN, lignes = [], pas = s * 1.35;
     g.font = police;
     v.split('\n').forEach(function (par) {
       var l = '';
@@ -5409,12 +5416,12 @@
         for (k = 0; k <= 48; k++) p.push([r1(cx + rx * Math.cos(k * Math.PI / 24)), r1(cy + ry * Math.sin(k * Math.PI / 24))]);
         return forme(p, c);
       }
-      if (o.type === 'fleche') {
-        var a = pt(o.de), b = pt(o.a);
+      if (o.type === 'fleche') {  // par : point de passage, pour une flèche courbe
+        var a = pt(o.de, 1.6), b = pt(o.a, 1.6), v = pt(o.par, 1.6), corps = [a];
         if (!a || !b || (a[0] === b[0] && a[1] === b[1])) return;
-        var an = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        forme([a, b], c);
-        return forme([[r1(b[0] - 12 * Math.cos(an - .5)), r1(b[1] - 12 * Math.sin(an - .5))], b, [r1(b[0] - 12 * Math.cos(an + .5)), r1(b[1] - 12 * Math.sin(an + .5))]], c);
+        for (k = 1; v && k < 24; k++) { var u = k / 24; corps.push([(1 - u) * (1 - u) * a[0] + 2 * (1 - u) * u * v[0] + u * u * b[0], (1 - u) * (1 - u) * a[1] + 2 * (1 - u) * u * v[1] + u * u * b[1]]); }
+        corps.push(b);
+        return r.traits.push({ c: c, e: 3, f: 1, p: avecPointe(corps, 12, .5) });
       }
       if (o.type === 'texte' && typeof o.md === 'string' && o.md.trim()) {  // pos : là où il commence (au-delà de 1 : à droite ou sous le passage)
         var t = { md: formuleIA(o.md.trim().slice(0, 4000)), c: coul(o.couleur, '#1f5fd1') }, q = pt(o.pos, 1.6);
@@ -5429,6 +5436,23 @@
       }
     });
     return r;
+  }
+  // Flèche propre d'un seul trait : le corps (points), puis la pointe au bout. taille : longueur des branches.
+  function avecPointe(corps, taille, pr) {
+    var n = corps.length, z = corps[n - 1], k = n - 2;
+    while (k > 0 && Math.hypot(z[0] - corps[k][0], z[1] - corps[k][1]) < taille * .6) k--;  // direction prise un peu avant le bout
+    var a = Math.atan2(z[1] - corps[k][1], z[0] - corps[k][0]);
+    function br(s) { return [r1(z[0] - taille * Math.cos(a + s)), r1(z[1] - taille * Math.sin(a + s)), pr]; }
+    return corps.map(function (q) { return [r1(q[0]), r1(q[1]), pr]; }).concat([br(.45), [r1(z[0]), r1(z[1]), pr], br(-.45)]);
+  }
+  // Courbe tremblée → courbe propre : moyenne glissante (les bouts ne bougent pas), puis un point sur trois.
+  function lisser(p) {
+    for (var t = 0; t < 4; t++) p = p.map(function (q, i) {
+      if (i < 1 || i > p.length - 2) return q;
+      var l = p.slice(Math.max(0, i - 2), i + 3);
+      return [l.reduce(function (s, x) { return s + x[0]; }, 0) / l.length, l.reduce(function (s, x) { return s + x[1]; }, 0) / l.length];
+    });
+    return p.filter(function (q, i) { return i % 3 === 0 || i === p.length - 1; });
   }
   // « $64 - 2 = $ » : une espace collée au $ empêche la formule d'être reconnue
   function formuleIA(md) { return md.replace(/(^|[^$\\])\$[ \t]*([^$\n]*?[^\s$])[ \t]*\$(?!\$)/g, '$1$$$2$$'); }
@@ -5660,6 +5684,25 @@
       while (d - fait >= reste) { fait += reste; pts.push([u[0] + (p[k][0] - u[0]) * fait / d, u[1] + (p[k][1] - u[1]) * fait / d]); reste = pas; }
       reste -= d - fait;
     }
+    // Flèche d'un seul trait : le corps, puis un demi-tour net (la pointe) vers la fin. Courbe gardée, mais lissée.
+    var N1 = pts.length, ip = -1, tour = 0;
+    for (k = Math.ceil(N1 * .5); k < N1 - 3; k++) {
+      if (ip > 0 && tour <= 1.9 && k - ip > 3) { ip = -1; tour = 0; }  // virage trop doux : on cherche plus loin
+      var v1 = [pts[k][0] - pts[k - 3][0], pts[k][1] - pts[k - 3][1]], v2 = [pts[k + 3][0] - pts[k][0], pts[k + 3][1] - pts[k][1]];
+      var an = Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(v1[0], v1[1]) * Math.hypot(v2[0], v2[1]) || 1))));
+      if (an > tour && (ip < 0 || k - ip <= 3)) { tour = an; ip = k; }  // le premier demi-tour net : la pointe, pas le bout d'une branche
+      else if (ip > 0 && tour > 1.9 && k - ip > 3) break;
+    }
+    if (ip > 0 && tour > 1.9) {
+      var T = pts[ip], barbe = 0, corpsF = pts.slice(0, ip + 1), ec = 0, lc = 0;
+      pts.slice(ip).forEach(function (q) { barbe = Math.max(barbe, Math.hypot(q[0] - T[0], q[1] - T[1])); });
+      for (k = 1; k < corpsF.length; k++) lc += Math.hypot(corpsF[k][0] - corpsF[k - 1][0], corpsF[k][1] - corpsF[k - 1][1]);
+      if (barbe > 5 && barbe < .6 * lc && (N1 - ip) < N1 * .45) {
+        corpsF.forEach(function (q) { ec = Math.max(ec, distSegment(q, a, T)); });
+        corpsF = ec <= Math.max(3, .05 * lc) ? droiteVers(a, T, pr) : lisser(corpsF);
+        return avecPointe(corpsF, Math.max(8, Math.min(40, barbe)), pr);
+      }
+    }
     // Là où le tracé se referme : les bouts qui dépassent ou se croisent sont coupés.
     var N = pts.length, i0 = 0, j0 = N - 1, ferme = Infinity;
     for (var i = 0; i < N * 0.25; i++) for (var j = N - 1; j > N * 0.75; j--) {
@@ -5849,7 +5892,7 @@
     '.carte .titre{color:#2b6fd6;font-size:12px;font-weight:600}.carte p,.carte ul,.carte ol{margin:6px 0}.carte ul,.carte ol{padding-left:22px}.carte h1,.carte h2,.carte h3{font-size:16px;margin:8px 0 4px}' +
     '.carte table{border-collapse:collapse;font-size:14px}.carte th,.carte td{border:1px solid #d5dbe6;padding:4px 8px}.carte code{background:#f3f6fb;padding:1px 4px;border-radius:4px}.carte pre{background:#f3f6fb;padding:8px;border-radius:8px;white-space:pre-wrap}' +
     '.carte blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}.carte .katex-display{margin:8px 0}.carte img,.carte svg.schema,.carte .visuel svg{display:block;width:100%;height:auto;margin:6px auto}.carte .katex{font-size:1.12em}' +
-    '.carte.encre{background:transparent;border:0;padding:2px 4px}.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}' +
+    '.carte.encre{background:transparent;border:0;padding:2px 4px;font-family:"Patrick Hand","Segoe UI",system-ui,sans-serif;font-size:18px;line-height:1.4}.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}' +
     '.ann-orange{color:#e07b00;font-weight:600}.ann-violet{color:#7b3fc4;font-weight:600}.ann-entoure{border:1.5px solid currentColor;border-radius:999px;padding:0 .45em}.ann-souligne{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}';
   // Markdown → { png, l, h } : mis en page à l'abri des styles de l'appli, puis dessiné en image.
   function carteIA(titre, md, largeur, encre) {
@@ -5867,7 +5910,8 @@
         d.firstElementChild.style.maxWidth = '100%';
         c.parentNode.replaceWith(d);
       }).catch(function () { /* schéma illisible : on laisse son texte */ });
-    }, Promise.resolve()).then(function () { return corps.querySelector('.katex') ? katexIntegre() : ''; }).then(function (css) {
+    }, Promise.resolve()).then(function () { return Promise.all([corps.querySelector('.katex') ? katexIntegre() : '', encre ? policeMain() : '']); }).then(function (l) {
+      var css = l.join('');
       var carte = document.createElement('div'), style = document.createElement('style');
       carte.className = encre ? 'carte encre' : 'carte';
       carte.style.width = largeur + 'px';
@@ -6889,7 +6933,7 @@
           return remettre();
         }
         if (!v) { if (obj) { instantane(); doc.images = doc.images.filter(function (i) { return i !== obj; }); modifie(); bientot(); } return; }
-        (md ? carteIA('', v, Math.round(obj.l), encreSur(t.c, doc.fond.couleur)) : Promise.resolve(texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg))).then(function (r) {
+        (md ? carteIA('', v, Math.round(obj.l), encreSur(t.c, doc.fond.couleur)) : document.fonts.load(t.s + 'px "Patrick Hand"').catch(function () {}).then(function () { return texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg); })).then(function (r) {
           return posterJson('/api/note-image?' + params, { image: r.png }).then(function (j) { return [r, j]; });
         }).then(function (rj) {
           var r = rj[0], j = rj[1];

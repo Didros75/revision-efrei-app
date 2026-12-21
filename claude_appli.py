@@ -303,9 +303,11 @@ def contexte_note(matiere: str, textes: list[str], tapee: bool = False, index: l
                       '  {"type":"entourer","zone":[x0,y0,x1,y1],"couleur":"#d12f2f"} ; {"type":"souligner","zone":[x0,y0,x1,y1],"couleur":"#1f5fd1"} ; '
                       '{"type":"surligner","zone":[x0,y0,x1,y1],"couleur":"#ffe14d"} (fluo : #ffe14d, #7ee08a, #7cc8ff, #ff9ad5) ; '
                       '{"type":"recolorer","zone":[x0,y0,x1,y1],"couleur":"#d12f2f"} (repasse en couleur ce que l\'élève a écrit dans la zone, ex. une erreur en rouge) ; '
-                      '{"type":"fleche","de":[x,y],"a":[x,y],"couleur":"#198a4a"} ;\n'
-                      '  {"type":"texte","md":"…","couleur":"#1f5fd1","pos":[x,y]} une courte note (une ligne ou deux) qui commence en pos : choisis une place VIDE à côté de ce qu\'elle commente '
-                      "(pos peut aller jusqu'à 1.6 : au-delà de 1, à droite ou sous le passage), jamais sur l'écriture ; sans pos, le texte va sous le passage ;\n"
+                      '{"type":"fleche","de":[x,y],"a":[x,y],"par":[x,y],"couleur":"#198a4a"} une flèche d\'un seul trait, courbe si tu donnes "par" (point de passage) : '
+                      "sers-t'en pour expliquer, relier une note à ce qu'elle commente, montrer d'où vient un résultat ;\n"
+                      '  {"type":"texte","md":"…","couleur":"#1f5fd1","pos":[x,y]} une courte note (une ligne ou deux) qui commence en pos : choisis une place VIDE à côté du mot, du calcul ou de l\'image (capture, schéma) qu\'elle commente '
+                      "(pos peut aller jusqu'à 1.6 : au-delà de 1, à droite ou sous le passage), jamais sur l'écriture ; sans pos, le texte va sous le passage. "
+                      "N'écris pas tout en dessous : chaque terme qui le mérite reçoit sa note juste à côté, avec une flèche si besoin ;\n"
                       '  {"type":"graphe","x":[-3,3],"y":[-2,8],"eq":["y = x^2 - 1","A(1;0)"]} un vrai graphique (équations en y = …, points en A(x;y)).\n'
                       "  Couleurs : #d12f2f rouge (erreurs), #1f5fd1 bleu, #198a4a vert (juste), #e07b00 orange. Tu ne peux rien effacer de ce que l'élève a écrit. "
                       "Formules : jamais d'espace juste après le $ ouvrant ni juste avant le $ fermant.")

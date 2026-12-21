@@ -51,7 +51,7 @@ const ia = actionsIA('Voilà.\n```actions\n' + JSON.stringify({ objets: [
   { type: 'fleche', de: [0, 0], a: [1, 1] }, { type: 'texte', md: 'Bis', couleur: '#1f5fd1' }, { type: 'supprimer', id: 1 }, { type: 'entourer', zone: ['a', 0, 1, 1] },
   { type: 'graphe', x: [-3, 3], y: [-2, 8], eq: ['y = x^2 - 1', 'A(1;0)'] }, { type: 'graphe', x: [3, -3], y: [0, 1], eq: ['y = x'] }] }) + '\n```', cad);
 A.strictEqual(ia.md, 'Voilà.'); A.deepStrictEqual(ia.textes, [{ md: 'Bis', c: '#1f5fd1' }]);
-A.strictEqual(ia.traits.length, 4); A.strictEqual(ia.traits[0].c, '#198a4a'); A.strictEqual(ia.traits[1].c, '#d12f2f');
+A.strictEqual(ia.traits.length, 3); A.strictEqual(ia.traits[0].c, '#198a4a'); A.strictEqual(ia.traits[1].c, '#d12f2f');
 A.ok(ia.traits.every(t => t.f && t.p.every(q => q[0] >= 90 && q[0] <= 510 && q[1] >= 190 && q[1] <= 310)));
 A.deepStrictEqual(ia.traits[1].p.map(q => q.slice(0, 2)), [[100, 303], [500, 303]]);  // position hors image ramenée au bord
 A.strictEqual(ia.plans.length, 1); A.ok(objetValide({ plan: ia.plans[0], x: 0, y: 0, l: 360, h: 270 }));
@@ -64,6 +64,9 @@ A.strictEqual(ia2.md, 'Total : $64 - 2 =$ 62, et $x$.');
 A.deepStrictEqual(ia2.traits[0], { o: 'surligneur', c: '#ffe14d', e: 24, p: [[100, 210, .5], [300, 210, .5]] });
 A.deepStrictEqual(ia2.textes.map(t => t.pos), [[580, 210], [740, 360]]);
 const mien = { c: '#1d1d1f', e: 2, p: [[110, 210, .5], [150, 220, .5]] }, ailleurs = { c: '#1d1d1f', e: 2, p: [[450, 290, .5]] }, apres = recolorerIA([mien, ailleurs], ia2.couleurs);
+// flèche courbe de l'IA : un seul trait, qui finit par sa pointe
+const fl = actionsIA('```actions\n' + JSON.stringify({ objets: [{ type: 'fleche', de: [0, 1], a: [1, 1], par: [.5, 0] }] }) + '\n```', cad).traits[0];
+A.ok(fl.f && fl.p.length === 28); A.deepStrictEqual(fl.p[fl.p.length - 2].slice(0, 2), [500, 300]); A.ok(fl.p[12][1] < 260);
 A.strictEqual(apres[0].c, '#d12f2f'); A.strictEqual(mien.c, '#1d1d1f'); A.strictEqual(apres[1], ailleurs); A.strictEqual(apres.length, 2);
 """
 
