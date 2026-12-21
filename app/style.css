@@ -1066,7 +1066,7 @@ a.notion-ress:hover { color: var(--accent-texte); }
 .note-outils .outil.actif, .note-menu[open] > summary { background: var(--accent); color: var(--sur-accent); }
 .note-outils .outil .ic { width: 20px; height: 20px; color: inherit; }
 .note-outils .taille span { display: block; border-radius: 50%; background: currentColor; }
-.note-outils #n-pdf { padding: 5px 12px; font-size: .85em; min-height: 0; }
+.note-outils :is(#n-pdf, #t-pdf) { padding: 5px 12px; font-size: .85em; min-height: 0; }
 .note-sep { width: 1px; height: 24px; margin: 0 4px; background: var(--trait); }
 .note-couleurs, .note-tailles { display: inline-flex; align-items: center; gap: 4px; }
 .pastille-couleur { position: relative; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--papier); box-shadow: 0 0 0 1px var(--trait); cursor: pointer; }
