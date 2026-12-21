@@ -7040,8 +7040,9 @@
         if (a === 'coller') coller(q); else if (sel) (a === 'copier' ? copier : supprimerSelection)();
       };
     }
-    zone.addEventListener('pointerdown', function (e) {
+    function appuyer(e) {
       if (e.target.closest('button, .note-ctx, .note-texte-boite')) return;
+      if (e.pointerType === 'pen' && !(e.buttons & 33)) return;  // bouton du stylet pressé en l'air : pas un appui sur la feuille
       var r = defile.getBoundingClientRect();
       if ((e.clientX - r.left) / ech > defile.clientWidth || (e.clientY - r.top) / ech > defile.clientHeight) return;  // barres de défilement
       var q = versFeuille(e.clientX, e.clientY), doigt = e.pointerType === 'touch', outilSel = o.outil === 'selection';
@@ -7083,7 +7084,8 @@
       var ou = o[o.outil];
       trait = { id: e.pointerId, type: e.pointerType, t: { o: o.outil, c: ou.c, e: ou.e, p: [] }, regle: bordRegle(e.clientX, e.clientY), fait: 0 };
       ajouterPoints(e);
-    });
+    }
+    zone.addEventListener('pointerdown', appuyer);
     function ajouterPoints(e) {
       if (trait.forme) return etirer(versFeuille(e.clientX, e.clientY));
       var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [], p = trait.t.p;
@@ -7176,6 +7178,23 @@
     }
     zone.addEventListener('pointerup', finPointeur);
     zone.addEventListener('pointercancel', finPointeur);
+    // 2e bouton du stylet gardé appuyé : outil Sélection le temps de l'appui, puis retour à l'outil d'avant.
+    var avantBouton = null, boutonsStylet = 0;
+    function boutonStylet(e) {
+      if (e.pointerType !== 'pen') return;
+      var avant = boutonsStylet, bouton = !!(e.buttons & 2) && e.type !== 'pointerleave';
+      boutonsStylet = e.buttons;
+      if (bouton && !avantBouton && o.outil !== 'selection') { avantBouton = o.outil; o.outil = 'selection'; choisir([]); majOutils(); }
+      if (avantBouton && e.type === 'pointermove') {  // pointe posée ou levée pendant que le bouton est tenu : arrive en « pointermove »
+        if ((e.buttons & 1) && !(avant & 1) && !lasso && !prise) appuyer(e);
+        else if (!(e.buttons & 1) && (avant & 1) && (lasso || prise)) finPointeur(e);
+      }
+      if (!bouton && avantBouton && !lasso && !prise) { o.outil = avantBouton; avantBouton = null; majOutils(); }
+    }
+    zone.addEventListener('pointerdown', boutonStylet, true);
+    zone.addEventListener('pointermove', boutonStylet, true);
+    zone.addEventListener('pointerup', boutonStylet);  // après finPointeur : la sélection est finie
+    zone.addEventListener('pointerleave', boutonStylet);
 
     // --- documents à droite : rien au départ ; le bouton « cours » en ouvre un, puis un 2e en dessous ---
     function voletN(n) { return droite.querySelector('.note-doc[data-n="' + n + '"]'); }
