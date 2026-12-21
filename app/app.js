@@ -413,7 +413,10 @@
     if (!m) return;
     var dr = a.closest('.volet.cours, .volet.cours-bas');
     // Clic dans une correction (à droite de sa feuille) : le cours s'ouvre à droite, sous la correction, au lieu de la remplacer.
-    if (dr && (dr.classList.contains('cours-bas') || /^(corrections|formules):/.test(dr.dataset.k || ''))) return coursEnBas(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
+    if (dr && (dr.classList.contains('cours-bas') || /^(corrections|formules):/.test(dr.dataset.k || ''))) {
+      coursEnBas(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
+      return a.scrollIntoView({ block: 'nearest' });  // la correction rapetisse : le lien cliqué reste sous les yeux
+    }
     scinder(m, +a.dataset.c, +a.dataset.p, a.dataset.g || 'cours');
   });
   function coursEnBas(m, k, page, g) {
@@ -430,8 +433,10 @@
       pile = document.createElement('div');
       pile.className = 'pile-droite';
       pile.style.setProperty('--part', lire('revisions-part-d', '') || '50%');
+      var y = droite.scrollTop;  // déplacer la correction remet son défilement à zéro : on garde l'endroit lu
       droite.replaceWith(pile);
       pile.appendChild(droite);
+      droite.scrollTop = y;
       pile.insertAdjacentHTML('beforeend', '<div class="separateur sep-h" data-cle="revisions-part-d" role="separator" aria-label="Changer la taille de la correction et du cours (tirer)" title="Tire pour changer la taille"></div>');
       p = document.createElement('div');
       p.className = 'volet cours-bas';
@@ -441,7 +446,7 @@
     p.innerHTML = '<div class="barre-volet"><strong>' + esc(c.titre) + '</strong>' + (fichierDoc ? ' · <span>p. ' + page + '</span>' : '') + '<button class="icone" aria-label="Fermer le cours" title="Fermer">✕</button></div>' +
       (fichierDoc ? '<div class="pdf"></div>' : '<article class="contenu">' + lierRefs(rendre(c.md), m) + '</article>');
     if (fichierDoc) afficherPdf(p.querySelector('.pdf'), fichierDoc, fichierDoc, +page); else diagrammes(p);
-    p.querySelector('button').onclick = function () { pile.replaceWith(droite); };
+    p.querySelector('button').onclick = function () { var y = droite.scrollTop; pile.replaceWith(droite); droite.scrollTop = y; };
   }
 
   // ---------- bouton « Demander à Claude » (appli PC seulement) ----------
