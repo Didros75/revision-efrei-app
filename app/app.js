@@ -5387,6 +5387,43 @@
     var l = x.tab.l;
     return l.map(function (_, i) { return [x.y + cumul(l, i) - (i ? 0 : 1), x.y + cumul(l, i + 1) + (i === l.length - 1 ? 1 : 0)]; });
   }
+  // Réponse de l'IA sur une note manuscrite : son texte, et le bloc ```actions (ce qu'elle ajoute sur la feuille, jamais ce qu'elle enlève).
+  // cadre : le passage envoyé en image, en unités de la note ; les positions de l'IA (0 à 1 dans l'image) y sont ramenées, les couleurs vérifiées.
+  function actionsIA(rep, cadre) {
+    rep = String(rep || '');
+    var m = /```actions[^\n]*\n([\s\S]*?)```/.exec(rep), r = { md: rep.replace(/```actions[^\n]*\n[\s\S]*?(```|$)/, '').trim(), textes: [], traits: [], plans: [] }, l;
+    try { l = m ? JSON.parse(m[1]).objets : []; } catch (e) { l = []; }
+    function coul(c, d) { return /^#[0-9a-f]{6}$/i.test(c) ? c : d; }
+    function fr(v) { v = typeof v === 'number' ? v : NaN; return isFinite(v) ? Math.max(0, Math.min(1, v)) : null; }
+    function pt(q) { var x = Array.isArray(q) ? fr(q[0]) : null, y = Array.isArray(q) ? fr(q[1]) : null; return x === null || y === null ? null : [r1(cadre.x + x * cadre.l), r1(cadre.y + y * cadre.h)]; }
+    function forme(p, c) { r.traits.push({ c: c, e: 3, f: 1, p: p.map(function (q) { return [q[0], q[1], .5]; }) }); }
+    (Array.isArray(l) ? l : []).slice(0, 8).forEach(function (o) {
+      if (!o || typeof o !== 'object') return;
+      var c = coul(o.couleur, '#d12f2f'), z = Array.isArray(o.zone) ? [pt(o.zone.slice(0, 2)), pt(o.zone.slice(2, 4))] : [], k;
+      if ((o.type === 'entourer' || o.type === 'souligner') && z[0] && z[1]) {
+        var x0 = Math.min(z[0][0], z[1][0]), x1 = Math.max(z[0][0], z[1][0]), y0 = Math.min(z[0][1], z[1][1]), y1 = Math.max(z[0][1], z[1][1]);
+        if (o.type === 'souligner') return forme([[x0, r1(y1 + 3)], [x1, r1(y1 + 3)]], c);
+        var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2 + 8, ry = (y1 - y0) / 2 + 6, p = [];
+        for (k = 0; k <= 48; k++) p.push([r1(cx + rx * Math.cos(k * Math.PI / 24)), r1(cy + ry * Math.sin(k * Math.PI / 24))]);
+        return forme(p, c);
+      }
+      if (o.type === 'fleche') {
+        var a = pt(o.de), b = pt(o.a);
+        if (!a || !b || (a[0] === b[0] && a[1] === b[1])) return;
+        var an = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        forme([a, b], c);
+        return forme([[r1(b[0] - 12 * Math.cos(an - .5)), r1(b[1] - 12 * Math.sin(an - .5))], b, [r1(b[0] - 12 * Math.cos(an + .5)), r1(b[1] - 12 * Math.sin(an + .5))]], c);
+      }
+      if (o.type === 'texte' && typeof o.md === 'string' && o.md.trim()) return r.textes.push({ md: o.md.trim().slice(0, 4000), c: coul(o.couleur, '#1f5fd1') });
+      if (o.type === 'graphe' && Array.isArray(o.x) && Array.isArray(o.y) && Array.isArray(o.eq)) {
+        var ax = o.x.slice(0, 2).map(Number), ay = o.y.slice(0, 2).map(Number), eq = o.eq.filter(function (e) { return typeof e === 'string' && e.trim(); }).slice(0, 5);
+        if (!eq.length || !ax.concat(ay).every(isFinite) || !(ax[1] > ax[0]) || !(ay[1] > ay[0])) return;
+        r.plans.push({ x: [ax[0], ax[1], pasJoli((ax[1] - ax[0]) / 10), 0], y: [ay[0], ay[1], pasJoli((ay[1] - ay[0]) / 10), 0], g: true, n: true, o: false, e: true,
+          eq: eq.map(function (t, i) { return { t: t.slice(0, 120), c: ['#1f5fd1', '#d12f2f', '#198a4a', '#e07b00', '#7b3fc4'][i] }; }) });
+      }
+    });
+    return r;
+  }
   // </calculs-note>
   function dessinerTableau(ctx, x, papier) {
     var t = x.tab, sombre = papier === 'sombre', k, v;
@@ -5796,9 +5833,11 @@
   var CSS_CARTE = '.carte{box-sizing:border-box;--encre:#1d1d1f;--doux:#5d6677;--trait:#d5dbe6;--accent:#2b6fd6;--feuille:#fff;--papier:#f3f6fb;padding:12px 18px 14px;background:#fff;color:#1d1d1f;border:1px solid #c9d4e8;border-left:4px solid #2b6fd6;border-radius:10px;font:15px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}' +
     '.carte .titre{color:#2b6fd6;font-size:12px;font-weight:600}.carte p,.carte ul,.carte ol{margin:6px 0}.carte ul,.carte ol{padding-left:22px}.carte h1,.carte h2,.carte h3{font-size:16px;margin:8px 0 4px}' +
     '.carte table{border-collapse:collapse;font-size:14px}.carte th,.carte td{border:1px solid #d5dbe6;padding:4px 8px}.carte code{background:#f3f6fb;padding:1px 4px;border-radius:4px}.carte pre{background:#f3f6fb;padding:8px;border-radius:8px;white-space:pre-wrap}' +
-    '.carte blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}.carte .katex-display{margin:8px 0}.carte img,.carte svg.schema,.carte .visuel svg{display:block;width:100%;height:auto;margin:6px auto}.carte .katex{font-size:1.12em}';
+    '.carte blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}.carte .katex-display{margin:8px 0}.carte img,.carte svg.schema,.carte .visuel svg{display:block;width:100%;height:auto;margin:6px auto}.carte .katex{font-size:1.12em}' +
+    '.carte.encre{background:transparent;border:0;padding:2px 4px}.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}' +
+    '.ann-orange{color:#e07b00;font-weight:600}.ann-violet{color:#7b3fc4;font-weight:600}.ann-entoure{border:1.5px solid currentColor;border-radius:999px;padding:0 .45em}.ann-souligne{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}';
   // Markdown → { png, l, h } : mis en page à l'abri des styles de l'appli, puis dessiné en image.
-  function carteIA(titre, md, largeur) {
+  function carteIA(titre, md, largeur, encre) {
     var corps = new DOMParser().parseFromString(rendre(md), 'text/html').body, hote = document.createElement('div');  // document inerte : rien ne s'exécute
     visuels(corps);
     corps.querySelectorAll('script, style, iframe, object, embed, link, form, input, button, img:not([src^="data:image/"])').forEach(function (x) { x.remove(); });
@@ -5815,9 +5854,10 @@
       }).catch(function () { /* schéma illisible : on laisse son texte */ });
     }, Promise.resolve()).then(function () { return corps.querySelector('.katex') ? katexIntegre() : ''; }).then(function (css) {
       var carte = document.createElement('div'), style = document.createElement('style');
-      carte.className = 'carte';
+      carte.className = encre ? 'carte encre' : 'carte';
       carte.style.width = largeur + 'px';
-      carte.innerHTML = '<div class="titre">' + esc(titre) + ' · IA</div>';
+      if (encre) carte.style.color = encre;  // écrit à l'encre sur la feuille, sans cadre : modifiable comme un texte
+      else carte.innerHTML = '<div class="titre">' + esc(titre) + ' · IA</div>';
       while (corps.firstChild) carte.appendChild(corps.firstChild);
       style.textContent = css + CSS_CARTE;
       hote.style.cssText = 'all:initial;position:fixed;left:-9999px;top:0;zoom:' + 1 / (parseFloat(document.documentElement.style.zoom) || 1);
@@ -5838,27 +5878,44 @@
     }).finally(function () { hote.remove(); });
   }
   // Demande, attend, dessine et pose la réponse. Continue même si on quitte la note : la réponse y est ajoutée directement.
-  function demanderIA(m, base, titre, corps, b) {
+  // Objets de l'IA pas encore placés (textes, graphiques) : posés près du passage, sans rien recouvrir. Les traits (entourer, flèches) ont déjà leur place.
+  function placerIA(doc, b, objs) {
+    var tmp = { images: doc.images.slice(), traits: doc.traits.concat(objs.traits) };
+    objs.images.forEach(function (x) {  // chaque bloc sous le précédent : la réponse reste groupée
+      var p = placeLibre(tmp, b, x.l, x.h);
+      x.x = p[0]; x.y = p[1]; tmp.images.push(x);
+      b = [x.x, x.y, x.x + x.l, x.y + x.h - 8];
+    });
+    return objs;
+  }
+  // Demande, attend, et écrit la réponse sur la feuille (texte modifiable, cercles, flèches, graphiques). Continue même si on quitte la note.
+  function demanderIA(m, base, titre, corps, b, cadre, fond) {
     var params = base.split('?')[1], rep = '', err = '', largeur = Math.round(Math.max(400, Math.min(640, b[2] - b[0])));
     return posterJson('/api/claude/note?m=' + encodeURIComponent(m.chemin), corps).then(function (j) {
       return suivreTache(j.tache, function (e) { if (e.type === 'texte') rep = e.texte; if (e.type === 'erreur') err = e.texte; });  // le dernier texte est la réponse
     }).then(function (etat) {
       if (etat === 'pas-connecte') ouvrirClaude();
       if (etat !== 'fini' || !rep) throw new Error(err || 'l’IA n’a rien répondu');
-      return carteIA(titre, rep, largeur);
-    }).then(function (c) {
-      return posterJson('/api/note-image?' + params, { image: c.png }).then(function (j) {
-        if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(j.img, c.l, c.h, b);
-        return derniereFermeture = Promise.resolve(derniereFermeture).catch(function () {}).then(function () { return fetch(base); }).then(function (r) { return r.json(); }).then(function (n) {
-          if (!n.ok) throw new Error(n.erreur);
-          if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(j.img, c.l, c.h, b);  // rouverte entre-temps
-          var doc = noteSansPages(n.note);
-          doc.images = doc.images || []; doc.traits = doc.traits || [];
-          var p = placeLibre(doc, b, c.l, c.h);
-          doc.images.push({ img: j.img, x: p[0], y: p[1], l: c.l, h: c.h });
-          doc.l = Math.max(doc.l || NOTE_L, p[0] + c.l + 100); doc.h = Math.max(doc.h || NOTE_H, p[1] + c.h + 300);
-          return posterJson(base, doc).then(function () { bandeauClaude('<strong>Réponse de l’IA ajoutée</strong><br>Elle t’attend dans ta note.', 6000); });
+      var a = actionsIA(rep, cadre), blocs = (a.md ? [{ md: a.md, c: '#1d1d1f' }] : []).concat(a.textes);
+      if (!blocs.length && !a.traits.length && !a.plans.length) throw new Error('l’IA n’a rien répondu');
+      return Promise.all(blocs.map(function (x) {
+        return carteIA(titre, x.md, largeur, encreSur(x.c, fond)).then(function (c) {
+          return posterJson('/api/note-image?' + params, { image: c.png }).then(function (j) { return { img: j.img, l: c.l, h: c.h, texte: { md: x.md, c: x.c } }; });
         });
+      })).then(function (imgs) {
+        return { images: imgs.concat(a.plans.map(function (p) { return { plan: p, l: 360, h: 270 }; })), traits: a.traits };
+      });
+    }).then(function (objs) {
+      if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(objs, b);
+      return derniereFermeture = Promise.resolve(derniereFermeture).catch(function () {}).then(function () { return fetch(base); }).then(function (r) { return r.json(); }).then(function (n) {
+        if (!n.ok) throw new Error(n.erreur);
+        if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(objs, b);  // rouverte entre-temps
+        var doc = noteSansPages(n.note);
+        doc.images = doc.images || []; doc.traits = doc.traits || [];
+        placerIA(doc, b, objs);
+        doc.images = doc.images.concat(objs.images); doc.traits = doc.traits.concat(objs.traits);
+        objs.images.concat(objs.traits).forEach(function (x) { var c = boiteDe(x); doc.l = Math.max(doc.l || NOTE_L, c[2] + 100); doc.h = Math.max(doc.h || NOTE_H, c[3] + 300); });
+        return posterJson(base, doc).then(function () { bandeauClaude('<strong>Réponse de l’IA ajoutée</strong><br>Elle t’attend dans ta note.', 6000); });
       });
     });
   }
@@ -5907,7 +5964,7 @@
     '.txt-corps h1{font-size:28px;margin:18px 0 8px}.txt-corps h2{font-size:22px;margin:16px 0 6px}.txt-corps h3{font-size:18px;margin:14px 0 4px}.txt-corps p{margin:0 0 8px}' +
     '.txt-corps table{border-collapse:collapse;margin:8px 0;width:100%}.txt-corps td,.txt-corps th{border:1px solid #9aa6b8;padding:5px 8px;min-width:40px;vertical-align:top}' +
     '.txt-corps img{max-width:100%;height:auto}.txt-corps blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}' +
-    '.txt-corps .ia-bloc{margin:10px 0;padding:8px 14px;border:1px solid #c9d4e8;border-left:4px solid #2b6fd6;border-radius:8px;background:#f6f9ff}.txt-corps .ia-titre{color:#2b6fd6;font-size:12px;font-weight:600}';
+    '.txt-corps .ia-bloc{margin:10px 0;padding:8px 14px;border:1px solid #c9d4e8;border-left:4px solid #2b6fd6;border-radius:8px;background:#f6f9ff}.txt-corps .ia-titre{color:#2b6fd6;font-size:12px;font-weight:600}' + '.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}.ann-entoure{border:1.5px solid currentColor;border-radius:999px;padding:0 .45em}.ann-souligne{text-decoration:underline 2px}';
   // Pages A4 en images (1240 px de large, comme une note manuscrite), coupées entre deux blocs.
   function pagesTexte(page, base) {
     var clone = page.cloneNode(true), imgs = clone.querySelectorAll('img');
@@ -6082,7 +6139,7 @@
       if (!texte) return bandeauClaude('<strong>Choisis d’abord un passage</strong><br>Sélectionne le texte à donner à l’IA.', 5000);
       var question = a === 'question' ? prompt('Ta question sur ce passage :') : '';
       if (a === 'question' && !question) return;
-      var bloc = s.getRangeAt(0).endContainer;
+      var plage = s.getRangeAt(0).cloneRange(), bloc = plage.endContainer;
       bloc = (bloc.nodeType === 1 ? bloc : bloc.parentElement).closest('.txt-corps > *') || corps.lastElementChild;
       var place = document.createElement('div');
       place.className = 'ia-bloc'; place.contentEditable = 'false';
@@ -6095,6 +6152,15 @@
       }).then(function (fin) {
         if (fin === 'pas-connecte') ouvrirClaude();
         if (fin !== 'fini' || !rep) throw new Error(err || 'l’IA n’a rien répondu');
+        var rempl = /^\s*REMPLACER[ \t]*\r?\n/.exec(rep);
+        if (rempl && vue.contains(corps)) {  // dans la note texte, l'IA peut réécrire le passage (Ctrl+Z le remet)
+          place.remove();
+          corps.focus();
+          var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(plage);
+          document.execCommand('insertHTML', false, nettoyerHtml(rendre(rep.slice(rempl[0].length))));
+          diagrammes(corps); modifie();
+          return;
+        }
         place.innerHTML = '<div class="ia-titre">' + esc(act ? act[2] : 'Réponse') + ' · IA</div>' + nettoyerHtml(rendre(rep));
         place.removeAttribute('contenteditable');
         diagrammes(place);
@@ -6767,14 +6833,14 @@
         var c = cv.getContext('2d');
         c.setTransform(k, 0, 0, k, -b[0] * k, -b[1] * k);
         dessinerZone(c, part, b[0], b[1], b[2], b[3], image);
-        return cv.toDataURL('image/jpeg', 0.9);
+        return { img: cv.toDataURL('image/jpeg', 0.9), cadre: { x: b[0], y: b[1], l: l, h: h } };
       });
     }
     function lancerIA(action, titre, question) {
       var b = sel.b, mj = matiere(m.id) || m, lien = (mj.liens || {})['Mes cours/' + nom + '.pdf'] || {}, chap = chapitresDe(mj).filter(function (c) { return lien.chapitre && (c.id === lien.chapitre || c.parties.some(function (p) { return p.id === lien.chapitre; })); })[0];
-      zoneEnImage().then(function (img) {
+      zoneEnImage().then(function (z) {
         attentes.push(b); bientot();
-        return demanderIA(m, base, titre, { action: action, question: question || '', image: img, chapitres: chap ? chap.cles : [] }, b);
+        return demanderIA(m, base, titre, { action: action, question: question || '', image: z.img, chapitres: chap ? chap.cles : [] }, b, z.cadre, doc.fond.couleur);
       }).catch(function (err) { bandeauClaude('<strong>Pas de réponse de l’IA</strong><br>' + esc(err.message), 8000); })
         .then(function () { attentes = attentes.filter(function (x) { return x !== b; }); if (vue.contains(zone)) bientot(); });
     }
@@ -6783,12 +6849,13 @@
     function ecrireTexte(obj, q) {
       var en = zone.querySelector('.note-texte');
       if (en) return en.finir();  // un clic ailleurs termine le texte en cours
-      var t = obj ? obj.texte : { t: '', c: o.texte.c, s: o.texte.e }, x = obj ? obj.x : q[0], y = obj ? obj.y : r1(q[1] - t.s * .7);
-      var z = zoneTexte(zone, t.t, function (dx, dy) { x = r1(x + dx / zoom); y = r1(y + dy / zoom); placer(); }), ta = z.ta;
+      var t = obj ? obj.texte : { t: '', c: o.texte.c, s: o.texte.e }, md = obj && typeof t.md === 'string', avant = md ? t.md : t.t, s0 = t.s || 15;
+      var x = obj ? obj.x : q[0], y = obj ? obj.y : r1(q[1] - s0 * .7);
+      var z = zoneTexte(zone, avant, function (dx, dy) { x = r1(x + dx / zoom); y = r1(y + dy / zoom); placer(); }), ta = z.ta;
       if (obj) { textesCaches.add(obj); bientot(); }  // on modifie le texte lui-même, pas une copie par-dessus
       function placer() {
         z.b.style.left = (x * zoom - defile.scrollLeft) + 'px'; z.b.style.top = (y * zoom - defile.scrollTop) + 'px';
-        ta.style.fontSize = t.s * zoom + 'px'; ta.style.width = ta.style.width || (obj ? Math.max(obj.l + 8, 200) : 360) * zoom + 'px';
+        ta.style.fontSize = s0 * zoom + 'px'; ta.style.width = ta.style.width || (obj ? Math.max(obj.l + 8, 200) : 360) * zoom + 'px';
       }
       ta.style.color = encreSur(t.c, doc.fond.couleur);
       placer();
@@ -6801,28 +6868,31 @@
         var v = ta.value.replace(/\s+$/, ''), larg = ta.clientWidth / zoom;
         defile.removeEventListener('scroll', placer); z.b.remove();
         function remettre() { if (obj) { textesCaches.delete(obj); bientot(); } }
-        if (obj && v === t.t) {  // seulement déplacé (ou rien)
+        if (obj && v === avant) {  // seulement déplacé (ou rien)
           if (x !== obj.x || y !== obj.y) { instantane(); obj.x = x; obj.y = y; agrandir([x + obj.l, y + obj.h]); modifie(); }
           return remettre();
         }
         if (!v) { if (obj) { instantane(); doc.images = doc.images.filter(function (i) { return i !== obj; }); modifie(); bientot(); } return; }
-        var r = texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg);
-        posterJson('/api/note-image?' + params, { image: r.png }).then(function (j) {
+        (md ? carteIA('', v, Math.round(obj.l), encreSur(t.c, doc.fond.couleur)) : Promise.resolve(texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg))).then(function (r) {
+          return posterJson('/api/note-image?' + params, { image: r.png }).then(function (j) { return [r, j]; });
+        }).then(function (rj) {
+          var r = rj[0], j = rj[1];
           instantane();
-          doc.images = doc.images.filter(function (i) { return i !== obj; }).concat({ img: j.img, x: x, y: y, l: r.l, h: r.h, texte: { t: v, c: t.c, s: t.s } });
+          doc.images = doc.images.filter(function (i) { return i !== obj; }).concat({ img: j.img, x: x, y: y, l: r.l, h: r.h, texte: md ? { md: v, c: t.c } : { t: v, c: t.c, s: t.s } });
           agrandir([x + r.l, y + r.h]); modifie(); bientot();
         }).catch(function (err) { remettre(); bandeauClaude('<strong>Texte pas posé</strong><br>' + esc(err.message), 6000); });
       };
     }
-    function poserReponse(img, l, h, b) {
+    function poserReponse(objs, b) {
       if (trait || prise || gommage || lasso) return new Promise(function (ok) { setTimeout(ok, 300); }).then(function () {  // pas pendant un trait
-        if (vue.contains(zone)) return poserReponse(img, l, h, b);
+        if (vue.contains(zone)) return poserReponse(objs, b);
       });
-      var p = placeLibre(doc, b, l, h);
-      instantane();
-      doc.images = doc.images.concat({ img: img, x: p[0], y: p[1], l: l, h: h });
-      agrandir([p[0] + l, p[1] + h]);
+      placerIA(doc, b, objs);
+      instantane();  // un seul « Annuler » retire tout ce que l'IA a ajouté
+      doc.images = doc.images.concat(objs.images); doc.traits = doc.traits.concat(objs.traits);
+      objs.images.concat(objs.traits).forEach(function (x) { var c = boiteDe(x); agrandir([c[2], c[3]]); });
       modifie(); bientot();
+      var p0 = objs.images[0] || { x: b[0], y: b[1], l: b[2] - b[0], h: b[3] - b[1] }, p = [p0.x, p0.y], l = p0.l, h = p0.h;
       var haut = defile.scrollTop / zoom, gauche = defile.scrollLeft / zoom;
       if (p[1] > haut + defile.clientHeight / zoom - 60 || p[1] + h < haut || p[0] > gauche + defile.clientWidth / zoom - 60 || p[0] + l < gauche) {
         bandeauClaude('<strong>Réponse de l’IA ajoutée</strong><br><a href="#" id="voir-ia">La voir</a>', 10000);

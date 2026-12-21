@@ -900,7 +900,7 @@ def route_claude(h, chemin: str, racine: Path):
         except (ValueError, KeyError, TypeError, AssertionError):
             return 400, {"ok": False, "erreur": "demande illisible"}
         demande = claude_appli.ACTIONS_NOTE[action] + question + (f"\n\nPassage choisi par l'élève :\n<<<\n{texte}\n>>>" if texte else "")
-        return 200, {"ok": True, "tache": claude_appli.lancer("note", demande, claude_appli.contexte_note(m, textes, bool(texte)), d, None, image=image)}
+        return 200, {"ok": True, "tache": claude_appli.lancer("note", demande, claude_appli.contexte_note(m, textes, bool(texte), [] if textes else claude_appli.index_chapitres(d)), d, None, image=image)}
     if chemin == "/api/claude/corriger" and h.command == "POST":
         try:
             return corriger(d, m, str(lire_json(h, 5000)["fichier"]))

@@ -44,6 +44,19 @@ A.deepStrictEqual(blocsTableau(leTableau(0, 50, [10], [40, 40], false), 100), [[
 const s = segmentsCourbe(imp('x^2 + y^2 = 4'), [-3, 3], [-3, 3], 100, 100);
 A.ok(s.length > 100 && s.every(q => Math.abs(Math.hypot(q[0], q[1]) - 2) < .01));
 A.ok(segmentsCourbe(imp('1/x - y = 0'), [-3.01, 3], [-3, 3], 100, 100).every(q => Math.abs(q[0]) > .2));
+// réponse de l'IA : texte + ajouts ramenés dans le passage ; types, couleurs et positions douteux refusés ; jamais de suppression
+const cad = { x: 100, y: 200, l: 400, h: 100 };
+const ia = actionsIA('Voilà.\n```actions\n' + JSON.stringify({ objets: [
+  { type: 'entourer', zone: [0, 0, .5, .5], couleur: '#198a4a' }, { type: 'souligner', zone: [0, 0, 1, 2], couleur: 'red;x' },
+  { type: 'fleche', de: [0, 0], a: [1, 1] }, { type: 'texte', md: 'Bis', couleur: '#1f5fd1' }, { type: 'supprimer', id: 1 }, { type: 'entourer', zone: ['a', 0, 1, 1] },
+  { type: 'graphe', x: [-3, 3], y: [-2, 8], eq: ['y = x^2 - 1', 'A(1;0)'] }, { type: 'graphe', x: [3, -3], y: [0, 1], eq: ['y = x'] }] }) + '\n```', cad);
+A.strictEqual(ia.md, 'Voilà.'); A.deepStrictEqual(ia.textes, [{ md: 'Bis', c: '#1f5fd1' }]);
+A.strictEqual(ia.traits.length, 4); A.strictEqual(ia.traits[0].c, '#198a4a'); A.strictEqual(ia.traits[1].c, '#d12f2f');
+A.ok(ia.traits.every(t => t.f && t.p.every(q => q[0] >= 90 && q[0] <= 510 && q[1] >= 190 && q[1] <= 310)));
+A.deepStrictEqual(ia.traits[1].p.map(q => q.slice(0, 2)), [[100, 303], [500, 303]]);  // position hors image ramenée au bord
+A.strictEqual(ia.plans.length, 1); A.ok(objetValide({ plan: ia.plans[0], x: 0, y: 0, l: 360, h: 270 }));
+A.deepStrictEqual(actionsIA('Juste du texte', cad), { md: 'Juste du texte', textes: [], traits: [], plans: [] });
+A.strictEqual(actionsIA('Texte\n```actions\n{pas du json\n```', cad).md, 'Texte');
 """
 
 
