@@ -174,23 +174,11 @@
         }
         // PDF seul sur la page : zoomé, il sort de la colonne et va jusqu'aux bords de la fenêtre (ou du panneau Claude).
         function elargir() {
-          var vol = racineDefilement(boite), sc = vol && vol.parentElement;
-          if (vol) {  // écran partagé : le côté du PDF s'élargit (80 % au plus) au lieu de couper la page zoomée
-            if (!sc.classList.contains('scinde') || etroit()) return;
-            if (zoom <= 1) {
-              if (sc.dataset.partAvant !== undefined) { sc.style.setProperty('--part', sc.dataset.partAvant); delete sc.dataset.partAvant; delete sc.dataset.p0; }
-              delete boite.dataset.base; boite.style.removeProperty('--base-pdf');
-              return;
-            }
-            if (sc.dataset.partAvant === undefined) { sc.dataset.partAvant = sc.style.getPropertyValue('--part'); sc.dataset.p0 = sc.firstElementChild.offsetWidth / sc.clientWidth; }
-            var base = +boite.dataset.base || +(boite.dataset.base = boite.clientWidth), p0 = +sc.dataset.p0, cote = vol === sc.firstElementChild ? p0 : 1 - p0;
-            var f = Math.min(0.8, Math.max(cote, (base * zoom + vol.offsetWidth - boite.clientWidth + 1) / sc.clientWidth));
-            boite.style.setProperty('--base-pdf', base + 'px');
-            sc.style.setProperty('--part', Math.round((vol === sc.firstElementChild ? f : 1 - f) * 1000) / 10 + '%');
-            return;
-          }
-          var l = boite.clientWidth, b = boite.getBoundingClientRect(), appli = document.getElementById('appli'), a = appli.getBoundingClientRect(), ech = echelleDe(boite);
-          var plus = Math.max(0, l * (zoom - 1)), libreG = Math.max(0, (b.left - a.left) / ech), libreD = Math.max(0, (a.right - b.right) / ech - parseFloat(getComputedStyle(appli).paddingRight));
+          // Dans un côté de l'écran partagé : jusqu'aux bords de ce côté (sans sa barre de défilement), la séparation ne bouge pas.
+          var vol = racineDefilement(boite), l = boite.clientWidth, b = boite.getBoundingClientRect(), ech = echelleDe(boite), appli = document.getElementById('appli');
+          var a = (vol || appli).getBoundingClientRect(), gauche = vol ? a.left + vol.clientLeft * ech : a.left;
+          var droite = vol ? gauche + vol.clientWidth * ech : a.right - parseFloat(getComputedStyle(appli).paddingRight) * ech;
+          var plus = Math.max(0, l * (zoom - 1)), libreG = Math.max(0, (b.left - gauche) / ech), libreD = Math.max(0, (droite - b.right) / ech);
           var g = Math.min(libreG, Math.max(plus / 2, plus - libreD)), d = Math.min(libreD, plus - g);  // un bord atteint : le reste va de l'autre côté
           boite.style.setProperty('--base-pdf', l + 'px');
           boite.style.setProperty('--pdf-g', -g + 'px');
