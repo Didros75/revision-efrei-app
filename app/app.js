@@ -128,6 +128,16 @@
       return s;
     }
     function dessin(t) {
+      if (t.o === 'texte') {
+        var g = document.createElementNS(NS, 'text');
+        g.setAttribute('fill', t.c); g.setAttribute('font-size', t.s);
+        t.t.split('\n').forEach(function (l, i) {
+          var s = document.createElementNS(NS, 'tspan');
+          s.setAttribute('x', t.x + 2); s.setAttribute('y', t.y + 2 + (i + .5) * t.s * 1.35); s.setAttribute('dominant-baseline', 'central');
+          s.textContent = l; g.appendChild(s);
+        });
+        return g;
+      }
       var p = document.createElementNS(NS, 'polyline');
       p.setAttribute('points', t.p.map(function (q) { return q[0] + ',' + q[1]; }).join(' '));
       p.setAttribute('stroke', t.c); p.setAttribute('stroke-width', t.e);
@@ -137,7 +147,7 @@
     function peindre(n) {
       var s = calque(cases[n - 1]);
       s.innerHTML = '';
-      (pages[n] || []).forEach(function (t) { s.appendChild(dessin(t)); });
+      (pages[n] || []).forEach(function (t) { if (!textesCaches.has(t)) s.appendChild(dessin(t)); });
     }
     function enregistrer() {
       clearTimeout(minuterie);
@@ -157,7 +167,7 @@
       var on = boite.classList.contains('annote');
       barre.classList.toggle('fermee', !on);
       barre.innerHTML = !on ? '<button class="outil" data-a="on" title="Annoter ce document" aria-label="Annoter ce document">' + noteIc('stylo') + '</button>' :
-        [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme']].map(function (x) { return '<button class="outil' + (outil === x[0] ? ' actif' : '') + '" data-o="' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + '" aria-pressed="' + (outil === x[0]) + '">' + noteIc(x[0]) + '</button>'; }).join('') +
+        [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['texte', 'Texte'], ['gomme', 'Gomme']].map(function (x) { return '<button class="outil' + (outil === x[0] ? ' actif' : '') + '" data-o="' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + '" aria-pressed="' + (outil === x[0]) + '">' + noteIc(x[0]) + '</button>'; }).join('') +
         '<span class="note-sep"></span>' + ANNOT_COULEURS.map(function (c) { return '<button class="pastille-couleur' + (c === couleur ? ' actif' : '') + '" data-c="' + c + '" style="background:' + c + '" aria-label="Couleur" aria-pressed="' + (c === couleur) + '"></button>'; }).join('') +
         '<span class="note-sep"></span><button class="outil" data-a="annuler" title="Annuler" aria-label="Annuler">' + noteIc('annuler') + '</button><button class="bouton second petit" data-a="off">Terminer</button>';
     }
@@ -172,16 +182,46 @@
       majBarre();
     });
     function point(e, s) { var r = s.getBoundingClientRect(), k = 1000 / r.width; return [Math.round((e.clientX - r.left) * k * 10) / 10, Math.round((e.clientY - r.top) * k * 10) / 10]; }
+    function sur(t, q) { return t.o === 'texte' && q[0] >= t.x - 4 && q[0] <= t.x + t.l + 4 && q[1] >= t.y - 4 && q[1] <= t.y + t.h + 4; }
+    // Texte tapé sur la page : 16 unités ≈ du 12 pt sur une page A4.
+    function ecrireTexte(c, n, q, ancien) {
+      var s = calque(c), k = 1000 / s.getBoundingClientRect().width, t = ancien || { o: 'texte', t: '', c: couleur === '#ffe14d' || couleur === '#7ee08a' || couleur === '#ff9ad5' ? '#1d1d1f' : couleur, s: 16, x: q[0], y: Math.max(0, q[1] - 12) };
+      var x = t.x, y = t.y;
+      var z = zoneTexte(c, t.t, function (dx, dy) { x += dx * k; y += dy * k; placer(); }), ta = z.ta;
+      if (ancien) { textesCaches.add(ancien); peindre(n); }
+      ta.wrap = 'off'; ta.style.color = t.c;
+      function placer() { z.b.style.left = x / k + 'px'; z.b.style.top = y / k + 'px'; ta.style.fontSize = t.s / k + 'px'; }
+      function largeur() { ta.style.width = '40px'; ta.style.width = Math.max(120, ta.scrollWidth + 8) + 'px'; z.hauteur(); }
+      placer(); largeur(); ta.focus();
+      ta.addEventListener('input', largeur);
+      ta.onkeydown = function (e) { if (e.key === 'Escape') ta.finir(); };
+      ta.onblur = ta.finir = function () {
+        if (z.fini) return;
+        z.fini = true;  // retirer la zone la fait perdre le curseur : pas deux fois
+        var v = ta.value.replace(/\s+$/, ''), l = ta.offsetWidth * k, h = ta.offsetHeight * k;
+        z.b.remove();
+        if (ancien) textesCaches.delete(ancien);
+        if (!(ancien && v === t.t && x === t.x && y === t.y) && (v || ancien)) {
+          passe.push([n, (pages[n] || []).slice()]);
+          pages[n] = (pages[n] || []).filter(function (a) { return a !== ancien; });
+          if (v) pages[n].push({ o: 'texte', t: v, c: t.c, s: t.s, x: Math.round(x), y: Math.round(y), l: Math.round(l), h: Math.round(h), p: [] });
+          enregistrer();
+        }
+        peindre(n);
+      };
+    }
     function gommer(n, q) {
-      var l = pages[n] || [], reste = l.filter(function (t) { return !t.p.some(function (p) { return Math.hypot(p[0] - q[0], p[1] - q[1]) < 14 + t.e / 2; }); });
+      var l = pages[n] || [], reste = l.filter(function (t) { return !sur(t, q) && !t.p.some(function (p) { return Math.hypot(p[0] - q[0], p[1] - q[1]) < 14 + t.e / 2; }); });
       if (reste.length !== l.length) { pages[n] = reste; peindre(n); return true; }
     }
     // Stylet et souris dessinent ; le doigt fait toujours défiler (et pincer zoome).
     boite.addEventListener('pointerdown', function (e) {
       var c = e.target.closest && e.target.closest('.pagepdf');
-      if (!boite.classList.contains('annote') || !c || e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (!boite.classList.contains('annote') || !c || e.target.closest('.note-texte-boite') || e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return;
       e.preventDefault();
-      var n = +c.dataset.n, s = calque(c), q = point(e, s);
+      var n = +c.dataset.n, s = calque(c), q = point(e, s), en = boite.querySelector('.note-texte');
+      if (en) { en.finir(); if (outil === 'texte') return; }  // un clic ailleurs termine le texte en cours
+      if (outil === 'texte') return ecrireTexte(c, n, q, (pages[n] || []).filter(function (t) { return sur(t, q); }).pop());
       passe.push([n, (pages[n] || []).slice()]);
       if (passe.length > 100) passe.shift();
       try { c.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ }
@@ -5134,6 +5174,25 @@
     lignes.forEach(function (x, i) { g.fillText(x, 2, 2 + (i + .5) * pas); });
     return { png: cv.toDataURL('image/png'), l: l, h: h };
   }
+  var textesCaches = new WeakSet();  // texte en cours de modification : on ne dessine pas l'ancien dessous
+  // Zone de texte flottante (note manuscrite, annotations) : la croix en bas à gauche la déplace, quel que soit l'outil.
+  function zoneTexte(parent, valeur, bouger) {
+    var b = document.createElement('div'), ta = document.createElement('textarea'), p = document.createElement('button');
+    b.className = 'note-texte-boite'; ta.className = 'note-texte'; ta.value = valeur; ta.setAttribute('aria-label', 'Texte');
+    p.type = 'button'; p.className = 'texte-deplacer'; p.title = 'Déplacer le texte'; p.setAttribute('aria-label', 'Déplacer le texte');
+    p.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>';
+    p.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();  // le texte garde le curseur, la page ne voit pas le clic
+      try { p.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ }
+      var x = e.clientX, y = e.clientY;
+      p.onpointermove = function (ev) { bouger(ev.clientX - x, ev.clientY - y); x = ev.clientX; y = ev.clientY; };
+      p.onpointerup = p.onpointercancel = function () { p.onpointermove = null; ta.focus(); };
+    });
+    b.append(ta, p); parent.appendChild(b);
+    function hauteur() { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
+    ta.addEventListener('input', hauteur);
+    return { b: b, ta: ta, hauteur: hauteur };
+  }
   function noteIc(n) { return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + NOTE_IC[n] + '</svg>'; }
   var refNote = null;  // clic sur une référence « [cours, p. N] » dans un document ouvert à côté de la note
   var noteCopie = null;  // sélection copiée dans une note (collable dans une autre) : { objets, x, y, m: matière, seq: état du presse-papiers de Windows }
@@ -5494,6 +5553,7 @@
       poser(im, function () {
         if (im.tab) return dessinerTableau(ctx, im, (doc.fond || {}).couleur);
         if (im.plan) return dessinerPlan(ctx, im, (doc.fond || {}).couleur);
+        if (textesCaches.has(im)) return;
         var i = image(im.img);
         if (i.naturalWidth) ctx.drawImage(i, im.x, im.y, im.l, im.h);
         else { ctx.fillStyle = 'rgba(128, 136, 150, .25)'; ctx.fillRect(im.x, im.y, im.l, im.h); }  // pas encore chargée, ou fichier disparu
@@ -6721,34 +6781,37 @@
     // --- texte au clavier : une zone d'écriture, puis posé en image (déplacé, gommé, copié comme une capture) ; son texte est gardé pour le modifier ---
     // shortcut: chaque modification ajoute une image dans _images-notes (l'ancienne reste), à nettoyer si le dossier grossit trop
     function ecrireTexte(obj, q) {
-      var ta = zone.querySelector('.note-texte');
-      if (ta) return ta.finir();  // un clic ailleurs termine le texte en cours
+      var en = zone.querySelector('.note-texte');
+      if (en) return en.finir();  // un clic ailleurs termine le texte en cours
       var t = obj ? obj.texte : { t: '', c: o.texte.c, s: o.texte.e }, x = obj ? obj.x : q[0], y = obj ? obj.y : r1(q[1] - t.s * .7);
-      ta = document.createElement('textarea');
-      ta.className = 'note-texte'; ta.value = t.t; ta.setAttribute('aria-label', 'Texte de la note');
+      var z = zoneTexte(zone, t.t, function (dx, dy) { x = r1(x + dx / zoom); y = r1(y + dy / zoom); placer(); }), ta = z.ta;
+      if (obj) { textesCaches.add(obj); bientot(); }  // on modifie le texte lui-même, pas une copie par-dessus
       function placer() {
-        ta.style.left = (x * zoom - defile.scrollLeft) + 'px'; ta.style.top = (y * zoom - defile.scrollTop) + 'px';
-        ta.style.fontSize = t.s * zoom + 'px'; ta.style.width = (obj ? Math.max(obj.l + 8, 200) : 360) * zoom + 'px';
+        z.b.style.left = (x * zoom - defile.scrollLeft) + 'px'; z.b.style.top = (y * zoom - defile.scrollTop) + 'px';
+        ta.style.fontSize = t.s * zoom + 'px'; ta.style.width = ta.style.width || (obj ? Math.max(obj.l + 8, 200) : 360) * zoom + 'px';
       }
-      function hauteurTa() { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
       ta.style.color = encreSur(t.c, doc.fond.couleur);
       placer();
       defile.addEventListener('scroll', placer);
-      zone.appendChild(ta); hauteurTa(); ta.focus();
-      ta.oninput = hauteurTa;
+      z.hauteur(); ta.focus();
       ta.onkeydown = function (e) { if (e.key === 'Escape') ta.finir(); };
       ta.onblur = ta.finir = function () {
-        if (!ta.isConnected) return;
+        if (z.fini) return;
+        z.fini = true;  // retirer la zone la fait perdre le curseur : pas deux fois
         var v = ta.value.replace(/\s+$/, ''), larg = ta.clientWidth / zoom;
-        defile.removeEventListener('scroll', placer); ta.remove();
-        if (obj && v === t.t) return;
+        defile.removeEventListener('scroll', placer); z.b.remove();
+        function remettre() { if (obj) { textesCaches.delete(obj); bientot(); } }
+        if (obj && v === t.t) {  // seulement déplacé (ou rien)
+          if (x !== obj.x || y !== obj.y) { instantane(); obj.x = x; obj.y = y; agrandir([x + obj.l, y + obj.h]); modifie(); }
+          return remettre();
+        }
         if (!v) { if (obj) { instantane(); doc.images = doc.images.filter(function (i) { return i !== obj; }); modifie(); bientot(); } return; }
         var r = texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg);
         posterJson('/api/note-image?' + params, { image: r.png }).then(function (j) {
           instantane();
           doc.images = doc.images.filter(function (i) { return i !== obj; }).concat({ img: j.img, x: x, y: y, l: r.l, h: r.h, texte: { t: v, c: t.c, s: t.s } });
           agrandir([x + r.l, y + r.h]); modifie(); bientot();
-        }).catch(function (err) { bandeauClaude('<strong>Texte pas posé</strong><br>' + esc(err.message), 6000); });
+        }).catch(function (err) { remettre(); bandeauClaude('<strong>Texte pas posé</strong><br>' + esc(err.message), 6000); });
       };
     }
     function poserReponse(img, l, h, b) {
@@ -6802,7 +6865,7 @@
       };
     }
     zone.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('button, .note-ctx, .note-texte')) return;
+      if (e.target.closest('button, .note-ctx, .note-texte-boite')) return;
       var r = defile.getBoundingClientRect();
       if ((e.clientX - r.left) / ech > defile.clientWidth || (e.clientY - r.top) / ech > defile.clientHeight) return;  // barres de défilement
       var q = versFeuille(e.clientX, e.clientY), doigt = e.pointerType === 'touch', outilSel = o.outil === 'selection';
