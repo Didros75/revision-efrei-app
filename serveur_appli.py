@@ -87,7 +87,7 @@ def empreinte(racine: Path, publie: bool = False) -> str:
             for e in entrees:
                 if e.is_dir(follow_symlinks=False):
                     # chat, site construit, fichiers à ranger : pas des cours, l'appli n'a pas à se relire
-                    if e.name not in ("_conversations", "_site", "_images-notes", ".git") and not (e.name in site_revision.RESERVES and Path(e.path).parent == racine):
+                    if e.name not in ("_conversations", "_site", "_images-notes", "_annotations", ".git") and not (e.name in site_revision.RESERVES and Path(e.path).parent == racine):
                         pile.append(e.path)
                         # un dossier compte aussi : une matière qui vient d'être créée (vide) doit apparaître
                         somme = (somme + zlib.crc32(f"{e.path}|d".encode("utf-8", "replace"))) % 2**64
@@ -788,6 +788,30 @@ def note(h, chemin: str, racine: Path):
     except OSError as e:
         return 500, {"ok": False, "erreur": f"écriture impossible : {e}"}
     return 404, {"ok": False, "erreur": "route inconnue"}
+
+
+def annotations(h, racine: Path):
+    """Dessins faits sur un document (bouton Annoter) : <matière>/_annotations/<chemin du document>.json, jamais dans le document du prof.
+    shortcut: un document déplacé ou renommé perd ses annotations ; à suivre comme _extraits si ça gêne."""
+    q = parse_qs(urlparse(h.path).query)
+    d, doc = dossier_matiere(racine, (q.get("m") or [""])[0]), (q.get("doc") or [""])[0]
+    f = (d / doc).resolve() if d and doc else None
+    if not f or not f.is_relative_to(d.resolve()) or not f.is_file() or any(x.startswith("_") for x in f.relative_to(d.resolve()).parts):
+        return 400, {"ok": False, "erreur": "document refusé"}
+    jf = d / "_annotations" / (f.relative_to(d.resolve()).as_posix().replace("/", " ~ ") + ".json")
+    if h.command == "GET":
+        try:
+            return 200, {"ok": True, "pages": json.loads(jf.read_text(encoding="utf-8")).get("pages", {})}
+        except (OSError, ValueError):
+            return 200, {"ok": True, "pages": {}}
+    try:
+        pages = lire_json(h, 20_000_000)["pages"]
+        assert isinstance(pages, dict) and all(isinstance(v, list) for v in pages.values())
+    except (ValueError, KeyError, TypeError, AssertionError):
+        return 400, {"ok": False, "erreur": "annotations illisibles"}
+    jf.parent.mkdir(exist_ok=True)
+    ecrire_sur(jf, json.dumps({"pages": pages}, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    return 200, {"ok": True}
 
 
 def version_presse_papiers() -> int:
@@ -1878,6 +1902,9 @@ def traiter(h, chemin: str, racine: Path) -> bool:
             envoyer(h, 400, b"image refusee")
     elif chemin in ("/api/note", "/api/note-nouvelle", "/api/note-pdf", "/api/note-coller", "/api/note-image"):
         code, rep = note(h, chemin, racine)
+        envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+    elif chemin == "/api/annotations":
+        code, rep = annotations(h, racine)
         envoyer(h, code, json.dumps(rep, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
     elif chemin == "/api/evenements":
         code, rep = evenements(h, racine)

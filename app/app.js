@@ -111,6 +111,102 @@
     for (var x = el.parentElement; x; x = x.parentElement) if (x.classList && x.classList.contains('volet')) return x;
     return null;
   }
+  // ---------- Annoter un document (appli PC) : dessins au stylo ou au surligneur par-dessus les pages, gardés à part (_annotations) ----------
+  // Coordonnées : la page fait 1000 unités de large, quel que soit le zoom (le calque SVG suit la taille de la page).
+  var ANNOT_COULEURS = ['#1d1d1f', '#1f5fd1', '#d12f2f', '#198a4a', '#ffe14d', '#7ee08a', '#ff9ad5'];
+  function annoterPdf(boite, cases) {
+    var cle = boite.dataset.annot.split('|'), url = '/api/annotations?m=' + encodeURIComponent(cle[0]) + '&doc=' + encodeURIComponent(cle[1]);
+    var pages = {}, outil = lire('annot-outil', 'stylo'), couleur = lire('annot-couleur', '#d12f2f'), passe = [], minuterie = 0, trait = null;
+    var NS = 'http://www.w3.org/2000/svg';
+    function calque(c) {
+      var s = c.querySelector(':scope > svg.annot');
+      if (s) return s;
+      var a = (c.style.aspectRatio || '1 / 1.414').split('/').map(parseFloat);
+      s = document.createElementNS(NS, 'svg');
+      s.setAttribute('class', 'annot'); s.setAttribute('viewBox', '0 0 1000 ' + Math.round(1000 * a[1] / a[0]));
+      c.appendChild(s);
+      return s;
+    }
+    function dessin(t) {
+      var p = document.createElementNS(NS, 'polyline');
+      p.setAttribute('points', t.p.map(function (q) { return q[0] + ',' + q[1]; }).join(' '));
+      p.setAttribute('stroke', t.c); p.setAttribute('stroke-width', t.e);
+      if (t.o === 'surligneur') p.setAttribute('class', 'fluo');
+      return p;
+    }
+    function peindre(n) {
+      var s = calque(cases[n - 1]);
+      s.innerHTML = '';
+      (pages[n] || []).forEach(function (t) { s.appendChild(dessin(t)); });
+    }
+    function enregistrer() {
+      clearTimeout(minuterie);
+      minuterie = setTimeout(function () {
+        posterJson(url, { pages: pages }).catch(function (e) { bandeauClaude('<strong>Annotations pas enregistrées</strong><br>' + esc(e.message), 6000); });
+      }, 800);
+    }
+    fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      pages = j.pages || {};
+      Object.keys(pages).forEach(function (n) { if (cases[n - 1]) peindre(+n); });
+    }).catch(function () {});
+    // Barre flottante en bas : « Annoter », puis les outils
+    var barre = document.createElement('div');
+    barre.className = 'annot-outils';
+    boite.appendChild(barre);
+    function majBarre() {
+      var on = boite.classList.contains('annote');
+      barre.innerHTML = !on ? '<button class="bouton" data-a="on">✎ Annoter</button>' :
+        [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme']].map(function (x) { return '<button class="outil' + (outil === x[0] ? ' actif' : '') + '" data-o="' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + '" aria-pressed="' + (outil === x[0]) + '">' + noteIc(x[0]) + '</button>'; }).join('') +
+        '<span class="note-sep"></span>' + ANNOT_COULEURS.map(function (c) { return '<button class="pastille-couleur' + (c === couleur ? ' actif' : '') + '" data-c="' + c + '" style="background:' + c + '" aria-label="Couleur" aria-pressed="' + (c === couleur) + '"></button>'; }).join('') +
+        '<span class="note-sep"></span><button class="outil" data-a="annuler" title="Annuler" aria-label="Annuler">' + noteIc('annuler') + '</button><button class="bouton second petit" data-a="off">Terminer</button>';
+    }
+    majBarre();
+    barre.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.a === 'on' || b.dataset.a === 'off') boite.classList.toggle('annote', b.dataset.a === 'on');
+      if (b.dataset.o) { outil = b.dataset.o; ecrire('annot-outil', outil); }
+      if (b.dataset.c) { couleur = b.dataset.c; ecrire('annot-couleur', couleur); if (outil === 'gomme') outil = 'stylo'; }
+      if (b.dataset.a === 'annuler' && passe.length) { var av = passe.pop(); pages[av[0]] = av[1]; peindre(av[0]); enregistrer(); }
+      majBarre();
+    });
+    function point(e, s) { var r = s.getBoundingClientRect(), k = 1000 / r.width; return [Math.round((e.clientX - r.left) * k * 10) / 10, Math.round((e.clientY - r.top) * k * 10) / 10]; }
+    function gommer(n, q) {
+      var l = pages[n] || [], reste = l.filter(function (t) { return !t.p.some(function (p) { return Math.hypot(p[0] - q[0], p[1] - q[1]) < 14 + t.e / 2; }); });
+      if (reste.length !== l.length) { pages[n] = reste; peindre(n); return true; }
+    }
+    // Stylet et souris dessinent ; le doigt fait toujours défiler (et pincer zoome).
+    boite.addEventListener('pointerdown', function (e) {
+      var c = e.target.closest && e.target.closest('.pagepdf');
+      if (!boite.classList.contains('annote') || !c || e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault();
+      var n = +c.dataset.n, s = calque(c), q = point(e, s);
+      passe.push([n, (pages[n] || []).slice()]);
+      if (passe.length > 100) passe.shift();
+      try { c.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ }
+      if (outil === 'gomme' || (e.buttons & 32)) { trait = { n: n, s: s, gomme: true, id: e.pointerId }; gommer(n, q); return; }
+      var t = { o: outil, c: couleur, e: outil === 'surligneur' ? 18 : 2.5, p: [q] };
+      trait = { n: n, s: s, t: t, el: s.appendChild(dessin(t)), id: e.pointerId };
+    });
+    boite.addEventListener('pointermove', function (e) {
+      if (!trait || e.pointerId !== trait.id) return;
+      var l = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      (l.length ? l : [e]).forEach(function (ev) {
+        var q = point(ev, trait.s);
+        if (trait.gomme) return gommer(trait.n, q);
+        trait.t.p.push(q);
+      });
+      if (!trait.gomme) trait.el.setAttribute('points', trait.t.p.map(function (q) { return q[0] + ',' + q[1]; }).join(' '));
+    });
+    function fin(e) {
+      if (!trait || e.pointerId !== trait.id) return;
+      if (!trait.gomme) (pages[trait.n] = pages[trait.n] || []).push(trait.t);
+      trait = null;
+      enregistrer();
+    }
+    boite.addEventListener('pointerup', fin);
+    boite.addEventListener('pointercancel', fin);
+  }
   function afficherPdf(boite, source, lien, page) {
     if (typeof source === 'string' && /\.docx$/i.test(source)) return afficherWord(boite, source);
     boite.innerHTML = '<p class="info centre">Chargement du PDF…</p>';
@@ -131,6 +227,7 @@
           c.className = 'pagepdf'; c.dataset.n = n; c.style.aspectRatio = v1.width + ' / ' + v1.height;
           cadre.appendChild(c); cases.push(c);
         }
+        if (APPLI_PC && boite.dataset.annot) annoterPdf(boite, cases);
         function dessiner(c) {
           if (c.dataset.fait) return;
           var tour = c.dataset.fait = String(++tours);
@@ -3237,6 +3334,7 @@
       '<div id="doc" class="pdf"></div>' +
       (genre === 'corrections' ? feuillesCorrigees(m, i) : '') + '</div>';
     var boite = document.getElementById('doc');
+    boite.dataset.annot = m.chemin + '|' + d.chemin;
     afficherPdf(boite, d.fichier, d.fichier);
     brancherCorrection(m);
     vue.querySelectorAll('.segment button').forEach(function (b) {
@@ -3257,6 +3355,7 @@
       menuDoc([menuFormules(m, c.chemin), boutonCorbeille([c.chemin], c.titre), casePrive(m, c.chemin), boutonArchiver(m.chemin + '/' + c.chemin, c.titre, '#/m/' + m.id)]) + '</div>' +
       '<div id="notions-cours" class="notions-cours" hidden></div><div id="doc" class="pdf"></div></div>';
     var boite = document.getElementById('doc');
+    boite.dataset.annot = m.chemin + '|' + c.chemin;
     afficherPdf(boite, c.fichier, c.fichier, page || 0);
     notionsDuCours(m, k, boite, page || 1);
   }

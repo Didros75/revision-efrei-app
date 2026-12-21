@@ -1185,3 +1185,15 @@ body.note-plein #haut { display: none; }
 #t-ia .note-pop button { text-align: left; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--encre); font: inherit; cursor: pointer; }
 #t-ia .note-pop button:hover { background: var(--feuille); }
 .note-texte { position: absolute; z-index: 8; box-sizing: content-box; min-height: 1em; margin: 0; padding: 0 2px; border: 1px dashed var(--accent); border-radius: 3px; background: rgba(255, 255, 255, .55); font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.35; resize: horizontal; overflow: hidden; outline: none; }
+/* Annoter un document : calque de dessin sur chaque page, barre flottante en bas */
+.pagepdf { position: relative; }
+.pagepdf > svg.annot { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+.annot polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.annot polyline.fluo { opacity: .4; mix-blend-mode: multiply; }
+.annote .pagepdf > svg.annot { pointer-events: auto; touch-action: pan-x pan-y; cursor: crosshair; }
+.annote .textLayer { pointer-events: none; }
+.annot-outils { position: fixed; z-index: 20; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 8px; border: 1px solid var(--trait); border-radius: 12px; background: var(--papier); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+.annot-outils .outil { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--encre); cursor: pointer; }
+.annot-outils .outil.actif { background: var(--accent); color: var(--sur-accent); }
+.annot-outils .pastille-couleur { width: 22px; height: 22px; }
+.annot-outils .ic { width: 22px; height: 22px; }
