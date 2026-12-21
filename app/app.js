@@ -5168,7 +5168,7 @@
     }).catch(function () { cssMain = null; return ''; });
   }
   function texteEnImage(v, couleur, s, largeur) {
-    var k = 2, cv = document.createElement('canvas'), g = cv.getContext('2d'), police = s + 'px ' + POLICE_MAIN, lignes = [], pas = s * 1.35;
+    var k = 2, cv = document.createElement('canvas'), g = cv.getContext('2d'), police = '600 ' + s + 'px ' + POLICE_MAIN, lignes = [], pas = s * 1.35;
     g.font = police;
     v.split('\n').forEach(function (par) {
       var l = '';
@@ -5892,7 +5892,7 @@
     '.carte .titre{color:#2b6fd6;font-size:12px;font-weight:600}.carte p,.carte ul,.carte ol{margin:6px 0}.carte ul,.carte ol{padding-left:22px}.carte h1,.carte h2,.carte h3{font-size:16px;margin:8px 0 4px}' +
     '.carte table{border-collapse:collapse;font-size:14px}.carte th,.carte td{border:1px solid #d5dbe6;padding:4px 8px}.carte code{background:#f3f6fb;padding:1px 4px;border-radius:4px}.carte pre{background:#f3f6fb;padding:8px;border-radius:8px;white-space:pre-wrap}' +
     '.carte blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}.carte .katex-display{margin:8px 0}.carte img,.carte svg.schema,.carte .visuel svg{display:block;width:100%;height:auto;margin:6px auto}.carte .katex{font-size:1.12em}' +
-    '.carte.encre{background:transparent;border:0;padding:2px 4px;font-family:"Baloo 2","Segoe UI",system-ui,sans-serif;font-size:16px;line-height:1.45}.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}' +
+    '.carte.encre{background:transparent;border:0;padding:2px 4px;font-family:"Baloo 2","Segoe UI",system-ui,sans-serif;font-weight:600;font-size:16px;line-height:1.45}.carte.encre strong,.carte.encre b{font-weight:800}.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}' +
     '.ann-orange{color:#e07b00;font-weight:600}.ann-violet{color:#7b3fc4;font-weight:600}.ann-entoure{border:1.5px solid currentColor;border-radius:999px;padding:0 .45em}.ann-souligne{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}';
   // Markdown → { png, l, h } : mis en page à l'abri des styles de l'appli, puis dessiné en image.
   function carteIA(titre, md, largeur, encre) {
@@ -6026,12 +6026,12 @@
     });
     return l.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
   }
-  var CSS_TXT_PAGE = '.txt-page{box-sizing:border-box;width:794px;padding:56px 72px 64px;background:#fff;color:#1d1d1f;font:16px/1.55 "Baloo 2","Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}' +
+  var CSS_TXT_PAGE = '.txt-page{box-sizing:border-box;width:794px;padding:56px 72px 64px;background:#fff;color:#1d1d1f;font:600 16px/1.55 "Baloo 2","Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}' +
     '.txt-entete{min-height:22px;padding-bottom:8px;margin-bottom:18px;border-bottom:1px solid #d5dbe6;color:#5d6677;font-size:13px}.txt-entete:empty{border-bottom-color:transparent}' +
     '.txt-corps h1{font-size:28px;margin:18px 0 8px}.txt-corps h2{font-size:22px;margin:16px 0 6px}.txt-corps h3{font-size:18px;margin:14px 0 4px}.txt-corps p{margin:0 0 8px}' +
     '.txt-corps table{border-collapse:collapse;margin:8px 0;width:100%}.txt-corps td,.txt-corps th{border:1px solid #9aa6b8;padding:5px 8px;min-width:40px;vertical-align:top}' +
     '.txt-corps img{max-width:100%;height:auto}.txt-corps blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}' +
-    '.txt-corps .ia-bloc{margin:10px 0;padding:8px 14px;border:1px solid #c9d4e8;border-left:4px solid #2b6fd6;border-radius:8px;background:#f6f9ff}.txt-corps .ia-titre{color:#2b6fd6;font-size:12px;font-weight:600}' + '.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}.ann-entoure{border:1.5px solid currentColor;border-radius:999px;padding:0 .45em}.ann-souligne{text-decoration:underline 2px}';
+    '.txt-corps .ia-bloc{margin:10px 0;padding:8px 14px;border:1px solid #c9d4e8;border-left:4px solid #2b6fd6;border-radius:8px;background:#f6f9ff}.txt-corps .ia-titre{color:#2b6fd6;font-size:12px;font-weight:600}' + '.ann-rouge{color:#d12f2f;font-weight:600}.ann-bleu{color:#1f5fd1;font-weight:600}.ann-vert{color:#198a4a;font-weight:600}.ann-entoure{border:1.5px solid currentColor;border-radius:999px;padding:0 .45em}.ann-souligne{text-decoration:underline 2px}' + '.txt-page b,.txt-page strong{font-weight:800}';
   // Pages A4 en images (1240 px de large, comme une note manuscrite), coupées entre deux blocs.
   function pagesTexte(page, base) {
     var clone = page.cloneNode(true), imgs = clone.querySelectorAll('img');
@@ -6946,7 +6946,7 @@
           return remettre();
         }
         if (!v) { if (obj) { instantane(); doc.images = doc.images.filter(function (i) { return i !== obj; }); modifie(); bientot(); } return; }
-        (md ? carteIA('', v, Math.round(obj.l), encreSur(t.c, doc.fond.couleur)) : document.fonts.load(t.s + 'px "Baloo 2"').catch(function () {}).then(function () { return texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg); })).then(function (r) {
+        (md ? carteIA('', v, Math.round(obj.l), encreSur(t.c, doc.fond.couleur)) : document.fonts.load('600 ' + t.s + 'px "Baloo 2"').catch(function () {}).then(function () { return texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg); })).then(function (r) {
           return posterJson('/api/note-image?' + params, { image: r.png }).then(function (j) { return [r, j]; });
         }).then(function (rj) {
           var r = rj[0], j = rj[1];
