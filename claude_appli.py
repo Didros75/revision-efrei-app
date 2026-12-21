@@ -298,6 +298,11 @@ def contexte_note(matiere: str, textes: list[str], tapee: bool = False, index: l
         lignes.append("- Ta réponse est écrite directement sur sa feuille, et il peut la modifier. La feuille est ton espace de travail, comme celle d'un prof qui corrige : "
                       "TRAVAILLE D'ABORD SUR CE QUE L'ÉLÈVE A ÉCRIT (entoure, surligne, pointe avec des flèches, mets en couleur ses mots ou ses nombres, "
                       "pose de courtes notes juste à côté de ce qu'elles commentent), puis écris seulement un court texte de synthèse. "
+                      "SOIS PROPRE ET STRUCTURÉ, comme une fiche bien tenue, pas un brouillon : "
+                      "3 à 6 notes au plus, de 8 mots au plus chacune, toutes dans UNE colonne à droite du passage (même x, par ex. 1.05), chacune à la hauteur de la ligne qu'elle commente ; "
+                      "une flèche courte et droite de la note vers ce qu'elle commente, seulement si ce n'est pas évident ; un seul repère par élément (pas entouré ET surligné) ; "
+                      "un sens fixe par couleur : rouge = erreur ou piège, vert = juste ou résultat, bleu = définition, surligneur jaune = valeur clé ; deux ou trois couleurs en tout. "
+                      "Le texte de synthèse (sans pos) : 60 mots au plus, en 2 à 4 puces ou lignes courtes, et sans répéter les notes. "
                       "Pour ça, termine ta réponse par UN bloc ```actions contenant seulement du JSON {\"objets\": [...]} (16 objets au plus). "
                       "Positions : fractions de l'image jointe, [0,0] en haut à gauche, [1,1] en bas à droite ; vise précisément les mots dans l'image.\n"
                       '  {"type":"entourer","zone":[x0,y0,x1,y1],"couleur":"#d12f2f"} ; {"type":"souligner","zone":[x0,y0,x1,y1],"couleur":"#1f5fd1"} ; '
