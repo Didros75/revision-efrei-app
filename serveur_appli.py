@@ -773,12 +773,15 @@ def note(h, chemin: str, racine: Path):
             import base64
             import io
             from PIL import Image
-            pages = lire_json(h, 120_000_000).get("pages")
-            assert isinstance(pages, list) and 0 < len(pages) <= 500
+            corps = lire_json(h, 120_000_000)
+            pages, md = corps.get("pages"), corps.get("md")
+            assert isinstance(pages, list) and 0 < len(pages) <= 500 and (md is None or isinstance(md, str) and len(md) <= 5_000_000)
             images = [Image.open(io.BytesIO(base64.b64decode(p.split(",", 1)[1], validate=True))).convert("RGB") for p in pages]
             sortie = io.BytesIO()
             images[0].save(sortie, "PDF", save_all=True, append_images=images[1:], resolution=150)  # 1240 px de large à 150 dpi = A4
             ecrire_sur(mc / f"{nom}.pdf", sortie.getvalue())
+            if md is not None:  # note tapée : son texte pour l'IA, sans transcription
+                ecrire_sur(mc / f"{nom}.md", md.encode("utf-8"))
             return 200, {"ok": True, "chemin": f"Mes cours/{nom}.pdf"}
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, AssertionError) as e:
         return 400, {"ok": False, "erreur": f"note mal formée ({type(e).__name__})"}
@@ -865,13 +868,15 @@ def route_claude(h, chemin: str, racine: Path):
         try:
             corps = lire_json(h, 12_000_000)
             action, question = str(corps["action"]), str(corps.get("question") or "").strip()[:500]
-            image = str(corps["image"]).removeprefix("data:image/jpeg;base64,")
+            texte = str(corps.get("texte") or "").strip()[:20_000]  # note tapée : le passage choisi, en texte
+            image = "" if texte else str(corps["image"]).removeprefix("data:image/jpeg;base64,")
             assert action in claude_appli.ACTIONS_NOTE and (question or action != "question")
-            assert base64.b64decode(image, validate=True).startswith(b"\xff\xd8")
+            assert texte or base64.b64decode(image, validate=True).startswith(b"\xff\xd8")
             textes = [x for x in (claude_appli.texte_du_chapitre(d, str(c)[:400]) for c in (corps.get("chapitres") or [])[:30]) if x]
         except (ValueError, KeyError, TypeError, AssertionError):
             return 400, {"ok": False, "erreur": "demande illisible"}
-        return 200, {"ok": True, "tache": claude_appli.lancer("note", claude_appli.ACTIONS_NOTE[action] + question, claude_appli.contexte_note(m, textes), d, None, image=image)}
+        demande = claude_appli.ACTIONS_NOTE[action] + question + (f"\n\nPassage choisi par l'élève :\n<<<\n{texte}\n>>>" if texte else "")
+        return 200, {"ok": True, "tache": claude_appli.lancer("note", demande, claude_appli.contexte_note(m, textes, bool(texte)), d, None, image=image)}
     if chemin == "/api/claude/corriger" and h.command == "POST":
         try:
             return corriger(d, m, str(lire_json(h, 5000)["fichier"]))

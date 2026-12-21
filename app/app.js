@@ -3082,8 +3082,10 @@
   // Le PDF d'une note, puis sa transcription : le PDF est d'abord refait, la note a pu changer depuis.
   function transcrireDoc(m, chemin) {
     var n = noteDe(m, chemin);
-    return (n ? exporterNote(m, n.nom) : Promise.resolve()).then(function () { return posterJson('/api/transcrire', { m: m.chemin, fichier: chemin }); })
-      .then(function (j) { majTranscriptions(); return j; });
+    return (n ? exporterNote(m, n.nom) : Promise.resolve()).then(function (r) {
+      if (r === 'texte') return rechargerDonnees().then(function () { return { ok: true }; });  // déjà en texte : rien à transcrire
+      return posterJson('/api/transcrire', { m: m.chemin, fichier: chemin }).then(function (j) { majTranscriptions(); return j; });
+    });
   }
   vue.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-ouvrir],[data-deplacer],[data-associer],[data-transcrire]'), m = b && matiere(morceaux()[1]);
@@ -3601,7 +3603,7 @@
     if (!voirArchives && docArchive(m, d.chemin)) return '';
     extra = it.extra || extra;
     if (it.g === 'cours') { h = '#/m/' + m.id + '/lire/' + it.k + (extra && extra.debut ? '/' + extra.debut : ''); et = 'Cours du prof' + (extra && !extra.seul ? ', p. ' + extra.debut + '–' + extra.fin : ''); }
-    else if (it.g === 'mesCours') { h = '#/m/' + m.id + (d.sansPdf ? '/note/' + encodeURIComponent(d.chemin.slice(10, -4)) : '/moi/' + it.k); et = d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : noteDe(m, d.chemin) ? 'Note manuscrite' : 'Document à moi'; }
+    else if (it.g === 'mesCours') { h = '#/m/' + m.id + (d.sansPdf ? '/note/' + encodeURIComponent(d.chemin.slice(10, -4)) : '/moi/' + it.k); var nt = noteDe(m, d.chemin); et = nt && nt.texte ? 'Note texte' : d.manuscrit ? (d.md ? 'Manuscrit + transcription' : 'Manuscrit, transcription en cours') : nt ? 'Note manuscrite' : 'Document à moi'; }
     else if (it.g === 'exercices') { h = '#/m/' + m.id + '/doc/exercices/' + it.k; et = d.blanc ? 'DE blanc (avec corrigé)' : d.genere ? 'Exercices générés (avec corrigé)' : 'Sujet du prof' + (correctionsDe(m, d.chemin).length ? ' · corrigé' : ''); }
     else if (it.g === 'corrections') { h = '#/m/' + m.id + '/doc/corrections/' + it.k; et = d.genere ? 'Correction générée' : 'Correction'; }
     else { h = '#/m/' + m.id + '/doc/' + it.g + '/' + it.k; et = it.g === 'formules' ? 'Fiche de formules' : it.g === 'resumes' ? 'Résumé' : it.g === 'copies' ? 'Copie modèle' : (d.type || 'Fiche'); }
@@ -3645,7 +3647,7 @@
   function listeMesCours(m, corps) {
     corps.innerHTML = listeParChapitre(m, 'mesCours', 'mes') || '<p class="info">Pas encore de note à toi dans cette matière.</p>';
     if (APPLI_PC) {
-      corps.insertAdjacentHTML('afterbegin', '<div class="outils-chap"><button class="bouton" id="nouvelle-note">Nouvelle note manuscrite</button><button class="bouton second" id="ajout-mes">Ajouter un cours à moi</button></div>');
+      corps.insertAdjacentHTML('afterbegin', '<div class="outils-chap"><button class="bouton" id="nouvelle-note">Nouvelle note</button><button class="bouton second" id="ajout-mes">Ajouter un cours à moi</button></div>');
       document.getElementById('ajout-mes').onclick = function () { bAjout.click(); };
       document.getElementById('nouvelle-note').onclick = function () { dialogueNouvelleNote(m, ''); };
     }
@@ -5503,6 +5505,13 @@
     var q = 'm=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(nom), chargees = {};
     return fetch('/api/note?' + q).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) throw new Error(j.erreur);
+      if (j.note.type === 'texte') {  // note tapée : mise en page hors de l'écran, puis PDF + texte pour l'IA (pas de transcription)
+        var p = document.createElement('div');
+        p.className = 'txt-page';
+        p.innerHTML = '<div class="txt-entete"></div><div class="txt-corps"></div>';
+        p.firstChild.innerHTML = nettoyerHtml(j.note.entete); p.lastChild.innerHTML = nettoyerHtml(j.note.html);
+        return pagesTexte(p, '/api/note?' + q).then(function () { return 'texte'; });
+      }
       return pagesNote(noteComplete(j.note), function (f) {
         if (!chargees[f]) { chargees[f] = new Image(); chargees[f].src = '/api/note-image?' + q + '&f=' + f; }
         return chargees[f];
@@ -5519,14 +5528,24 @@
     mats = D.matieres.filter(function (x) { return x.annee === annee; });
     m0 = m0 || matiere(lire(CLE_DERNIERE, ''));
     if (mats.indexOf(m0) < 0) m0 = mats[0];
-    document.querySelector('#fenetre-ajout h2').textContent = 'Nouvelle note manuscrite';
+    document.querySelector('#fenetre-ajout h2').textContent = 'Nouvelle note';
+    var genre = lire('note-genre', 'manuscrit') === 'texte' ? 'texte' : 'manuscrit';
     corps.innerHTML = '<div class="formulaire">' +
+      '<div class="segment" role="radiogroup" aria-label="Genre de note" id="nn-genre">' + [['manuscrit', 'Manuscrit (stylet)'], ['texte', 'Texte (comme Word)']].map(function (g) {
+        return '<button type="button" role="radio" data-g="' + g[0] + '" aria-checked="' + (g[0] === genre) + '"' + (g[0] === genre ? ' class="actif"' : '') + '>' + g[1] + '</button>';
+      }).join('') + '</div>' +
       '<label class="champ">Nom<input id="nn-nom" maxlength="100" value="Note du ' + dt.getDate() + '-' + (dt.getMonth() + 1) + '-' + dt.getFullYear() + '"></label>' +
       '<label class="champ">Matière<select id="nn-mat">' + mats.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === m0.id ? ' selected' : '') + '>' + esc(x.nom) + '</option>'; }).join('') + '</select></label>' +
       '<div class="champ">Chapitre<div class="nn-chap"><select id="nn-chap" aria-label="Chapitre"></select><button type="button" class="bouton second" id="nn-plus" title="Nouveau chapitre" aria-label="Nouveau chapitre">+</button></div>' +
       '<input id="nn-nouveau" maxlength="100" placeholder="Nom du nouveau chapitre" aria-label="Nom du nouveau chapitre" hidden></div>' +
       '<p class="erreur" id="nn-erreur"></p><div class="boutons"><button class="bouton" id="nn-ok">Créer et écrire</button></div></div>';
     var selM = document.getElementById('nn-mat'), selC = document.getElementById('nn-chap'), nv = document.getElementById('nn-nouveau');
+    document.getElementById('nn-genre').onclick = function (e) {
+      var x = e.target.closest('[data-g]');
+      if (!x) return;
+      genre = x.dataset.g; ecrire('note-genre', genre);
+      this.querySelectorAll('[data-g]').forEach(function (y) { y.classList.toggle('actif', y === x); y.setAttribute('aria-checked', y === x); });
+    };
     function chapitres() {
       var m = matiere(selM.value), chaps = chapitresDe(m).filter(function (c) { return c.id !== 'autres'; });
       selC.innerHTML = '<option value="">Sans chapitre</option>' + chaps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === chap0 ? ' selected' : '') + '>' + esc(c.titre) + '</option>'; }).join('');
@@ -5544,7 +5563,8 @@
       if (!nv.hidden && !nouveau) return nv.focus();
       b.disabled = true;
       posterJson('/api/note-nouvelle?m=' + encodeURIComponent(m.chemin) + '&nom=' + encodeURIComponent(t) +
-        (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '&chap=' + encodeURIComponent(selC.value)), { version: 2, traits: [], fond: fondDefaut() })
+        (nouveau ? '&chapNouveau=' + encodeURIComponent(nouveau) : '&chap=' + encodeURIComponent(selC.value)),
+        genre === 'texte' ? { type: 'texte', version: 2, html: '', entete: '', traits: [] } : { version: 2, traits: [], fond: fondDefaut() })
         .then(function (j) { fenetreAjout.close(); aller('#/m/' + m.id + '/note/' + encodeURIComponent(j.nom)); rechargerDonnees(true).catch(function () {}); })  // l'IA a besoin du chapitre choisi
         .catch(function (err) { b.disabled = false; document.getElementById('nn-erreur').textContent = 'Note pas créée : ' + err.message; });
     };
@@ -5666,6 +5686,269 @@
     });
   }
 
+  // ---------- note texte (appli PC) : comme Word, dans le même fichier Mes cours/<nom>.note.json ({ type: 'texte', html, entete }) ----------
+  // Contenu collé ou relu du fichier : jamais de script ni de lien javascript (l'appli écrit des fichiers sur le PC).
+  var BALISES_INTERDITES = 'script,style,iframe,frame,frameset,object,embed,link,meta,base,form,input,button,textarea,select,option,template,noscript,audio,video,source,foreignObject';
+  function nettoyerHtml(html) {
+    var corps = new DOMParser().parseFromString('<!doctype html><body>' + (html || ''), 'text/html').body;
+    corps.querySelectorAll(BALISES_INTERDITES).forEach(function (x) { x.remove(); });
+    corps.querySelectorAll('*').forEach(function (x) {
+      Array.prototype.slice.call(x.attributes).forEach(function (a) {
+        var n = a.name.toLowerCase(), v = a.value.replace(/[\s\u0000-\u001f]/g, '').toLowerCase();
+        if (/^on/.test(n) || n === 'contenteditable' || n === 'srcdoc' || n === 'formaction' || n === 'action') return x.removeAttribute(a.name);
+        if (/(^|:)href$/.test(n) && !/^(https?:|#|mailto:)/.test(v)) return x.removeAttribute(a.name);
+        if (n === 'src' && !(x.tagName === 'IMG' && /^(data:image\/(png|jpeg|gif|webp);|\/api\/note-image\?)/.test(v))) return x.removeAttribute(a.name);
+        if (n === 'style' && /url\(|expression|javascript:/.test(v)) x.removeAttribute(a.name);
+      });
+    });
+    return corps.innerHTML;
+  }
+  // Texte de la note pour l'IA (Mes cours/<nom>.md) : titres, listes et tableaux gardés, le reste en paragraphes.
+  function htmlVersMd(racine) {
+    var l = [];
+    racine = racine.cloneNode(true);
+    racine.querySelectorAll('.katex').forEach(function (k) {  // formule : son LaTeX, pas le texte affiché en double
+      var a = k.querySelector('annotation[encoding="application/x-tex"]');
+      k.replaceWith(a ? (k.closest('.katex-display') ? '$$' + a.textContent + '$$' : '$' + a.textContent + '$') : k.textContent);
+    });
+    Array.prototype.forEach.call(racine.children, function (b) {
+      var t = b.tagName;
+      if (/^H[1-4]$/.test(t)) l.push('#'.repeat(+t[1]) + ' ' + b.innerText.trim());
+      else if (t === 'UL' || t === 'OL') Array.prototype.forEach.call(b.querySelectorAll('li'), function (li, i) { l.push((t === 'OL' ? (i + 1) + '. ' : '- ') + li.innerText.trim()); });
+      else if (t === 'TABLE') Array.prototype.forEach.call(b.rows, function (r, i) {
+        var c = Array.prototype.map.call(r.cells, function (x) { return x.innerText.trim().replace(/\|/g, '\\|').replace(/\n/g, ' '); });
+        l.push('| ' + c.join(' | ') + ' |');
+        if (!i) l.push('|' + c.map(function () { return ' --- '; }).join('|') + '|');
+      });
+      else if (b.innerText.trim()) l.push(b.innerText.trim());
+      l.push('');
+    });
+    return l.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  }
+  var CSS_TXT_PAGE = '.txt-page{box-sizing:border-box;width:794px;padding:56px 72px 64px;background:#fff;color:#1d1d1f;font:16px/1.55 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}' +
+    '.txt-entete{min-height:22px;padding-bottom:8px;margin-bottom:18px;border-bottom:1px solid #d5dbe6;color:#5d6677;font-size:13px}.txt-entete:empty{border-bottom-color:transparent}' +
+    '.txt-corps h1{font-size:28px;margin:18px 0 8px}.txt-corps h2{font-size:22px;margin:16px 0 6px}.txt-corps h3{font-size:18px;margin:14px 0 4px}.txt-corps p{margin:0 0 8px}' +
+    '.txt-corps table{border-collapse:collapse;margin:8px 0;width:100%}.txt-corps td,.txt-corps th{border:1px solid #9aa6b8;padding:5px 8px;min-width:40px;vertical-align:top}' +
+    '.txt-corps img{max-width:100%;height:auto}.txt-corps blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e0a030;background:#fdf8ec}' +
+    '.txt-corps .ia-bloc{margin:10px 0;padding:8px 14px;border:1px solid #c9d4e8;border-left:4px solid #2b6fd6;border-radius:8px;background:#f6f9ff}.txt-corps .ia-titre{color:#2b6fd6;font-size:12px;font-weight:600}';
+  // Pages A4 en images (1240 px de large, comme une note manuscrite), coupées entre deux blocs.
+  function pagesTexte(page, base) {
+    var clone = page.cloneNode(true), imgs = clone.querySelectorAll('img');
+    clone.querySelectorAll('[contenteditable]').forEach(function (x) { x.removeAttribute('contenteditable'); });
+    return Promise.all(Array.prototype.map.call(imgs, function (i) {  // dans une image SVG, une image doit être dedans (data:)
+      return fetch(i.getAttribute('src')).then(function (r) { return r.blob(); }).then(function (b) {
+        return new Promise(function (ok) { var f = new FileReader(); f.onload = function () { i.setAttribute('src', f.result); ok(); }; f.readAsDataURL(b); });
+      }).catch(function () { i.remove(); });
+    })).then(function () { return clone.querySelector('.katex') ? katexIntegre() : ''; }).then(function (css) {
+      var hote = document.createElement('div'), style = document.createElement('style');
+      style.textContent = css + CSS_TXT_PAGE;
+      hote.style.cssText = 'all:initial;position:fixed;left:-9999px;top:0;zoom:' + 1 / (parseFloat(document.documentElement.style.zoom) || 1);
+      hote.attachShadow({ mode: 'open' }).append(style, clone);
+      document.body.appendChild(hote);
+      var h = Math.ceil(clone.offsetHeight), r0 = clone.getBoundingClientRect().top, blocs = [];
+      clone.querySelectorAll('.txt-corps > *, .txt-corps tr, .txt-corps li').forEach(function (b) { var r = b.getBoundingClientRect(); blocs.push([r.top - r0, r.bottom - r0]); });
+      var coupes = coupesPages(blocs, h, NOTE_H, NOTE_H - 48), img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="794" height="' + h + '"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">' +
+        new XMLSerializer().serializeToString(style) + new XMLSerializer().serializeToString(clone) + '</div></foreignObject></svg>');
+      hote.remove();
+      return img.decode().then(function () { return new Promise(function (ok) { setTimeout(ok, 150); }); }).then(function () {
+        var cv = document.createElement('canvas'), c = cv.getContext('2d'), k = 1240 / 794;
+        cv.width = 1240; cv.height = 1754;
+        return coupes.map(function (y, i) {
+          var fin = i + 1 < coupes.length ? coupes[i + 1] : y + NOTE_H, haut = i ? 48 : 0;  // marge en haut des pages suivantes
+          c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+          c.drawImage(img, 0, y, 794, fin - y, 0, haut * k, 794 * k, (fin - y) * k);
+          return cv.toDataURL('image/jpeg', 0.9);
+        });
+      });
+    }).then(function (pages) {
+      return posterJson('/api/note-pdf?' + base.split('?')[1], { pages: pages, md: htmlVersMd(page.querySelector('.txt-corps')) });
+    });
+  }
+  function editeurTexte(m, nom, base, doc) {
+    var params = base.split('?')[1], TAILLES = [11, 12, 14, 16, 18, 20, 24, 28, 32, 40];
+    function b(cmd, ic, titre, extra) { return '<button class="outil" data-cmd="' + cmd + '" title="' + titre + '" aria-label="' + titre + '"' + (extra || '') + '>' + ic + '</button>'; }
+    vue.innerHTML = '<style>' + CSS_TXT_PAGE + '</style><div class="txt-ecran">' +
+      '<div class="note-outils txt-outils" role="toolbar" aria-label="Mise en forme">' +
+        '<select id="t-bloc" aria-label="Style du paragraphe" title="Style du paragraphe"><option value="p">Normal</option><option value="h1">Titre 1</option><option value="h2">Titre 2</option><option value="h3">Titre 3</option><option value="blockquote">Encadré</option></select>' +
+        '<select id="t-taille" aria-label="Taille du texte" title="Taille du texte"><option value="">Taille</option>' + TAILLES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select>' +
+        '<span class="note-sep"></span>' + b('bold', '<b>G</b>', 'Gras (Ctrl+B)') + b('italic', '<i>I</i>', 'Italique (Ctrl+I)') + b('underline', '<u>S</u>', 'Souligner (Ctrl+U)') + b('strikeThrough', '<s>B</s>', 'Barrer') +
+        '<label class="outil txt-couleur" title="Couleur du texte"><span>A</span><input type="color" id="t-couleur" value="#d12f2f" aria-label="Couleur du texte"></label>' +
+        '<label class="outil txt-couleur fluo" title="Surligner"><span>ab</span><input type="color" id="t-fluo" value="#ffe14d" aria-label="Couleur du surligneur"></label>' +
+        '<span class="note-sep"></span>' + b('justifyLeft', '⇤', 'Aligner à gauche') + b('justifyCenter', '↔', 'Centrer') + b('justifyRight', '⇥', 'Aligner à droite') +
+        b('insertUnorderedList', '•', 'Liste à puces') + b('insertOrderedList', '1.', 'Liste numérotée') +
+        '<span class="note-sep"></span>' + b('tableau', noteIc('tableau'), 'Insérer un tableau 3 × 3') + b('ligne', '+L', 'Ajouter une ligne au tableau', ' hidden') + b('colonne', '+C', 'Ajouter une colonne au tableau', ' hidden') +
+        b('image', '🖼', 'Insérer une photo') + '<input type="file" id="t-fichier" accept="image/*" hidden>' + b('entete', 'En-tête', 'Écrire dans l’en-tête de la page') +
+        '<span class="note-sep"></span>' + b('undo', noteIc('annuler'), 'Annuler (Ctrl+Z)') + b('redo', noteIc('retablir'), 'Rétablir (Ctrl+Y)') +
+        '<details class="note-menu" id="t-ia"><summary class="outil" title="L’IA sur le texte choisi" aria-label="L’IA sur le texte choisi">IA</summary><div class="note-pop" role="menu">' +
+          ACTIONS_IA.map(function (a) { return '<button role="menuitem" data-ia="' + a[0] + '">' + a[1] + '</button>'; }).join('') +
+          '<button role="menuitem" data-ia="question">Poser une question…</button></div></details>' +
+        '<span class="note-etat meta" id="t-etat" aria-live="polite">Enregistré</span>' +
+        '<button class="bouton second petit" id="t-pdf" title="Enregistrer en PDF dans Mes cours (et en texte pour l’IA)">PDF</button>' +
+      '</div><div class="txt-defile"><div class="txt-page"><div class="txt-entete" contenteditable="true" data-vide="En-tête"></div>' +
+      '<div class="txt-corps" contenteditable="true" spellcheck="true"></div></div></div></div>';
+    document.body.classList.add('en-scinde');
+    function hauteur() { var e = vue.querySelector('.txt-ecran'); if (e) e.style.height = (window.innerHeight / echelleDe(e) - document.getElementById('haut').offsetHeight) + 'px'; }
+    hauteur();
+    window.addEventListener('resize', hauteur);
+    var page = vue.querySelector('.txt-page'), corps = page.querySelector('.txt-corps'), entete = page.querySelector('.txt-entete'), etat = document.getElementById('t-etat');
+    corps.innerHTML = nettoyerHtml(doc.html) || '<p><br></p>';
+    entete.innerHTML = nettoyerHtml(doc.entete);
+    diagrammes(corps);
+    document.execCommand('styleWithCSS', false, true);  // couleurs et tailles en style, pas en <font>
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+    corps.focus();
+
+    // --- enregistrement : 0,8 s après la dernière frappe ---
+    var minuterie = 0, envoi = null, sale = false, change = false;
+    function enregistrer() {
+      clearTimeout(minuterie);
+      if (!sale) return envoi || Promise.resolve();
+      sale = false; etat.textContent = 'Enregistrement…';
+      envoi = posterJson(base, { type: 'texte', version: 2, html: corps.innerHTML, entete: entete.innerHTML, traits: [] })
+        .then(function () { if (!sale) etat.textContent = 'Enregistré'; })
+        .catch(function (err) { sale = true; etat.textContent = 'Pas enregistré (' + err.message + '), nouvel essai…'; minuterie = setTimeout(enregistrer, 5000); })
+        .then(function () { envoi = null; });
+      return envoi;
+    }
+    function modifie() { sale = change = true; etat.textContent = 'Modifié'; clearTimeout(minuterie); minuterie = setTimeout(enregistrer, 800); }
+    page.addEventListener('input', modifie);
+    // Collé depuis le web ou Word : nettoyé avant d'entrer
+    page.addEventListener('paste', function (e) {
+      var html = e.clipboardData && e.clipboardData.getData('text/html');
+      if (!html) return;
+      e.preventDefault();
+      document.execCommand('insertHTML', false, nettoyerHtml(html.replace(/^[\s\S]*<!--StartFragment-->|<!--EndFragment-->[\s\S]*$/g, '')));
+    });
+
+    // --- barre d'outils ---
+    var dernier = null;  // dernière sélection dans la page : les menus la font perdre
+    function garder() { var s = window.getSelection(); if (s.rangeCount && page.contains(s.anchorNode)) dernier = s.getRangeAt(0).cloneRange(); }
+    function remettre() { if (!dernier) return; var s = window.getSelection(); s.removeAllRanges(); s.addRange(dernier); }
+    function caseIci() { var s = window.getSelection(), n = s.anchorNode; n = n && (n.nodeType === 1 ? n : n.parentElement); return n && corps.contains(n) ? n.closest('td, th') : null; }
+    document.addEventListener('selectionchange', surSelection);
+    function surSelection() {
+      garder();
+      var td = caseIci();
+      vue.querySelectorAll('[data-cmd="ligne"], [data-cmd="colonne"]').forEach(function (x) { x.hidden = !td; });
+    }
+    var barre = vue.querySelector('.txt-outils');
+    barre.addEventListener('mousedown', function (e) { if (e.target.closest('button')) e.preventDefault(); });  // le clic ne vole pas la sélection
+    barre.addEventListener('click', function (e) {
+      var x = e.target.closest('[data-cmd]');
+      if (!x) return;
+      var c = x.dataset.cmd;
+      remettre();
+      if (c === 'image') return document.getElementById('t-fichier').click();
+      if (c === 'entete') { entete.focus(); return; }
+      if (c === 'tableau') {
+        var l = '<tr>' + '<td><br></td>'.repeat(3) + '</tr>';
+        document.execCommand('insertHTML', false, '<table><tbody>' + l.replace(/td/g, 'th') + l + l + '</tbody></table><p><br></p>');
+      } else if (c === 'ligne' || c === 'colonne') {
+        var td = caseIci();
+        if (!td) return;
+        var tr = td.parentElement, k = td.cellIndex;
+        if (c === 'ligne') { var n = tr.cloneNode(true); Array.prototype.forEach.call(n.cells, function (x) { x.innerHTML = '<br>'; }); tr.after(n); }
+        else Array.prototype.forEach.call(tr.closest('table').rows, function (r) { var v = r.cells[k], n = document.createElement(v ? v.tagName : 'td'); n.innerHTML = '<br>'; (v ? v.after(n) : r.appendChild(n)); });
+      } else document.execCommand(c, false, null);
+      modifie();
+    });
+    document.getElementById('t-bloc').onchange = function () { remettre(); document.execCommand('formatBlock', false, this.value); this.value = 'p'; modifie(); corps.focus(); };
+    document.getElementById('t-taille').onchange = function () {
+      var t = this.value; this.value = '';
+      if (!t) return;
+      remettre();
+      document.execCommand('fontSize', false, 7);  // puis la taille exacte à la place de « 7 »
+      page.querySelectorAll('[style*="xxx-large"], font[size="7"]').forEach(function (s) {
+        if (s.tagName === 'FONT') { var n = document.createElement('span'); n.innerHTML = s.innerHTML; s.replaceWith(n); s = n; }
+        s.style.fontSize = t + 'px';
+      });
+      modifie(); corps.focus();
+    };
+    document.getElementById('t-couleur').oninput = function () { remettre(); document.execCommand('foreColor', false, this.value); modifie(); };
+    document.getElementById('t-fluo').oninput = function () { remettre(); document.execCommand('hiliteColor', false, this.value); modifie(); };
+    document.getElementById('t-fichier').onchange = function () {
+      var f = this.files[0]; this.value = '';
+      if (!f) return;
+      var lecteur = new FileReader();
+      lecteur.onload = function () {
+        etat.textContent = 'Ajout de la photo…';
+        posterJson('/api/note-image?' + params, { image: lecteur.result }).then(function (j) {
+          remettre();
+          document.execCommand('insertHTML', false, '<img src="/api/note-image?' + esc(params) + '&amp;f=' + j.img + '" alt="">');
+          modifie();
+        }).catch(function (err) { etat.textContent = 'Photo pas ajoutée : ' + err.message; });
+      };
+      lecteur.readAsDataURL(f);
+    };
+    // Une photo cliquée : sa largeur se règle (menu à côté)
+    corps.addEventListener('click', function (e) {
+      var i = e.target.closest('img');
+      vue.querySelectorAll('.txt-taille-img').forEach(function (x) { x.remove(); });
+      if (!i) return;
+      var r = i.getBoundingClientRect(), z = document.createElement('div'), ech = echelleDe(corps);
+      z.className = 'txt-taille-img note-pop';
+      z.style.cssText = 'position:fixed;left:' + r.left / ech + 'px;top:' + r.bottom / ech + 'px';
+      z.innerHTML = ['25', '50', '75', '100'].map(function (p) { return '<button data-p="' + p + '">' + p + ' %</button>'; }).join('') + '<button data-p="x">Retirer</button>';
+      z.onclick = function (ev) { var p = ev.target.dataset.p; if (!p) return; if (p === 'x') i.remove(); else i.style.width = p + '%'; z.remove(); modifie(); };
+      document.body.appendChild(z);
+    });
+
+    // --- l'IA sur le texte choisi : la réponse s'insère juste après ---
+    var menuIA = document.getElementById('t-ia');
+    menuIA.addEventListener('click', function (e) {
+      var x = e.target.closest('[data-ia]');
+      if (!x) return;
+      menuIA.open = false;
+      remettre();
+      var s = window.getSelection(), texte = String(s).trim(), a = x.dataset.ia, act = ACTIONS_IA.filter(function (y) { return y[0] === a; })[0];
+      if (!texte) return bandeauClaude('<strong>Choisis d’abord un passage</strong><br>Sélectionne le texte à donner à l’IA.', 5000);
+      var question = a === 'question' ? prompt('Ta question sur ce passage :') : '';
+      if (a === 'question' && !question) return;
+      var bloc = s.getRangeAt(0).endContainer;
+      bloc = (bloc.nodeType === 1 ? bloc : bloc.parentElement).closest('.txt-corps > *') || corps.lastElementChild;
+      var place = document.createElement('div');
+      place.className = 'ia-bloc'; place.contentEditable = 'false';
+      place.innerHTML = '<div class="ia-titre">' + esc(act ? act[2] : 'Réponse') + ' · IA</div><p class="meta">L’IA réfléchit…</p>';
+      bloc.after(place);
+      var mj = matiere(m.id) || m, lien = (mj.liens || {})['Mes cours/' + nom + '.pdf'] || {}, chap = chapitresDe(mj).filter(function (c) { return lien.chapitre && (c.id === lien.chapitre || c.parties.some(function (p) { return p.id === lien.chapitre; })); })[0];
+      var rep = '', err = '';
+      posterJson('/api/claude/note?m=' + encodeURIComponent(m.chemin), { action: a, question: question || '', texte: texte, chapitres: chap ? chap.cles : [] }).then(function (j) {
+        return suivreTache(j.tache, function (ev) { if (ev.type === 'texte') rep = ev.texte; if (ev.type === 'erreur') err = ev.texte; });
+      }).then(function (fin) {
+        if (fin === 'pas-connecte') ouvrirClaude();
+        if (fin !== 'fini' || !rep) throw new Error(err || 'l’IA n’a rien répondu');
+        place.innerHTML = '<div class="ia-titre">' + esc(act ? act[2] : 'Réponse') + ' · IA</div>' + nettoyerHtml(rendre(rep));
+        place.removeAttribute('contenteditable');
+        diagrammes(place);
+        modifie();
+      }).catch(function (e2) { place.remove(); bandeauClaude('<strong>Pas de réponse de l’IA</strong><br>' + esc(e2.message), 8000); });
+    });
+
+    document.getElementById('t-pdf').onclick = function () {
+      var bt = this;
+      bt.disabled = true; etat.textContent = 'PDF en cours…';
+      enregistrer().then(function () { return pagesTexte(page, base); }).then(function () { change = false; etat.textContent = 'PDF enregistré dans Mes cours'; rechargerDonnees(true).catch(function () {}); })
+        .catch(function (err) { etat.textContent = 'PDF pas fait : ' + err.message; }).then(function () { bt.disabled = false; });
+    };
+    function clavier(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); enregistrer(); }
+    }
+    function quitter() { var p = morceaux(); if (!(p[2] === 'note' && p[3] === nom && vue.contains(page))) fermer(); }
+    function cache() { if (document.hidden) enregistrer(); }
+    function fermer() {
+      finNote = null;
+      window.removeEventListener('hashchange', quitter); window.removeEventListener('beforeunload', enregistrer);
+      document.removeEventListener('keydown', clavier); document.removeEventListener('visibilitychange', cache); document.removeEventListener('selectionchange', surSelection); window.removeEventListener('resize', hauteur);
+      vue.querySelectorAll('.txt-taille-img').forEach(function (x) { x.remove(); });
+      // En partant : PDF et texte pour l'IA refaits si la note a changé (comme une note manuscrite transcrite)
+      return (derniereFermeture = enregistrer().then(function () { if (change) return pagesTexte(page, base).catch(function () {}); }));
+    }
+    finNote = fermer;
+    window.addEventListener('hashchange', quitter); window.addEventListener('beforeunload', enregistrer);
+    document.addEventListener('keydown', clavier); document.addEventListener('visibilitychange', cache);
+  }
+
   function pageNote(m, nom) {
     if (!APPLI_PC) return aller('#/m/' + m.id + '/mes');
     entete(nom, true);
@@ -5674,7 +5957,7 @@
     (finNote ? finNote() : Promise.resolve()).then(function () { return fetch(base); }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) throw new Error(j.erreur);
       var p = morceaux();
-      if (p[2] === 'note' && p[3] === nom) editeurNote(m, nom, base, j.note);  // sinon : page quittée entre-temps
+      if (p[2] === 'note' && p[3] === nom) (j.note.type === 'texte' ? editeurTexte : editeurNote)(m, nom, base, j.note);  // sinon : page quittée entre-temps
     }).catch(function (e) { vue.innerHTML = '<p class="vide">Impossible d’ouvrir la note : ' + esc(e.message) + '</p>'; });
   }
 

@@ -153,6 +153,15 @@ def texte_extrait(fichier: Path) -> str:
         return ""
 
 
+def note_tapee(f: Path) -> bool:
+    """Note texte (comme Word) : l'appli écrit « type » en premier ; on ne relit pas tout (une note manuscrite pèse des Mo)."""
+    try:
+        with open(f, "rb") as x:
+            return b'"type":"texte"' in x.read(40).replace(b" ", b"")
+    except OSError:
+        return False
+
+
 def est_prepare(fichier: Path):
     """True : le texte du document a été extrait pour l'IA (_extraits/<doc>/chapitres.json, fait par importer.py, sans IA).
     "echec" : l'extraction a été tentée et a échoué (échec.txt : la raison) ; False : pas encore tentée."""
@@ -392,7 +401,7 @@ def matiere(dossier: Path, sortie: Path, annee: str = "", domaine: str = "", pub
                 "cles": cles_note(f.stem) if md.exists() and not public else [],
             })
     # Notes manuscrites faites dans l'appli (Mes cours/<nom>.note.json) : modifiables sur PC seulement.
-    res["notes"] = [] if public or not mc.is_dir() else [{"nom": f.name[:-10], "pdf": (mc / (f.name[:-10] + ".pdf")).exists()} for f in sorted(mc.glob("*.note.json"))]
+    res["notes"] = [] if public or not mc.is_dir() else [{"nom": f.name[:-10], "pdf": (mc / (f.name[:-10] + ".pdf")).exists(), "texte": note_tapee(f)} for f in sorted(mc.glob("*.note.json"))]
     for f in sorted(mc.glob("*")) if mc.is_dir() else []:
         if f.is_file() and f.suffix.lower() in DOCS and f.stem not in transcrits and not f.name.startswith(("~$", ".")):
             rel = f.relative_to(dossier).as_posix()

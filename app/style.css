@@ -1162,3 +1162,25 @@ body.note-plein #haut { display: none; }
 .aide:is(:hover, :focus)::after { content: attr(data-aide); position: absolute; z-index: 1; left: 0; top: calc(100% + 8px); width: max-content; max-width: min(300px, 60vw); padding: 8px 12px;
   border-radius: 8px; background: var(--encre); color: var(--papier); font: 400 13px/1.45 var(--ui); text-align: left; white-space: normal; pointer-events: none; }
 #vue > :has(.aide:is(:hover, :focus)) { position: relative; z-index: 5; overflow: visible; }  /* la bulle passe devant la case suivante */
+/* Note texte (comme Word) : barre de mise en forme, feuille A4 blanche qui défile */
+.txt-ecran { display: flex; flex-direction: column; min-height: 0; }
+.txt-outils select { height: 34px; padding: 0 6px; border: 1px solid var(--trait); border-radius: 8px; background: var(--feuille); color: var(--encre); font: inherit; font-size: .9em; }
+.txt-outils .outil { font-size: 16px; }
+.txt-outils [data-cmd="entete"], .txt-outils #t-ia > summary { width: auto; padding: 0 8px; font-size: 14px; }
+.txt-couleur { position: relative; flex-direction: column; }
+.txt-couleur span { font-weight: 700; line-height: 1; }
+.txt-couleur.fluo span { background: #ffe14d; color: #1d1d1f; padding: 0 3px; border-radius: 3px; }
+.txt-couleur input { width: 26px; height: 7px; padding: 0; border: 0; background: none; cursor: pointer; }
+.txt-couleur input::-webkit-color-swatch-wrapper { padding: 0; }
+.txt-couleur input::-webkit-color-swatch { border: 0; border-radius: 2px; }
+.txt-defile { flex: 1; min-height: 0; overflow: auto; padding: 24px 12px 60px; background: color-mix(in srgb, var(--trait) 45%, var(--papier)); }
+.txt-defile .txt-page { margin: 0 auto; min-height: 1123px; box-shadow: 0 2px 12px rgba(0, 0, 0, .18); }
+.txt-corps, .txt-entete { outline: none; }
+.txt-corps { min-height: 900px; }
+.txt-entete:empty::before { content: attr(data-vide); color: #aab3c2; }
+.txt-corps .ia-bloc { user-select: text; }
+.txt-taille-img { width: auto; top: auto; display: flex; gap: 4px; padding: 6px; z-index: 40; }
+.txt-taille-img button { padding: 4px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--feuille); color: var(--encre); cursor: pointer; }
+#t-ia .note-pop { display: flex; flex-direction: column; gap: 2px; width: 240px; left: auto; right: 0; }
+#t-ia .note-pop button { text-align: left; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--encre); font: inherit; cursor: pointer; }
+#t-ia .note-pop button:hover { background: var(--feuille); }
