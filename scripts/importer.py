@@ -74,9 +74,21 @@ def marquer_pages(morceaux: list, lecteur, f: Path) -> list:
     """Images d'un PDF. Jusqu'à 20 pages (une feuille) elles sont sorties en fichiers : Claude ne peut pas afficher un PDF sans un outil
     que le PC n'a pas forcément. Au-delà (gros cours), la page est seulement signalée."""
     pages, dossier, vues, res = pages_avec_image(lecteur), vider_images(f), set(), []
+    rendu = None
     for i, m in enumerate(morceaux, start=1):
         lignes = []
-        if i in pages and len(morceaux) <= 20:
+        if "pas de texte lisible" in m and len(morceaux) <= 20 and f.suffix.lower() == ".pdf":
+            # Page sans texte (scannée, énoncé dessiné) : la page entière en image, Claude la lit sans outil PDF.
+            try:
+                import pymupdf
+                rendu = rendu or pymupdf.open(str(f))
+                cible = dossier / "images" / f"image-{500 + i:03d}.png"
+                cible.parent.mkdir(parents=True, exist_ok=True)
+                rendu[i - 1].get_pixmap(dpi=110).save(str(cible))
+                lignes.append(f"(image à regarder (page {i} entière, à lire) : {cible.relative_to(dossier.parent.parent).as_posix()})")
+            except Exception:  # shortcut: sans PyMuPDF (pas dans toutes les installations), la page reste à lire dans le PDF
+                pass
+        if i in pages and len(morceaux) <= 20 and not lignes:
             try:
                 for im in lecteur.pages[i - 1].images:
                     if im.data not in vues:
@@ -199,7 +211,7 @@ def plan_par_titres(morceaux):
 def vider_images(f: Path) -> Path:
     """_extraits/<doc>, sans les images de la préparation d'avant."""
     dossier = f.parent / "_extraits" / nom_extrait(f.stem)
-    for vieille in (dossier / "images").glob("image-*.png"):
+    for vieille in (dossier / "images").glob("image-*.png"):  # pages rendues comprises (image-5NN)
         vieille.unlink()
     return dossier
 

@@ -618,7 +618,8 @@ def consigne_correction(d: Path, m: str, feuille: str, corrections: list[str], a
         lecture += ".\n"
         if feuille.lower().endswith(".pdf") and (vides := pages_sans_texte(d, feuille)):
             lecture += (f"ATTENTION : les pages {', '.join(map(str, vides))} n'ont pas de texte lisible (énoncé scanné ou dessiné) alors qu'elles contiennent "
-                        f"sûrement des questions. Lis-les en image avec l'outil Read sur le PDF {d / feuille} (paramètre pages) avant de corriger.\n")
+                        "sûrement des questions. Lis-les AVANT de corriger : leurs images « page N entière » ci-dessus avec l'outil Read, "
+                        f"ou à défaut le PDF {d / feuille} (paramètre pages).\n")
     return (f"Écris la correction détaillée de la feuille « {Path(feuille).stem} » de « {m} ».\n"
             + lecture +
             "Sources, dans cet ordre de priorité :\n" + "\n".join(sources) + "\n"

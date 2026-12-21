@@ -34,7 +34,7 @@ if (Test-Path "$dest\.git") {
 if ($LASTEXITCODE) { throw "Telechargement de l'appli rate (code $LASTEXITCODE)." }
 
 # Fenetre (pywebview, moteur Edge WebView2 de Windows), Claude (claude-agent-sdk), lecture des PDF / Word / PowerPoint, export en PDF, icones du site
-py -m pip install --user --quiet --disable-pip-version-check pywebview claude-agent-sdk pypdf python-docx python-pptx markdown pillow
+py -m pip install --user --quiet --disable-pip-version-check pywebview claude-agent-sdk pypdf pymupdf python-docx python-pptx markdown pillow
 if ($LASTEXITCODE) { throw "Installation des modules Python ratee (code $LASTEXITCODE)." }
 
 # Icone Bureau + menu Demarrer : pythonw = aucune console qui s'affiche

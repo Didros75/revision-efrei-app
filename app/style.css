@@ -908,6 +908,9 @@ a.notion-ress:hover { color: var(--accent-texte); }
 :root[data-style="cahier"] header h1 { font-family: var(--lecture); font-size: 24px; font-weight: 600; }
 :root[data-style="cahier"] main { --m-x: 52px; padding-left: calc(var(--m-x) + 26px);
 }
+/* Écran partagé : le côté gauche commence au bord de la fenêtre (un PDF zoomé va jusque-là), son texte reste après la marge. */
+:root[data-style="cahier"] body.en-scinde main { padding-left: 0; }
+:root[data-style="cahier"] body.en-scinde .scinde > .volet:first-child { padding-left: calc(var(--m-x) + 26px); }
 /* html sans fond : celui du body passe au fond de la fenêtre, sinon il recouvre la marge (z-index -1). */
 :root[data-style="cahier"] { background: none; }
 :root[data-style="cahier"] body::before { content: ""; position: fixed; top: 0; bottom: 0; left: var(--marge-x, 52px); width: 2px; background: var(--marge); z-index: -1; pointer-events: none; }
