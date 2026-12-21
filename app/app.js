@@ -155,7 +155,8 @@
     boite.appendChild(barre);
     function majBarre() {
       var on = boite.classList.contains('annote');
-      barre.innerHTML = !on ? '<button class="bouton" data-a="on">✎ Annoter</button>' :
+      barre.classList.toggle('fermee', !on);
+      barre.innerHTML = !on ? '<button class="outil" data-a="on" title="Annoter ce document" aria-label="Annoter ce document">' + noteIc('stylo') + '</button>' :
         [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme']].map(function (x) { return '<button class="outil' + (outil === x[0] ? ' actif' : '') + '" data-o="' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + '" aria-pressed="' + (outil === x[0]) + '">' + noteIc(x[0]) + '</button>'; }).join('') +
         '<span class="note-sep"></span>' + ANNOT_COULEURS.map(function (c) { return '<button class="pastille-couleur' + (c === couleur ? ' actif' : '') + '" data-c="' + c + '" style="background:' + c + '" aria-label="Couleur" aria-pressed="' + (c === couleur) + '"></button>'; }).join('') +
         '<span class="note-sep"></span><button class="outil" data-a="annuler" title="Annuler" aria-label="Annuler">' + noteIc('annuler') + '</button><button class="bouton second petit" data-a="off">Terminer</button>';

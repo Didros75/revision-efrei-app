@@ -1192,8 +1192,11 @@ body.note-plein #haut { display: none; }
 .annot polyline.fluo { opacity: .4; mix-blend-mode: multiply; }
 .annote .pagepdf > svg.annot { pointer-events: auto; touch-action: pan-x pan-y; cursor: crosshair; }
 .annote .textLayer { pointer-events: none; }
-.annot-outils { position: fixed; z-index: 20; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 8px; border: 1px solid var(--trait); border-radius: 12px; background: var(--papier); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+.annot-outils { position: fixed; z-index: 20; bottom: 18px; left: 18px; display: flex; align-items: center; gap: 4px; padding: 6px 8px; border: 1px solid var(--trait); border-radius: 12px; background: var(--papier); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
 .annot-outils .outil { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--encre); cursor: pointer; }
 .annot-outils .outil.actif { background: var(--accent); color: var(--sur-accent); }
 .annot-outils .pastille-couleur { width: 22px; height: 22px; }
 .annot-outils .ic { width: 22px; height: 22px; }
+.annot-outils.fermee { padding: 3px; border-radius: 50%; opacity: .55; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); transition: opacity .15s; }
+.annot-outils.fermee:hover, .annot-outils.fermee:focus-within { opacity: 1; }
+.annot-outils.fermee .outil { border-radius: 50%; }
