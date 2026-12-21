@@ -295,14 +295,20 @@ def contexte_note(matiere: str, textes: list[str], tapee: bool = False, index: l
         lignes.append("- Ta réponse s'ajoute dans sa note juste après le passage, et il peut la modifier. Si l'élève demande de corriger, réécrire ou mettre au propre le passage, "
                       "tu peux le remplacer : écris alors REMPLACER seul sur la première ligne, puis le nouveau texte du passage (rien d'autre).")
     else:
-        lignes.append("- Ta réponse est écrite directement sur sa feuille, à côté du passage, et il peut la modifier. La feuille est aussi ton espace de travail : "
-                      "à la FIN de ta réponse, tu peux ajouter UN bloc ```actions contenant seulement du JSON {\"objets\": [...]} (8 objets au plus) :\n"
-                      '  {"type":"entourer","zone":[x0,y0,x1,y1],"couleur":"#d12f2f"} entoure un endroit du passage ; {"type":"souligner","zone":[x0,y0,x1,y1]} ; '
-                      '{"type":"fleche","de":[x,y],"a":[x,y]} ; les positions sont des fractions de 0 à 1 de l\'image jointe (0,0 = en haut à gauche) ;\n'
-                      '  {"type":"texte","md":"…","couleur":"#1f5fd1"} un autre bloc de texte, posé à côté ; '
-                      '{"type":"graphe","x":[-3,3],"y":[-2,8],"eq":["y = x^2 - 1","A(1;0)"]} un vrai graphique (équations en y = …, points en A(x;y)).\n'
-                      "  Couleurs : #d12f2f rouge, #1f5fd1 bleu, #198a4a vert, #e07b00 orange. Tu ne peux rien effacer ni changer de ce que l'élève a écrit : seulement ajouter. "
-                      "Pas de bloc si ta réponse n'en a pas besoin.")
+        lignes.append("- Ta réponse est écrite directement sur sa feuille, et il peut la modifier. La feuille est ton espace de travail, comme celle d'un prof qui corrige : "
+                      "TRAVAILLE D'ABORD SUR CE QUE L'ÉLÈVE A ÉCRIT (entoure, surligne, pointe avec des flèches, mets en couleur ses mots ou ses nombres, "
+                      "pose de courtes notes juste à côté de ce qu'elles commentent), puis écris seulement un court texte de synthèse. "
+                      "Pour ça, termine ta réponse par UN bloc ```actions contenant seulement du JSON {\"objets\": [...]} (16 objets au plus). "
+                      "Positions : fractions de l'image jointe, [0,0] en haut à gauche, [1,1] en bas à droite ; vise précisément les mots dans l'image.\n"
+                      '  {"type":"entourer","zone":[x0,y0,x1,y1],"couleur":"#d12f2f"} ; {"type":"souligner","zone":[x0,y0,x1,y1],"couleur":"#1f5fd1"} ; '
+                      '{"type":"surligner","zone":[x0,y0,x1,y1],"couleur":"#ffe14d"} (fluo : #ffe14d, #7ee08a, #7cc8ff, #ff9ad5) ; '
+                      '{"type":"recolorer","zone":[x0,y0,x1,y1],"couleur":"#d12f2f"} (repasse en couleur ce que l\'élève a écrit dans la zone, ex. une erreur en rouge) ; '
+                      '{"type":"fleche","de":[x,y],"a":[x,y],"couleur":"#198a4a"} ;\n'
+                      '  {"type":"texte","md":"…","couleur":"#1f5fd1","pos":[x,y]} une courte note (une ligne ou deux) qui commence en pos : choisis une place VIDE à côté de ce qu\'elle commente '
+                      "(pos peut aller jusqu'à 1.6 : au-delà de 1, à droite ou sous le passage), jamais sur l'écriture ; sans pos, le texte va sous le passage ;\n"
+                      '  {"type":"graphe","x":[-3,3],"y":[-2,8],"eq":["y = x^2 - 1","A(1;0)"]} un vrai graphique (équations en y = …, points en A(x;y)).\n'
+                      "  Couleurs : #d12f2f rouge (erreurs), #1f5fd1 bleu, #198a4a vert (juste), #e07b00 orange. Tu ne peux rien effacer de ce que l'élève a écrit. "
+                      "Formules : jamais d'espace juste après le $ ouvrant ni juste avant le $ fermant.")
     juger = ("D'abord, juge la question : si elle n'a pas besoin du cours (calcul, orthographe, question générale), ne lis rien. Sinon ")
     if textes:
         lignes.append("- Cours rattaché à cette note. " + juger + "ouvre seulement ce qui sert (3 lectures au plus) et appuie ta réponse dessus : " + " ; ".join(textes))

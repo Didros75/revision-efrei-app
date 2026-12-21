@@ -55,8 +55,16 @@ A.strictEqual(ia.traits.length, 4); A.strictEqual(ia.traits[0].c, '#198a4a'); A.
 A.ok(ia.traits.every(t => t.f && t.p.every(q => q[0] >= 90 && q[0] <= 510 && q[1] >= 190 && q[1] <= 310)));
 A.deepStrictEqual(ia.traits[1].p.map(q => q.slice(0, 2)), [[100, 303], [500, 303]]);  // position hors image ramenée au bord
 A.strictEqual(ia.plans.length, 1); A.ok(objetValide({ plan: ia.plans[0], x: 0, y: 0, l: 360, h: 270 }));
-A.deepStrictEqual(actionsIA('Juste du texte', cad), { md: 'Juste du texte', textes: [], traits: [], plans: [] });
+A.deepStrictEqual(actionsIA('Juste du texte', cad), { md: 'Juste du texte', textes: [], traits: [], plans: [], couleurs: [] });
 A.strictEqual(actionsIA('Texte\n```actions\n{pas du json\n```', cad).md, 'Texte');
+// surligner, recolorer (copies, rien d'effacé), texte posé, formules « $… $ » réparées
+const ia2 = actionsIA('Total : $64 - 2 = $ 62, et $ x $.\n```actions\n' + JSON.stringify({ objets: [{ type: 'surligner', zone: [0, 0, .5, .2] }, { type: 'recolorer', zone: [0, 0, .5, .5], couleur: '#d12f2f' },
+  { type: 'texte', md: 'ici', pos: [1.2, .1] }, { type: 'texte', md: 'loin', pos: [9, 9] }] }) + '\n```', cad);
+A.strictEqual(ia2.md, 'Total : $64 - 2 =$ 62, et $x$.');
+A.deepStrictEqual(ia2.traits[0], { o: 'surligneur', c: '#ffe14d', e: 24, p: [[100, 210, .5], [300, 210, .5]] });
+A.deepStrictEqual(ia2.textes.map(t => t.pos), [[580, 210], [740, 360]]);
+const mien = { c: '#1d1d1f', e: 2, p: [[110, 210, .5], [150, 220, .5]] }, ailleurs = { c: '#1d1d1f', e: 2, p: [[450, 290, .5]] }, apres = recolorerIA([mien, ailleurs], ia2.couleurs);
+A.strictEqual(apres[0].c, '#d12f2f'); A.strictEqual(mien.c, '#1d1d1f'); A.strictEqual(apres[1], ailleurs); A.strictEqual(apres.length, 2);
 """
 
 

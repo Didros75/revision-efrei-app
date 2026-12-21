@@ -5391,18 +5391,20 @@
   // cadre : le passage envoyé en image, en unités de la note ; les positions de l'IA (0 à 1 dans l'image) y sont ramenées, les couleurs vérifiées.
   function actionsIA(rep, cadre) {
     rep = String(rep || '');
-    var m = /```actions[^\n]*\n([\s\S]*?)```/.exec(rep), r = { md: rep.replace(/```actions[^\n]*\n[\s\S]*?(```|$)/, '').trim(), textes: [], traits: [], plans: [] }, l;
+    var m = /```actions[^\n]*\n([\s\S]*?)```/.exec(rep), r = { md: formuleIA(rep.replace(/```actions[^\n]*\n[\s\S]*?(```|$)/, '').trim()), textes: [], traits: [], plans: [], couleurs: [] }, l;
     try { l = m ? JSON.parse(m[1]).objets : []; } catch (e) { l = []; }
     function coul(c, d) { return /^#[0-9a-f]{6}$/i.test(c) ? c : d; }
-    function fr(v) { v = typeof v === 'number' ? v : NaN; return isFinite(v) ? Math.max(0, Math.min(1, v)) : null; }
-    function pt(q) { var x = Array.isArray(q) ? fr(q[0]) : null, y = Array.isArray(q) ? fr(q[1]) : null; return x === null || y === null ? null : [r1(cadre.x + x * cadre.l), r1(cadre.y + y * cadre.h)]; }
+    function fr(v, max) { v = typeof v === 'number' ? v : NaN; return isFinite(v) ? Math.max(0, Math.min(max || 1, v)) : null; }
+    function pt(q, max) { var x = Array.isArray(q) ? fr(q[0], max) : null, y = Array.isArray(q) ? fr(q[1], max) : null; return x === null || y === null ? null : [r1(cadre.x + x * cadre.l), r1(cadre.y + y * cadre.h)]; }
     function forme(p, c) { r.traits.push({ c: c, e: 3, f: 1, p: p.map(function (q) { return [q[0], q[1], .5]; }) }); }
-    (Array.isArray(l) ? l : []).slice(0, 8).forEach(function (o) {
+    (Array.isArray(l) ? l : []).slice(0, 16).forEach(function (o) {
       if (!o || typeof o !== 'object') return;
       var c = coul(o.couleur, '#d12f2f'), z = Array.isArray(o.zone) ? [pt(o.zone.slice(0, 2)), pt(o.zone.slice(2, 4))] : [], k;
-      if ((o.type === 'entourer' || o.type === 'souligner') && z[0] && z[1]) {
+      if (/^(entourer|souligner|surligner|recolorer)$/.test(o.type) && z[0] && z[1]) {
         var x0 = Math.min(z[0][0], z[1][0]), x1 = Math.max(z[0][0], z[1][0]), y0 = Math.min(z[0][1], z[1][1]), y1 = Math.max(z[0][1], z[1][1]);
         if (o.type === 'souligner') return forme([[x0, r1(y1 + 3)], [x1, r1(y1 + 3)]], c);
+        if (o.type === 'recolorer') return r.couleurs.push({ b: [x0, y0, x1, y1], c: c });
+        if (o.type === 'surligner') { var ym = r1((y0 + y1) / 2); return r.traits.push({ o: 'surligneur', c: coul(o.couleur, '#ffe14d'), e: r1(Math.max(10, Math.min(36, y1 - y0 + 4))), p: [[x0, ym, .5], [x1, ym, .5]] }); }
         var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2 + 8, ry = (y1 - y0) / 2 + 6, p = [];
         for (k = 0; k <= 48; k++) p.push([r1(cx + rx * Math.cos(k * Math.PI / 24)), r1(cy + ry * Math.sin(k * Math.PI / 24))]);
         return forme(p, c);
@@ -5414,7 +5416,11 @@
         forme([a, b], c);
         return forme([[r1(b[0] - 12 * Math.cos(an - .5)), r1(b[1] - 12 * Math.sin(an - .5))], b, [r1(b[0] - 12 * Math.cos(an + .5)), r1(b[1] - 12 * Math.sin(an + .5))]], c);
       }
-      if (o.type === 'texte' && typeof o.md === 'string' && o.md.trim()) return r.textes.push({ md: o.md.trim().slice(0, 4000), c: coul(o.couleur, '#1f5fd1') });
+      if (o.type === 'texte' && typeof o.md === 'string' && o.md.trim()) {  // pos : là où il commence (au-delà de 1 : à droite ou sous le passage)
+        var t = { md: formuleIA(o.md.trim().slice(0, 4000)), c: coul(o.couleur, '#1f5fd1') }, q = pt(o.pos, 1.6);
+        if (q) t.pos = q;
+        return r.textes.push(t);
+      }
       if (o.type === 'graphe' && Array.isArray(o.x) && Array.isArray(o.y) && Array.isArray(o.eq)) {
         var ax = o.x.slice(0, 2).map(Number), ay = o.y.slice(0, 2).map(Number), eq = o.eq.filter(function (e) { return typeof e === 'string' && e.trim(); }).slice(0, 5);
         if (!eq.length || !ax.concat(ay).every(isFinite) || !(ax[1] > ax[0]) || !(ay[1] > ay[0])) return;
@@ -5423,6 +5429,15 @@
       }
     });
     return r;
+  }
+  // « $64 - 2 = $ » : une espace collée au $ empêche la formule d'être reconnue
+  function formuleIA(md) { return md.replace(/(^|[^$\\])\$[ \t]*([^$\n]*?[^\s$])[ \t]*\$(?!\$)/g, '$1$$$2$$'); }
+  // L'IA change la couleur de traits de l'élève (la plupart de leurs points dans la zone) : des copies, rien n'est effacé ; un Annuler remet tout.
+  function recolorerIA(traits, couleurs) {
+    return traits.map(function (t) {
+      var z = couleurs.filter(function (k) { return t.o !== 'surligneur' && t.p && t.p.filter(function (q) { return q[0] >= k.b[0] - 4 && q[0] <= k.b[2] + 4 && q[1] >= k.b[1] - 4 && q[1] <= k.b[3] + 4; }).length >= t.p.length * .6; }).pop();
+      return z ? Object.assign({}, t, { c: z.c }) : t;
+    });
   }
   // </calculs-note>
   function dessinerTableau(ctx, x, papier) {
@@ -5882,6 +5897,7 @@
   function placerIA(doc, b, objs) {
     var tmp = { images: doc.images.slice(), traits: doc.traits.concat(objs.traits) };
     objs.images.forEach(function (x) {  // chaque bloc sous le précédent : la réponse reste groupée
+      if (x.x != null) return tmp.images.push(x);  // posé par l'IA à côté de ce qu'il commente
       var p = placeLibre(tmp, b, x.l, x.h);
       x.x = p[0]; x.y = p[1]; tmp.images.push(x);
       b = [x.x, x.y, x.x + x.l, x.y + x.h - 8];
@@ -5897,13 +5913,13 @@
       if (etat === 'pas-connecte') ouvrirClaude();
       if (etat !== 'fini' || !rep) throw new Error(err || 'l’IA n’a rien répondu');
       var a = actionsIA(rep, cadre), blocs = (a.md ? [{ md: a.md, c: '#1d1d1f' }] : []).concat(a.textes);
-      if (!blocs.length && !a.traits.length && !a.plans.length) throw new Error('l’IA n’a rien répondu');
+      if (!blocs.length && !a.traits.length && !a.plans.length && !a.couleurs.length) throw new Error('l’IA n’a rien répondu');
       return Promise.all(blocs.map(function (x) {
-        return carteIA(titre, x.md, largeur, encreSur(x.c, fond)).then(function (c) {
-          return posterJson('/api/note-image?' + params, { image: c.png }).then(function (j) { return { img: j.img, l: c.l, h: c.h, texte: { md: x.md, c: x.c } }; });
+        return carteIA(titre, x.md, x.pos ? 280 : largeur, encreSur(x.c, fond)).then(function (c) {
+          return posterJson('/api/note-image?' + params, { image: c.png }).then(function (j) { return Object.assign({ img: j.img, l: c.l, h: c.h, texte: { md: x.md, c: x.c } }, x.pos ? { x: x.pos[0], y: x.pos[1] } : {}); });
         });
       })).then(function (imgs) {
-        return { images: imgs.concat(a.plans.map(function (p) { return { plan: p, l: 360, h: 270 }; })), traits: a.traits };
+        return { images: imgs.concat(a.plans.map(function (p) { return { plan: p, l: 360, h: 270 }; })), traits: a.traits, couleurs: a.couleurs };
       });
     }).then(function (objs) {
       if (noteOuverte && noteOuverte.base === base) return noteOuverte.poser(objs, b);
@@ -5913,7 +5929,7 @@
         var doc = noteSansPages(n.note);
         doc.images = doc.images || []; doc.traits = doc.traits || [];
         placerIA(doc, b, objs);
-        doc.images = doc.images.concat(objs.images); doc.traits = doc.traits.concat(objs.traits);
+        doc.images = doc.images.concat(objs.images); doc.traits = recolorerIA(doc.traits, objs.couleurs).concat(objs.traits);
         objs.images.concat(objs.traits).forEach(function (x) { var c = boiteDe(x); doc.l = Math.max(doc.l || NOTE_L, c[2] + 100); doc.h = Math.max(doc.h || NOTE_H, c[3] + 300); });
         return posterJson(base, doc).then(function () { bandeauClaude('<strong>Réponse de l’IA ajoutée</strong><br>Elle t’attend dans ta note.', 6000); });
       });
@@ -6889,7 +6905,7 @@
       });
       placerIA(doc, b, objs);
       instantane();  // un seul « Annuler » retire tout ce que l'IA a ajouté
-      doc.images = doc.images.concat(objs.images); doc.traits = doc.traits.concat(objs.traits);
+      doc.images = doc.images.concat(objs.images); doc.traits = recolorerIA(doc.traits, objs.couleurs).concat(objs.traits);
       objs.images.concat(objs.traits).forEach(function (x) { var c = boiteDe(x); agrandir([c[2], c[3]]); });
       modifie(); bientot();
       var p0 = objs.images[0] || { x: b[0], y: b[1], l: b[2] - b[0], h: b[3] - b[1] }, p = [p0.x, p0.y], l = p0.l, h = p0.h;
