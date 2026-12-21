@@ -7042,7 +7042,7 @@
     }
     function appuyer(e) {
       if (e.target.closest('button, .note-ctx, .note-texte-boite')) return;
-      if (e.pointerType === 'pen' && !(e.buttons & 33)) return;  // bouton du stylet pressé en l'air : pas un appui sur la feuille
+      if (e.pointerType === 'pen' && !(e.buttons & 33) && !(e.pressure > 0)) return;  // bouton du stylet pressé en l'air : pas un appui sur la feuille
       var r = defile.getBoundingClientRect();
       if ((e.clientX - r.left) / ech > defile.clientWidth || (e.clientY - r.top) / ech > defile.clientHeight) return;  // barres de défilement
       var q = versFeuille(e.clientX, e.clientY), doigt = e.pointerType === 'touch', outilSel = o.outil === 'selection';
@@ -7050,7 +7050,7 @@
       if (e.pointerType === 'pen') { stylet = true; glisse = null; vuStylet = Date.now(); }
       if (e.target.closest('.regle') && e.pointerType !== 'pen') return;
       if (prise) return;
-      if (!doigt && e.button === 2) {  // clic droit (ou bouton du stylet) : menu
+      if (e.pointerType === 'mouse' && e.button === 2) {  // clic droit : menu (le bouton du stylet, lui, sert à sélectionner)
         if (trait || gommage || lasso) return;
         var b = sel && sel.b;
         if (!b || q[0] < b[0] || q[0] > b[2] || q[1] < b[1] || q[1] > b[3]) { var sous = objetSous(q, outilSel); choisir(sous ? [sous] : []); }
@@ -7182,12 +7182,13 @@
     var avantBouton = null, boutonsStylet = 0;
     function boutonStylet(e) {
       if (e.pointerType !== 'pen') return;
-      var avant = boutonsStylet, bouton = !!(e.buttons & 2) && e.type !== 'pointerleave';
-      boutonsStylet = e.buttons;
+      // Windows Ink : pointe posée avec le bouton tenu = « clic droit » (buttons 2, sans le bit de la pointe) : la pression dit si la pointe touche
+      var avant = boutonsStylet, bouton = !!(e.buttons & 2) && e.type !== 'pointerleave', pose = (e.buttons & 1) || (e.pressure > 0 && e.type !== 'pointerup') ? 1 : 0;
+      boutonsStylet = pose;
       if (bouton && !avantBouton && o.outil !== 'selection') { avantBouton = o.outil; o.outil = 'selection'; choisir([]); majOutils(); }
       if (avantBouton && e.type === 'pointermove') {  // pointe posée ou levée pendant que le bouton est tenu : arrive en « pointermove »
-        if ((e.buttons & 1) && !(avant & 1) && !lasso && !prise) appuyer(e);
-        else if (!(e.buttons & 1) && (avant & 1) && (lasso || prise)) finPointeur(e);
+        if (pose && !avant && !lasso && !prise) appuyer(e);
+        else if (!pose && avant && (lasso || prise)) finPointeur(e);
       }
       if (!bouton && avantBouton && !lasso && !prise) { o.outil = avantBouton; avantBouton = null; majOutils(); }
     }
