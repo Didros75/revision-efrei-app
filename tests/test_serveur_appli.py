@@ -915,3 +915,22 @@ class TestPublicationAuto(unittest.TestCase):
             etat["pause"] = 5000  # après un échec (pas de réseau)
             self.assertFalse(serveur_appli.tour_publication(racine, etat, 2000))
             self.assertTrue(serveur_appli.tour_publication(racine, etat, 5001 + serveur_appli.CALME) or serveur_appli.tour_publication(racine, etat, 5002 + serveur_appli.CALME))
+
+
+class Annotations(unittest.TestCase):
+    def test_gardees_a_part_et_chemins_refuses(self):
+        import json
+        import tempfile
+        from urllib.parse import quote
+        with tempfile.TemporaryDirectory() as t:
+            racine = Path(t)
+            (racine / "P2" / "Maths" / "Algo" / "Cours").mkdir(parents=True)
+            (racine / "P2" / "Maths" / "Algo" / "Cours" / "C1.pdf").write_bytes(b"%PDF")
+            q = "/api/annotations?m=" + quote("P2/Maths/Algo") + "&doc="
+            corps = json.dumps({"pages": {"1": [{"o": "stylo", "p": [[1, 2]]}]}}).encode()
+            h = FausseRequete(methode="POST", corps=corps, chemin=q + quote("Cours/C1.pdf"))
+            self.assertEqual(serveur_appli.annotations(h, racine)[0], 200)
+            self.assertTrue((racine / "P2/Maths/Algo/_annotations/Cours ~ C1.pdf.json").is_file())
+            self.assertEqual(serveur_appli.annotations(FausseRequete(chemin=q + quote("Cours/C1.pdf")), racine)[1]["pages"]["1"][0]["o"], "stylo")
+            for mauvais in ("../../../x.pdf", "_annotations/Cours ~ C1.pdf.json", "Cours/absent.pdf"):
+                self.assertEqual(serveur_appli.annotations(FausseRequete(methode="POST", corps=corps, chemin=q + quote(mauvais)), racine)[0], 400)
