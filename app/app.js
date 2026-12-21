@@ -4998,7 +4998,8 @@
     stylo: [['#1d1d1f', 'Noir'], ['#1f5fd1', 'Bleu'], ['#d12f2f', 'Rouge'], ['#198a4a', 'Vert'], ['#e07b00', 'Orange'], ['#7b3fc4', 'Violet']],
     surligneur: [['#ffe14d', 'Jaune'], ['#7ee08a', 'Vert'], ['#7cc8ff', 'Bleu'], ['#ff9ad5', 'Rose']], gomme: [], selection: []
   };
-  var NOTE_TAILLES = { stylo: [1.2, 2, 3.5], surligneur: [10, 16, 24], gomme: [6, 14, 28], selection: [] };
+  NOTE_PALETTES.texte = NOTE_PALETTES.stylo;
+  var NOTE_TAILLES = { stylo: [1.2, 2, 3.5], surligneur: [10, 16, 24], gomme: [6, 14, 28], selection: [], texte: [15, 20, 28] };
   var NOTE_FONDS = [['blanc', 'Blanc'], ['lignes', 'Lignes'], ['carreaux', 'Petits carreaux'], ['seyes', 'Grands carreaux'], ['points', 'Points'], ['millimetre', 'Millimétré']];
   var NOTE_PAPIERS = { blanc: '#ffffff', creme: '#fbf6e9', sombre: '#23272f' };
   var NOTE_ECARTS = { lignes: { petit: 24, moyen: 30, grand: 38 }, carreaux: { petit: 15, moyen: 18.9, grand: 25 }, points: { petit: 15, moyen: 18.9, grand: 25 } };
@@ -5007,6 +5008,7 @@
     surligneur: '<path d="M4 20h7"/><path d="M8 16l-2-2 9-9 4 4-9 9z"/><path d="M6 14l-2 4 4-2"/>',
     gomme: '<path d="M9 20h11"/><path d="M5 15l9-9 5 5-8 8H8z"/><path d="M9 11l5 5"/>',
     selection: '<rect x="4" y="4" width="13" height="13" rx="2" stroke-dasharray="3 3"/><path d="M12 12l9 3.5-4 1.5-1.5 4z" fill="currentColor"/>',
+    texte: '<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>',
     tableau: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 4v16"/>',
     graphique: '<path d="M4 3v17h17"/><path d="M7 16c3-1 4-9 7-9 2 0 2 4 6 4"/>',
     regle: '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
@@ -5017,6 +5019,21 @@
     plein: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     cours: '<rect x="3" y="4" width="13" height="16" rx="2"/><path d="M7 9h5M7 13h5M19 9v6M16 12h6"/>'
   };
+  // Texte → image transparente (2× pour rester net au zoom), coupé en lignes de « largeur » unités au plus.
+  function texteEnImage(v, couleur, s, largeur) {
+    var k = 2, cv = document.createElement('canvas'), g = cv.getContext('2d'), police = s + 'px "Segoe UI", system-ui, sans-serif', lignes = [], pas = s * 1.35;
+    g.font = police;
+    v.split('\n').forEach(function (par) {
+      var l = '';
+      par.split(' ').forEach(function (mot) { var e = l ? l + ' ' + mot : mot; if (l && g.measureText(e).width > largeur) { lignes.push(l); l = mot; } else l = e; });
+      lignes.push(l);
+    });
+    var l = Math.ceil(Math.max.apply(null, lignes.map(function (x) { return g.measureText(x).width; }).concat(10))) + 4, h = Math.ceil(lignes.length * pas) + 4;
+    cv.width = l * k; cv.height = h * k;
+    g = cv.getContext('2d'); g.scale(k, k); g.font = police; g.fillStyle = couleur; g.textBaseline = 'middle';
+    lignes.forEach(function (x, i) { g.fillText(x, 2, 2 + (i + .5) * pas); });
+    return { png: cv.toDataURL('image/png'), l: l, h: h };
+  }
   function noteIc(n) { return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + NOTE_IC[n] + '</svg>'; }
   var refNote = null;  // clic sur une référence « [cours, p. N] » dans un document ouvert à côté de la note
   var noteCopie = null;  // sélection copiée dans une note (collable dans une autre) : { objets, x, y, m: matière, seq: état du presse-papiers de Windows }
@@ -5965,7 +5982,7 @@
     doc = noteComplete(doc);
     var o = lire('note-outils', null) || {};
     o.outil = NOTE_TAILLES[o.outil] ? o.outil : 'stylo';
-    o.stylo = o.stylo || { c: '#1d1d1f', e: 2 }; o.surligneur = o.surligneur || { c: '#ffe14d', e: 16 }; o.gomme = o.gomme || { e: 14 }; o.selection = {};
+    o.stylo = o.stylo || { c: '#1d1d1f', e: 2 }; o.surligneur = o.surligneur || { c: '#ffe14d', e: 16 }; o.gomme = o.gomme || { e: 14 }; o.selection = {}; o.texte = o.texte || { c: '#1d1d1f', e: 20 };
     o.stylo.c = encreSur(o.stylo.c); if (!/^#/.test(o.surligneur.c)) o.surligneur.c = '#ffe14d';  // réglages abîmés par l'ancien changement de papier
     var docs = [null, null];  // documents à droite (« genre:n ») ; null : volet fermé
     var GENRES_NOTE = [['cours', 'Cours du prof'], ['exercices', 'Exercices'], ['corrections', 'Corrections'], ['mesCours', 'Mes cours'], ['fiches', 'Fiches'], ['resumes', 'Résumés'], ['formules', 'Formules']];
@@ -5980,7 +5997,7 @@
     vue.innerHTML = '<div class="scinde note-ecran sans-docs">' +
       '<div class="note-gauche"><div class="note-outils" role="toolbar" aria-label="Outils de la note">' +
         '<button class="outil" id="n-quitter-plein" title="Quitter le plein écran (Échap)" aria-label="Quitter le plein écran" hidden>' + noteIc('retour') + '</button>' +
-        [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme (ou le bout gomme du stylet)'], ['selection', 'Sélection : entoure des choses, puis tire-les pour les déplacer']].map(function (x) {
+        [['stylo', 'Stylo'], ['surligneur', 'Surligneur'], ['gomme', 'Gomme (ou le bout gomme du stylet)'], ['selection', 'Sélection : entoure des choses, puis tire-les pour les déplacer'], ['texte', 'Texte : clique sur la feuille pour écrire au clavier (clic sur un texte : le modifier)']].map(function (x) {
           return '<button class="outil" data-outil="' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + '">' + noteIc(x[0]) + '</button>';
         }).join('') +
         '<span class="note-sep"></span><span class="note-couleurs"></span><span class="note-tailles"></span><span class="note-sep"></span>' +
@@ -6075,7 +6092,7 @@
       if (Math.max(a, b) / Math.min(a, b) < 2) c = contraste;  // jaune sur blanc… : on ne le verrait pas
       var forme = o.outil === 'selection' ? '<path d="M12 2v20M2 12h20"/>' : '<circle cx="12" cy="12" r="3.5"/>';
       var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none"><g stroke="' + fond + '" stroke-width="3.5">' + forme + '</g><g stroke="' + c + '" stroke-width="1.5">' + forme + '</g></svg>';
-      defile.style.setProperty('--curseur', 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 12 12, crosshair');
+      defile.style.setProperty('--curseur', o.outil === 'texte' ? 'text' : 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 12 12, crosshair');
     }
     function majOutils() {
       vue.querySelectorAll('[data-outil]').forEach(function (b) { b.classList.toggle('actif', b.dataset.outil === o.outil); b.setAttribute('aria-pressed', b.dataset.outil === o.outil); });
@@ -6085,7 +6102,7 @@
         return '<button class="pastille-couleur' + (c[0] === ou.c ? ' actif' : '') + '" data-couleur="' + c[0] + '" style="background:' + teinte + '" title="' + nomC + '" aria-label="Couleur ' + nomC + '" aria-pressed="' + (c[0] === ou.c) + '"></button>';
       }).join('') + (pal.length ? '<label class="pastille-couleur autre' + (pal.some(function (c) { return c[0] === ou.c; }) ? '' : ' actif') + '" title="Autre couleur"><input type="color" value="' + ou.c + '" aria-label="Autre couleur"></label>' : '');
       vue.querySelector('.note-tailles').innerHTML = NOTE_TAILLES[o.outil].map(function (t, k) {
-        var nomT = ['Fin', 'Moyen', 'Épais'][k];
+        var nomT = (o.outil === 'texte' ? ['Petit', 'Moyen', 'Grand'] : ['Fin', 'Moyen', 'Épais'])[k];
         return '<button class="outil taille' + (t === ou.e ? ' actif' : '') + '" data-taille="' + t + '" title="' + nomT + '" aria-label="' + nomT + '" aria-pressed="' + (t === ou.e) + '"><span style="width:' + (4 + 4 * k) + 'px;height:' + (4 + 4 * k) + 'px"></span></button>';
       }).join('');
       majCurseur();
@@ -6601,6 +6618,39 @@
       }).catch(function (err) { bandeauClaude('<strong>Pas de réponse de l’IA</strong><br>' + esc(err.message), 8000); })
         .then(function () { attentes = attentes.filter(function (x) { return x !== b; }); if (vue.contains(zone)) bientot(); });
     }
+    // --- texte au clavier : une zone d'écriture, puis posé en image (déplacé, gommé, copié comme une capture) ; son texte est gardé pour le modifier ---
+    // shortcut: chaque modification ajoute une image dans _images-notes (l'ancienne reste), à nettoyer si le dossier grossit trop
+    function ecrireTexte(obj, q) {
+      var ta = zone.querySelector('.note-texte');
+      if (ta) return ta.finir();  // un clic ailleurs termine le texte en cours
+      var t = obj ? obj.texte : { t: '', c: o.texte.c, s: o.texte.e }, x = obj ? obj.x : q[0], y = obj ? obj.y : r1(q[1] - t.s * .7);
+      ta = document.createElement('textarea');
+      ta.className = 'note-texte'; ta.value = t.t; ta.setAttribute('aria-label', 'Texte de la note');
+      function placer() {
+        ta.style.left = (x * zoom - defile.scrollLeft) + 'px'; ta.style.top = (y * zoom - defile.scrollTop) + 'px';
+        ta.style.fontSize = t.s * zoom + 'px'; ta.style.width = (obj ? Math.max(obj.l + 8, 200) : 360) * zoom + 'px';
+      }
+      function hauteurTa() { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
+      ta.style.color = encreSur(t.c, doc.fond.couleur);
+      placer();
+      defile.addEventListener('scroll', placer);
+      zone.appendChild(ta); hauteurTa(); ta.focus();
+      ta.oninput = hauteurTa;
+      ta.onkeydown = function (e) { if (e.key === 'Escape') ta.finir(); };
+      ta.onblur = ta.finir = function () {
+        if (!ta.isConnected) return;
+        var v = ta.value.replace(/\s+$/, ''), larg = ta.clientWidth / zoom;
+        defile.removeEventListener('scroll', placer); ta.remove();
+        if (obj && v === t.t) return;
+        if (!v) { if (obj) { instantane(); doc.images = doc.images.filter(function (i) { return i !== obj; }); modifie(); bientot(); } return; }
+        var r = texteEnImage(v, encreSur(t.c, doc.fond.couleur), t.s, larg);
+        posterJson('/api/note-image?' + params, { image: r.png }).then(function (j) {
+          instantane();
+          doc.images = doc.images.filter(function (i) { return i !== obj; }).concat({ img: j.img, x: x, y: y, l: r.l, h: r.h, texte: { t: v, c: t.c, s: t.s } });
+          agrandir([x + r.l, y + r.h]); modifie(); bientot();
+        }).catch(function (err) { bandeauClaude('<strong>Texte pas posé</strong><br>' + esc(err.message), 6000); });
+      };
+    }
     function poserReponse(img, l, h, b) {
       if (trait || prise || gommage || lasso) return new Promise(function (ok) { setTimeout(ok, 300); }).then(function () {  // pas pendant un trait
         if (vue.contains(zone)) return poserReponse(img, l, h, b);
@@ -6652,7 +6702,7 @@
       };
     }
     zone.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('button, .note-ctx')) return;
+      if (e.target.closest('button, .note-ctx, .note-texte')) return;
       var r = defile.getBoundingClientRect();
       if ((e.clientX - r.left) / ech > defile.clientWidth || (e.clientY - r.top) / ech > defile.clientHeight) return;  // barres de défilement
       var q = versFeuille(e.clientX, e.clientY), doigt = e.pointerType === 'touch', outilSel = o.outil === 'selection';
@@ -6680,6 +6730,9 @@
         return;
       }
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 5) return;
+      var enCours = zone.querySelector('.note-texte');
+      if (enCours && o.outil !== 'texte') enCours.finir();  // le clic de la page ne retire pas le curseur du texte : on le termine ici
+      if (o.outil === 'texte' && !trait && !gommage && !lasso) { e.preventDefault(); var t0 = objetSous(q, false); return ecrireTexte(t0 && t0.texte ? t0 : null, q); }
       if (trait || gommage || lasso) {
         if (e.pointerType === 'pen' && trait && trait.type === 'touch') annulerTrait(); else return;
       }
